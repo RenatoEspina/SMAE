@@ -111,16 +111,16 @@ public final class AlineacionBdis {
      */
     public static Decision decidirRegistro(String plan, String conceptoId, ClaseEnlace clase) {
         Optional<ComandoPlan> comando = ComandoPlan.analizar(plan, SKILLS_REGISTRO);
-        if (comando.isPresent() && conceptoId.equals(comando.get().argumento())) {
+        if (comando.isPresent() && conceptoId != null && conceptoId.equals(comando.get().argumento())) {
             String skill = comando.get().skill();
             if (skill.equals(REGISTRAR_DUDA)) {
                 return new Decision(REGISTRAR_DUDA, conceptoId, false, "Plan del LLM válido: registrar duda sin generar conocimiento.");
             }
             if (clase != ClaseEnlace.MALO) {
-                return new Decision(REGISTRAR_ESTUDIO, conceptoId, false, "Plan del LLM válido: el concepto era " + clase.valor() + ", se aplica 'genera'.");
+                return new Decision(REGISTRAR_ESTUDIO, conceptoId, false, "Plan del LLM válido: el concepto era " + (clase != null ? clase.valor() : "sin clase") + ", se aplica 'genera'.");
             }
         }
-        String rechazo = "El plan '" + resumir(plan) + "' no es válido para '" + conceptoId + "' (" + clase.valor() + "); ";
+        String rechazo = "El plan '" + resumir(plan) + "' no es válido para '" + conceptoId + "' (" + (clase != null ? clase.valor() : "sin clase") + "); ";
         if (clase == ClaseEnlace.MALO) {
             return new Decision(REGISTRAR_DUDA, conceptoId, true, rechazo + "un concepto malo solo se registra como duda.");
         }

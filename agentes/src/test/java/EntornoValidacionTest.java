@@ -46,6 +46,7 @@ class EntornoValidacionTest {
         assertTrue(validar("{\"studentId\":\"" + "a".repeat(80) + "\",\"question\":\"" + "q".repeat(4000) + "\"}").valida());
         rechaza("{\"studentId\":\"" + "a".repeat(81) + "\",\"question\":\"x\"}", "studentId");
         rechaza("{\"studentId\":\"abc\",\"question\":\"" + "q".repeat(4001) + "\"}", "question");
+        rechaza("{\"studentId\":\"abc\",\"question\":\"   " + "q".repeat(4000) + "   \"}", "question");
     }
 
     @Test

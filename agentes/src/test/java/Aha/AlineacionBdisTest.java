@@ -34,6 +34,20 @@ class AlineacionBdisTest {
         assertTrue(ComandoPlan.analizar("RESPONDER_COTIZACION|PROPOSE", skills).isEmpty(), "no confunde prefijos");
     }
 
+    @Test
+    void comandoPlanAceptaComandosEnvueltosEnMarkdown() {
+        Set<String> skills = Set.of("IDENTIFICAR_CONCEPTO", "RESPONDER", "REGISTRAR_ESTUDIO", "RECOMENDAR_CONCEPTO");
+        assertEquals(new ComandoPlan("IDENTIFICAR_CONCEPTO", "variables"),
+                ComandoPlan.analizar("**IDENTIFICAR_CONCEPTO|variables**", skills).orElseThrow());
+        assertEquals(new ComandoPlan("RESPONDER", null),
+                ComandoPlan.analizar("*RESPONDER*", skills).orElseThrow());
+        assertEquals(new ComandoPlan("REGISTRAR_ESTUDIO", "ciclos"),
+                ComandoPlan.analizar("`REGISTRAR_ESTUDIO|ciclos`", skills).orElseThrow());
+        assertEquals(new ComandoPlan("RECOMENDAR_CONCEPTO", "funciones"),
+                ComandoPlan.analizar("__RECOMENDAR_CONCEPTO|funciones__", skills).orElseThrow());
+        assertTrue(ComandoPlan.analizar("__CAMBIAR_PRECIO|100__", skills).isEmpty(), "caso negativo");
+    }
+
     // --- Orientador: RECOMENDAR_CONCEPTO | SUGERIR_PRERREQUISITO | RESPONDER ---
 
     @Test
@@ -129,6 +143,21 @@ class AlineacionBdisTest {
             assertEquals("REGISTRAR_DUDA|recursion", AlineacionBdis.decidirRegistro(plan, "recursion", ClaseEnlace.MALO).comando(), plan);
             assertTrue(AlineacionBdis.decidirRegistro(plan, "operadores", ClaseEnlace.BUENO).ajustada(), plan);
         }
+    }
+
+    @Test
+    void modeloEstudianteConConceptoIdNuloAplicaLaReglaDeterministaSinLanzarExcepcion() {
+        AlineacionBdis.Decision d = AlineacionBdis.decidirRegistro("REGISTRAR_ESTUDIO|variables", null, ClaseEnlace.BUENO);
+        assertNull(d.conceptoId());
+        assertEquals("REGISTRAR_ESTUDIO", d.skill());
+        assertTrue(d.ajustada());
+        assertEquals("REGISTRAR_ESTUDIO", d.comando());
+
+        AlineacionBdis.Decision dMalo = AlineacionBdis.decidirRegistro("REGISTRAR_ESTUDIO|variables", null, ClaseEnlace.MALO);
+        assertNull(dMalo.conceptoId());
+        assertEquals("REGISTRAR_DUDA", dMalo.skill());
+        assertTrue(dMalo.ajustada());
+        assertEquals("REGISTRAR_DUDA", dMalo.comando());
     }
 
     // --- Tutor: IDENTIFICAR_CONCEPTO|id ---

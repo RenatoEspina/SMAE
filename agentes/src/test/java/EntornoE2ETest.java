@@ -40,6 +40,7 @@ class EntornoE2ETest {
 
     /** Mientras tenga un latch, el LLM simulado espera a que la prueba lo libere. */
     private static final AtomicReference<CountDownLatch> COMPUERTA = new AtomicReference<>();
+    private static final AtomicReference<CountDownLatch> COMPUERTA_REGISTRO = new AtomicReference<>();
     private static final List<String> PROMPTS_TUTOR = new CopyOnWriteArrayList<>();
 
     private static ServidorHttpStub llm;
@@ -62,6 +63,7 @@ class EntornoE2ETest {
     @AfterAll
     static void detener() {
         liberarCompuerta();
+        liberarCompuertaRegistro();
         if (entorno != null) {
             entorno.detener();
         }
@@ -70,6 +72,13 @@ class EntornoE2ETest {
         }
         if (gestor != null) {
             gestor.close();
+        }
+    }
+
+    private static void liberarCompuertaRegistro() {
+        CountDownLatch c = COMPUERTA_REGISTRO.getAndSet(null);
+        if (c != null) {
+            c.countDown();
         }
     }
 
@@ -183,6 +192,35 @@ class EntornoE2ETest {
     }
 
     @Test
+    void consultaCanceladaNoHacePeticionesLlmEnPaso6() throws Exception {
+        java.lang.reflect.Field fRegistro = Entorno.class.getDeclaredField("registro");
+        fRegistro.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        java.util.Map<String, Agentes.BDIAgent> agentes = (java.util.Map<String, Agentes.BDIAgent>) fRegistro.get(entorno);
+        Agentes.AgenteOrientador orientador = (Agentes.AgenteOrientador) agentes.get("orientador");
+        assertNotNull(orientador);
+
+        Agentes.Consulta consulta = new Agentes.Consulta("est-canc-paso6", "¿Qué es un algoritmo?", null, null);
+        consulta.asignarNumero(999);
+        consulta.cancelar();
+        assertTrue(consulta.estaCancelada());
+
+        Comportamientos.AtenderConsultaPerformer performer = new Comportamientos.AtenderConsultaPerformer(orientador, consulta);
+        java.lang.reflect.Field fMod = Comportamientos.AtenderConsultaPerformer.class.getDeclaredField("modeloActual");
+        fMod.setAccessible(true);
+        fMod.set(performer, new Aha.ModeloUsuario("est-canc-paso6"));
+
+        int solicitudesAntes = llm.solicitudes().size();
+        java.lang.reflect.Method m = Comportamientos.AtenderConsultaPerformer.class.getDeclaredMethod("decidirRecomendacion");
+        m.setAccessible(true);
+        m.invoke(performer);
+
+        long solicitudesPaso6 = llm.solicitudes().size() - solicitudesAntes;
+        assertEquals(0, solicitudesPaso6, "Una consulta cancelada no debe realizar peticiones LLM en el paso 6");
+        assertTrue(performer.done(), "El performer debe marcarse como finalizado tras abandonar");
+    }
+
+    @Test
     void cuerposInvalidosDevuelven400ConError() throws Exception {
         for (String cuerpo : List.of("{no es json", "[]", "{\"studentId\":\"x\",\"question\":\"hola\"}", "{\"studentId\":\"abc\"}")) {
             HttpResponse<String> r = post("/consultas", cuerpo);
@@ -191,6 +229,93 @@ class EntornoE2ETest {
         }
         assertEquals(405, get("/consultas").statusCode());
         assertEquals(404, get("/no-existe").statusCode());
+    }
+
+    @Test
+    void tresConsultasConcurrentesDeEstudiantesDistintosResponden200SecuencialesYSinFugas() throws Exception {
+        java.util.concurrent.atomic.AtomicBoolean detenerHammer = new java.util.concurrent.atomic.AtomicBoolean(false);
+        java.util.concurrent.atomic.AtomicInteger erroresHammer = new java.util.concurrent.atomic.AtomicInteger(0);
+        Thread hammer = new Thread(() -> {
+            while (!detenerHammer.get()) {
+                try {
+                    HttpResponse<String> r = get("/health");
+                    if (r.statusCode() != 200) {
+                        erroresHammer.incrementAndGet();
+                    }
+                } catch (Exception e) {
+                    erroresHammer.incrementAndGet();
+                }
+            }
+        });
+        hammer.setDaemon(true);
+        hammer.start();
+
+        String[] estudiantes = {"est-concurrente-1", "est-concurrente-2", "est-concurrente-3"};
+        String[] preguntas = {
+                "{\"studentId\":\"est-concurrente-1\",\"question\":\"¿Qué es un algoritmo?\"}",
+                "{\"studentId\":\"est-concurrente-2\",\"question\":\"¿Cómo se define una variable?\"}",
+                "{\"studentId\":\"est-concurrente-3\",\"question\":\"Pregunta general sobre programación\"}"
+        };
+
+        java.util.concurrent.ExecutorService executor = java.util.concurrent.Executors.newFixedThreadPool(3);
+        CountDownLatch startLatch = new CountDownLatch(1);
+        List<java.util.concurrent.Future<HttpResponse<String>>> futures = new ArrayList<>();
+
+        for (String cuerpo : preguntas) {
+            futures.add(executor.submit(() -> {
+                startLatch.await();
+                return post("/consultas", cuerpo);
+            }));
+        }
+
+        startLatch.countDown();
+
+        List<HttpResponse<String>> respuestas = new ArrayList<>();
+        for (var f : futures) {
+            respuestas.add(f.get(15, TimeUnit.SECONDS));
+        }
+
+        detenerHammer.set(true);
+        hammer.join(2000);
+        executor.shutdown();
+
+        assertEquals(0, erroresHammer.get(), "GET /health debe mantenerse saludable durante la concurrencia");
+
+        List<JsonNode> jsonRespuestas = new ArrayList<>();
+        for (int i = 0; i < 3; i++) {
+            HttpResponse<String> resp = respuestas.get(i);
+            assertEquals(200, resp.statusCode(), "La consulta para " + estudiantes[i] + " falló: " + resp.body());
+            JsonNode body = MAPPER.readTree(resp.body());
+            verificarFormaC1(body);
+            jsonRespuestas.add(body);
+        }
+
+        List<Integer> numeros = jsonRespuestas.stream()
+                .map(r -> r.path("consultation").asInt())
+                .sorted()
+                .toList();
+        assertEquals(3, new HashSet<>(numeros).size(), "Los números de consulta deben ser distintos: " + numeros);
+        assertEquals(numeros.get(0) + 1, (int) numeros.get(1), "El rango de consultas debe ser contiguo");
+        assertEquals(numeros.get(1) + 1, (int) numeros.get(2), "El rango de consultas debe ser contiguo");
+
+        for (int i = 0; i < 3; i++) {
+            JsonNode body = jsonRespuestas.get(i);
+            String st = estudiantes[i];
+            Set<String> conocidos = new HashSet<>();
+            for (JsonNode c : body.path("concepts")) {
+                if (c.path("known").asBoolean()) {
+                    conocidos.add(c.path("id").asText());
+                }
+            }
+            if ("est-concurrente-1".equals(st)) {
+                assertFalse(conocidos.contains("variables"), "Fuga: est-concurrente-1 no debe conocer 'variables'");
+            } else if ("est-concurrente-2".equals(st)) {
+                assertFalse(conocidos.contains("algoritmos"), "Fuga: est-concurrente-2 no debe conocer 'algoritmos'");
+            } else if ("est-concurrente-3".equals(st)) {
+                assertFalse(conocidos.contains("algoritmos"), "Fuga: est-concurrente-3 no debe conocer 'algoritmos'");
+                assertFalse(conocidos.contains("variables"), "Fuga: est-concurrente-3 no debe conocer 'variables'");
+            }
+        }
     }
 
     // --- LLM simulado: responde comandos SKILL plausibles según el prompt ---
@@ -203,6 +328,10 @@ class EntornoE2ETest {
             CountDownLatch compuerta = COMPUERTA.get();
             if (compuerta != null) {
                 compuerta.await(30, TimeUnit.SECONDS);
+            }
+            CountDownLatch compuertaRegistro = COMPUERTA_REGISTRO.get();
+            if (compuertaRegistro != null && usuario.contains("REGISTRAR_ESTUDIO")) {
+                compuertaRegistro.await(30, TimeUnit.SECONDS);
             }
             String contenido = contenido(sistema, usuario);
             return Respuesta.json(MAPPER.createObjectNode().set("choices", MAPPER.createArrayNode().add(

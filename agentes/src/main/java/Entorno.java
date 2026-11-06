@@ -430,10 +430,11 @@ public class Entorno implements RegistroAgentes {
         if (question == null || !question.isTextual()) {
             return Validacion.invalida("question debe ser un texto de 1 a " + MAX_QUESTION + " caracteres.");
         }
-        String pregunta = question.asText().strip();
-        if (pregunta.isEmpty() || pregunta.length() > MAX_QUESTION) {
+        String textoCrudo = question.asText();
+        if (textoCrudo.length() > MAX_QUESTION || textoCrudo.strip().isEmpty()) {
             return Validacion.invalida("question debe ser un texto de 1 a " + MAX_QUESTION + " caracteres.");
         }
+        String pregunta = textoCrudo.strip();
         String workspaceId = null;
         JsonNode workspace = cuerpo.get("workspaceId");
         if (workspace != null && !workspace.isNull()) {

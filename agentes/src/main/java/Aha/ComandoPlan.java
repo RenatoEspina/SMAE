@@ -19,7 +19,7 @@ public record ComandoPlan(String skill, String argumento) {
         }
         String alternativas = skillsPermitidas.stream().map(Pattern::quote).collect(Collectors.joining("|"));
         Pattern patron = Pattern.compile(
-                "(?<![A-Za-z0-9_])(" + alternativas + ")(?![A-Za-z0-9_])(?:\\s*\\|\\s*([^\\s|]+))?",
+                "(?<![A-Za-z0-9]_)(?<![A-Za-z0-9])[*_`]*(" + alternativas + ")(?![A-Za-z0-9]|_[A-Za-z0-9])[*_`]*(?:\\s*\\|\\s*([^\\s|]+))?",
                 Pattern.CASE_INSENSITIVE);
         Matcher m = patron.matcher(plan);
         if (!m.find()) {
@@ -27,7 +27,7 @@ public record ComandoPlan(String skill, String argumento) {
         }
         String skill = m.group(1).toUpperCase(Locale.ROOT);
         String argumento = m.group(2) == null ? null
-                : m.group(2).replaceAll("^[\"'`<(\\[]+", "").replaceAll("[\"'`>)\\].,;:!?]+$", "");
+                : m.group(2).replaceAll("^[\"'`<(\\[*_]+", "").replaceAll("[\"'`>)\\].,;:!?*_]+$", "");
         return Optional.of(new ComandoPlan(skill, argumento == null || argumento.isBlank() ? null : argumento));
     }
 }

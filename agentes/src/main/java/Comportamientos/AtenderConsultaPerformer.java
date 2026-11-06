@@ -198,6 +198,10 @@ public class AtenderConsultaPerformer extends Behaviour {
     }
 
     private void decidirRecomendacion() {
+        if (consulta.estaCancelada()) {
+            abandonar();
+            return;
+        }
         List<ConceptoClasificado> clasificados = motor.clasificarTodos(modeloActual);
         String clasificacion = clasificados.stream()
                 .map(c -> c.concepto().id() + ": " + c.clase().valor() + (c.faltantes().isEmpty() ? "" : " (faltan " + c.faltantes() + ")"))
@@ -215,6 +219,10 @@ public class AtenderConsultaPerformer extends Behaviour {
         registrar("monitor", percepcion);
 
         // ANALYZE (A)
+        if (consulta.estaCancelada()) {
+            abandonar();
+            return;
+        }
         String analysis = orientador.analyzeWithLlm(percepcion,
                 "Decide si conviene recomendar un concepto bueno (azul), sugerir un prerrequisito faltante del concepto de la pregunta "
                 + "o solo responder. Un concepto malo no se recomienda.");
@@ -222,6 +230,10 @@ public class AtenderConsultaPerformer extends Behaviour {
         registrar("analyze", analysis);
 
         // PLAN (P)
+        if (consulta.estaCancelada()) {
+            abandonar();
+            return;
+        }
         String plan = orientador.planWithLlm(analysis,
                 "Usa únicamente tus skills. Responde EXACTAMENTE con una de estas opciones: RECOMENDAR_CONCEPTO|<id de un concepto bueno>, "
                 + "SUGERIR_PRERREQUISITO|<id de un prerrequisito faltante y bueno del concepto de la pregunta> o RESPONDER. "
