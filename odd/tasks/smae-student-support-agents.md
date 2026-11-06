@@ -84,7 +84,7 @@ S7. Docs. The README covers SMAE's purpose, the architecture, and how to run it 
 |----|-------|-------|--------|--------|
 | T0 | S2 | inline | done | 27fdb8a (mechanical import, excludes fine-tuning paths) |
 | T1 | S2, S6 | delegated writer A (parallel unit: root manager) | done (partial: `.env.example` blocked by permissions) | see L8 |
-| T2 | S3, S4, S5-C1, S6 | delegated writer B (parallel unit: `agentes/`) | in progress | |
+| T2 | S3, S4, S5-C1, S6 | delegated writer B (parallel unit: `agentes/`) | done | 0fe4006 (AHA core), next commit (agents + gateway) |
 | T3 | S1, S5-C2/C3, S6, S7 | delegated writer A (continues after T1 commit) | done | see L11 |
 | T4 | all | independent verifier, Orca worker `antigravity` / `gemini-3.8-flash-high` (Risk items 2 and 4: new HTTP gateway and the HTTP↔JADE threading) | pending | |
 
@@ -132,3 +132,22 @@ L11 (T3 evidence): writer A reported:
 - The parent spot check `npm run test:node` gave 89 pass, 0 fail.
 - Accepted decisions: gateway 503/504 pass through with their own error; invalid gateway JSON or 5xx becomes 502; C2 `documentIds:null` means all documents (chat keeps its old rule); `/api/config` is unchanged; `agentes-stop` only signals a PID whose cmdline contains `agentes/pom.xml`.
 - Pending: a real `./comandos.fish agentes` run and a browser check, both after T2.
+
+L12 (native assess of 398c0c7 against 5186ff3, committed-only, clean worktree): tier medium, review_due false (`under_budget`). It stays pending in the open slice. Next step: when the high-risk Java unit is committed, close this slice first, then review the Java commit alone against the new boundary.
+
+L13 (T2 evidence): writer B reported:
+- `mvn -q -f agentes/pom.xml test`: 69 tests, 0 failures, 11 classes. The JADE classes passed three runs in a row.
+- `-DskipTests package` exit 0.
+- A real `exec:java` smoke run with the LLM and the manager down: /health 200, consultation 200 through the deterministic fallbacks, SIGTERM exits in about 4 s.
+- Fixed in passing:
+  - On JDK 27, `HttpServer.stop()` does not free a bound-but-unstarted port, so the gateway is bound last.
+  - `AgentContainer.kill()` leaves the ams/df threads alive, so shutdown uses `getPlatformController().kill()`.
+- Parent checks:
+  - Spot check `mvn -q test`: 69 pass.
+  - Commit 0fe4006 (pure `Aha/` core) builds alone offline with 38 tests passing.
+  - Removed the root APDescription.txt left by the smoke run (JADE now writes to `${java.io.tmpdir}/smae-jade/`).
+- Choices inside the contract:
+  - `ragUsed` is true only for non-blank context.
+  - 400 is checked before 503.
+  - 405/404 for a wrong method or path.
+  - `REGISTRAR_DUDA` is accepted for a `bueno` concept; `REGISTRAR_ESTUDIO` is rejected for a `malo` one.
