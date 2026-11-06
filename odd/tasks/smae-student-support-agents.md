@@ -85,8 +85,8 @@ S7. Docs. The README covers SMAE's purpose, the architecture, and how to run it 
 | T0 | S2 | inline | done | 27fdb8a (mechanical import, excludes fine-tuning paths) |
 | T1 | S2, S6 | delegated writer A (parallel unit: root manager) | done (partial: `.env.example` blocked by permissions) | see L8 |
 | T2 | S3, S4, S5-C1, S6 | delegated writer B (parallel unit: `agentes/`) | in progress | |
-| T3 | S1, S5-C2/C3, S6, S7 | delegated writer A (continues after T1 commit) | pending | |
-| T4 | all | independent verifier (Risk items 2 and 4: new HTTP gateway and the HTTP↔JADE threading) | pending | |
+| T3 | S1, S5-C2/C3, S6, S7 | delegated writer A (continues after T1 commit) | done | see L11 |
+| T4 | all | independent verifier, Orca worker `antigravity` / `gemini-3.8-flash-high` (Risk items 2 and 4: new HTTP gateway and the HTTP↔JADE threading) | pending | |
 
 Route evidence: T1+T3 (root, TypeScript/fish) and T2 (`agentes/**`, Java) are independent units of behavior with disjoint edit surfaces, each several hundred lines, launched together. That is Writer trigger (a). The S5 contract decouples them.
 
@@ -113,3 +113,22 @@ L6 (environment): JDK 27, Maven 3.10, JADE m4.5.3 in ~/.m2, Node 26, RTX 5060 La
 L7 (progress): T0 committed as 27fdb8a. node_modules copied from the local checkout of web (identical package-lock). Writers A (T1) and B (T2) launched in parallel. The Engram mirror is pending: auto mode could not review the mem_save call because a hook changes its input.
 
 L8 (T1 evidence): writer A ran `npm run lint` (exit 0), `npm run typecheck` (exit 0), `npm run build` (exit 0) and `npm run test:node` (55/55 pass), and the core assertions now live in tests/runtime-core.test.mjs (14 tests). The parent spot-checked `npm run lint` (no issues) and cleaned eslint.config.mjs. The S6 grep still hits `.env.example` lines 12, 15-18, 68 and 69, because session permissions deny reading and editing that file. The user has to clean it or allow the edit.
+
+L9 (native review of 5186ff3): the assessment was high (shell in ci.yml). The user granted consent. The `risk` and `reliability` lenses approved it, and it was acknowledged with authority burned (lineage review-6626272117e7e79d). The reviewed boundary is now 5186ff3.
+- Advisory: defensive .gitignore entries for trainer/adapters (parent will add).
+- Advisory: warn about running containers of the legacy `llm-bridge` compose project (sent to writer A).
+- Advisory: exercise LLM_ADAPTER_MODELS in the allowlist test (sent to writer A).
+- The review ran in a detached scratch worktree, so writer B's in-flight untracked `agentes/` files were not part of the candidate.
+
+L10 (2026-11-06, user): "los siguientes agentes tiralos mediante gemini, usa 3.8 flash"
+- Decision: every agent launched from now on, starting with T4 and any correction writers, runs as an Orca worker with `--agent antigravity --model gemini-3.8-flash-high`.
+- The Gemini CLI agent cannot take `--model` from Orca, so it cannot be pinned to 3.8 Flash.
+- Writers A and B were already running and continue as they are.
+
+L11 (T3 evidence): writer A reported:
+- `npm run lint` exit 0, `npm run typecheck` exit 0, `npm run build` exit 0, `npm run test:node` 89/89, `fish -n comandos.fish` exit 0.
+- The S6 grep only hits `.env.example`.
+- The differential check against 5186ff3 shows `/api/chat` identical in 14 cases. `/api/health` differs only by the new `agents` field.
+- The parent spot check `npm run test:node` gave 89 pass, 0 fail.
+- Accepted decisions: gateway 503/504 pass through with their own error; invalid gateway JSON or 5xx becomes 502; C2 `documentIds:null` means all documents (chat keeps its old rule); `/api/config` is unchanged; `agentes-stop` only signals a PID whose cmdline contains `agentes/pom.xml`.
+- Pending: a real `./comandos.fish agentes` run and a browser check, both after T2.

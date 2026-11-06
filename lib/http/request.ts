@@ -23,3 +23,19 @@ export function workspaceIdFrom(request: Request): string | null {
 export function errorResponse(message: string, status: number): Response {
   return Response.json({ error: message }, { status });
 }
+
+const DOCUMENT_ID_PATTERN = /^[A-Za-z0-9-]{16,100}$/;
+const MAX_SELECTED_DOCUMENTS = 20;
+
+/**
+ * Explicit document selection shared by every route that reads documents:
+ * omitted means "every document" (older clients), anything that is not an
+ * array means "none", and invalid ids are dropped.
+ */
+export function documentIdsFrom(value: unknown): string[] | undefined {
+  if (value === undefined) return undefined;
+  if (!Array.isArray(value)) return [];
+  return [...new Set(value
+    .filter((item): item is string => typeof item === "string" && DOCUMENT_ID_PATTERN.test(item))
+    .slice(0, MAX_SELECTED_DOCUMENTS))];
+}

@@ -1,17 +1,38 @@
 # SMAE — Gestor de vLLM y agentes de apoyo estudiantil
 
-SMAE (Sistema Multi-Agente de apoyo Estudiantil) es una aplicación local-first: un gestor web que sirve un LLM alojado en el computador del usuario y responde preguntas de estudiantes con apoyo de sus documentos PDF. El navegador llama únicamente al gateway propio; el gateway se comunica con el engine de inferencia y mantiene URLs y claves fuera del cliente.
+SMAE (Sistema Multi-Agente de apoyo Estudiantil) ayuda a estudiantes a resolver dudas de un curso. Tres agentes JADE identifican el concepto de cada pregunta, revisan el progreso del estudiante y le recomiendan qué estudiar, siguiendo la arquitectura AHA! de De Bra y Calvi. Un gestor web local sirve el LLM con vLLM, indexa los PDF del curso (RAG) y ofrece la interfaz.
 
-El perfil principal del proyecto es:
+Todo corre en el computador del usuario: el navegador solo habla con el gestor, y el gestor mantiene las URLs y las claves de vLLM, Ollama y los agentes fuera del cliente.
 
-- **Generación:** vLLM.
-- **Embeddings:** Ollama en CPU con `qwen3-embedding:4b`.
-- **Documentos:** PDF con RAG híbrido o CAG.
-- **Exposición remota:** Cloudflare Tunnel apuntando al gateway, nunca directamente a vLLM/Ollama.
+| Pieza | Tecnología | Puerto (loopback) |
+|-------|------------|-------------------|
+| Gestor web y API | Next.js sobre vinext/Vite | `3000` |
+| Generación | vLLM con `Qwen/Qwen3.5-0.8B` | `8000` |
+| Embeddings | Ollama en CPU con `qwen3-embedding:4b` | `11434` |
+| Agentes | JADE + gateway HTTP del JDK (`agentes/`) | `8090` (JADE en `1099`) |
 
-Esta versión incluye solo el módulo documental (RAG/CAG) del gestor.
+Esta versión incluye solo el módulo documental (RAG/CAG) del gestor. Las decisiones deliberadamente diferidas están en [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md).
 
-Las decisiones deliberadamente diferidas están registradas en [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md).
+## Inicio rápido
+
+Requisitos: Linux, Node.js `>=22.13.0`, Docker con NVIDIA Container Toolkit, un JDK y Maven (`java`, `mvn`) para los agentes, `fish`, `curl`, `flock` y GNU `timeout`.
+
+```bash
+cp .env.example .env.local
+npm ci
+./comandos.fish vllm       # Ollama (embeddings) + vLLM; sincroniza LLM_MODEL en .env.local
+npm run dev                # gestor en http://127.0.0.1:3000
+./comandos.fish agentes    # compila e inicia los agentes; espera GET /health
+```
+
+Abre `http://127.0.0.1:3000`. El modo **Agentes SMAE** viene seleccionado: agrega un PDF del curso, selecciónalo y escribe una pregunta.
+
+Para comprobar que todo responde:
+
+```fish
+./comandos.fish status          # contenedores, endpoints y agentes
+./comandos.fish agentes-status  # PID de los agentes y cuerpo de GET /health
+```
 
 ## Arquitectura
 
@@ -19,45 +40,71 @@ Las decisiones deliberadamente diferidas están registradas en [`docs/KNOWN_LIMI
 Navegador
    │
    ▼
-Gateway web :3000
-   ├── /api/chat ───────────────► vLLM :8000
-   ├── /api/documents
-   │      ├── extracción PDF
-   │      ├── chunking multipágina
-   │      └── embeddings ───────► Ollama :11434
-   └── RAG / CAG
+Gestor web :3000
+   ├── /api/chat ──────────────────────────────► vLLM :8000      (chat directo)
+   ├── /api/documents ── embeddings ───────────► Ollama :11434
+   ├── /api/rag/search  ◄─────────────┐                          (C2)
+   └── /api/agents/consulta ──► Gateway de agentes :8090         (C3 → C1)
+                                      │ O2A, una consulta a la vez
+                                      ▼
+                                orientador ◄──► modelo-estudiante
+                                      ▲
+                                      └──► tutor ──► vLLM :8000
+                                             └─────► /api/rag/search
 ```
 
-## Requisitos
+Cada agente corresponde a un modelo de AHA! y conserva la estructura de creencias BDIS y el ciclo MAPE-K (monitorear, analizar, planificar, ejecutar):
 
-- Node.js `>=22.13.0`
-- Linux
-- Docker + NVIDIA Container Toolkit para el flujo actual de vLLM
-- `curl`, `flock` y GNU `timeout`
+| Agente | Modelo AHA! | Qué hace |
+|--------|-------------|----------|
+| `orientador` | Motor de adaptación | Recibe la consulta, coordina a los otros dos, clasifica cada concepto (`bueno`, `neutral`, `malo`) y decide la recomendación. |
+| `modelo-estudiante` | Modelo de usuario | Guarda por estudiante qué conceptos conoce y cuáles estudió, y registra cada estudio o duda. |
+| `tutor` | Modelo de dominio + RAG | Identifica el concepto, recupera fragmentos de los PDF con `/api/rag/search` y redacta la respuesta adaptada. |
 
-## Inicio rápido
+El detalle del mapeo AHA!, del dominio del curso y de las creencias BDIS está en [`agentes/README.md`](agentes/README.md).
 
-```bash
-cp .env.example .env.local
-npm ci
-./comandos.fish vllm
-npm run dev
-```
+## Modos de la interfaz
 
-Abre:
+| Modo | Qué envía | Qué muestra |
+|------|-----------|-------------|
+| **Agentes SMAE** (por defecto) | La pregunta, el identificador de estudiante y los PDF seleccionados a `/api/agents/consulta` | La respuesta, la acción y la recomendación, el mapa de conceptos con los colores AHA! (azul: recomendado; morado: ya estudiado; negro: aún no recomendado, con sus prerrequisitos), las fuentes y la traza MAPE-K por agente |
+| **Chat directo** | La conversación a `/api/chat`, sin agentes, con RAG, CAG o sin documentos | La respuesta del modelo, las fuentes y las métricas de inferencia |
 
-```text
-http://127.0.0.1:3000
-```
+El identificador de estudiante se guarda en el navegador (`localStorage`) y se genera uno por defecto. Los agentes guardan el modelo de usuario con ese identificador. La cabecera muestra el estado de los agentes junto al estado de la conexión.
 
-El comando `./comandos.fish vllm` inicia:
+## Endpoints de integración
 
-1. Ollama para embeddings;
-2. descarga/verifica `qwen3-embedding:4b`;
-3. inicia vLLM;
-4. espera sus health checks.
+| Contrato | Endpoint | Resumen |
+|----------|----------|---------|
+| C1 | `GET :8090/health` (agentes) | `200` con los tres agentes y el dominio; `503` mientras alguno no está registrado. |
+| C1 | `POST :8090/consultas` (agentes) | `{studentId, question, workspaceId, documentIds}` → respuesta, concepto, acción, recomendación, mapa de conceptos, fuentes, `ragUsed`, traza y número de consulta. `400` si el cuerpo no es válido, `503` sin agentes, `504` si no responde dentro de `SMAE_CONSULTA_TIMEOUT_MS`. |
+| C2 | `POST /api/rag/search` (gestor) | Requiere `x-workspace-id` y, con `APP_TOKEN`, `Authorization: Bearer`. `{query, documentIds?}` → `{context, sources, embeddingUsed, truncated}` con la misma recuperación que el chat. `401` sin clave, `400` con workspace o cuerpo inválido. |
+| C3 | `POST /api/agents/consulta` (gestor) | Misma autenticación que el chat; `x-workspace-id` opcional (sin él no hay RAG). Reenvía a `POST /consultas` y devuelve el `200` tal cual. Gateway apagado: `503` "Los agentes no están disponibles. Inícialos con ./comandos.fish agentes."; tiempo agotado: `504`; un `4xx` del gateway conserva su estado y su error. |
+| — | `GET /api/health` (gestor) | Agrega el campo `agents` (`{ok: true, agents, domain}` o `{ok: false, error}`) sin cambiar el código de estado, igual que `embedding`. |
 
-La configuración principal correspondiente es:
+En `/api/rag/search`, `documentIds` omitido o `null` usa todos los documentos del workspace, `[]` no usa ninguno y una lista usa solo esos.
+
+## Variables de entorno
+
+El gestor lee sus variables de `.env.local`. Los agentes leen las del proceso que inicia `./comandos.fish agentes`; ese comando exporta `LLM_BASE_URL` y `LLM_MODEL` desde `.env.local` cuando no vienen ya definidas, y usa `APP_TOKEN` como `SMAE_APP_TOKEN`. `.env.example` todavía no lista las variables `SMAE_*`: esta tabla es la referencia.
+
+| Variable | La usa | Valor por defecto | Para qué sirve |
+|----------|--------|-------------------|----------------|
+| `SMAE_AGENTS_URL` | Gestor | `http://127.0.0.1:8090` | URL del gateway de agentes para `/api/agents/consulta` y `/api/health`. |
+| `SMAE_AGENTS_TIMEOUT_MS` | Gestor | `130000` | Tiempo máximo de una consulta antes de responder `504`. Es mayor que `SMAE_CONSULTA_TIMEOUT_MS` para que llegue el `504` propio de los agentes. |
+| `SMAE_AGENTS_HOST` | Agentes, `comandos.fish` | `127.0.0.1` | Interfaz donde escucha el gateway de agentes. |
+| `SMAE_AGENTS_PORT` | Agentes, `comandos.fish` | `8090` | Puerto del gateway de agentes. |
+| `SMAE_JADE_PORT` | Agentes | `1099` | Puerto de la plataforma JADE. |
+| `SMAE_MANAGER_URL` | Agentes | `http://127.0.0.1:3000` | URL del gestor para `/api/rag/search`. Cámbiala si el gestor usa otro `PORT`. |
+| `SMAE_APP_TOKEN` | Agentes | `APP_TOKEN` de `.env.local` | Clave que el tutor envía al gestor cuando `APP_TOKEN` está configurado. |
+| `SMAE_DOMINIO` | Agentes | `dominio/fundamentos-programacion.json` | Archivo JSON del curso (dominio AHA!). |
+| `SMAE_CONSULTA_TIMEOUT_MS` | Agentes | `120000` | Tiempo máximo de una consulta dentro de los agentes antes de responder `504`. |
+| `SMAE_MAX_HISTORIAL` | Agentes | `8` | Entradas del historial de interacciones que conserva cada agente en sus creencias. |
+| `SMAE_LLM_MAX_TOKENS_RESPUESTA` | Agentes | `512` | Tokens máximos de la respuesta del tutor. |
+| `LLM_BASE_URL`, `LLM_MODEL` | Gestor y agentes | `http://127.0.0.1:8000`, `Qwen/Qwen3.5-0.8B` | vLLM y modelo compartidos por el chat y los agentes. |
+| `APP_TOKEN` | Gestor | vacío | Clave del gestor; vacía solo si la aplicación queda estrictamente local. |
+
+La configuración principal del gestor es:
 
 ```dotenv
 LLM_PROVIDER=vllm
@@ -76,15 +123,27 @@ EMBEDDING_MODEL=qwen3-embedding:4b
 ./comandos.fish vllm [modelo]
 ./comandos.fish embeddings [modelo]
 ./comandos.fish ollama [modelo]
+./comandos.fish agentes
+./comandos.fish agentes-stop
+./comandos.fish agentes-status
 ./comandos.fish status
 ./comandos.fish stop
 ./comandos.fish down
 ./comandos.fish help
 ```
 
-El soporte para Ollama como engine generativo (`./comandos.fish ollama`) se conserva como alternativa, pero el flujo probado y prioritario del proyecto utiliza vLLM para generación y Ollama para embeddings.
+| Comando | Comportamiento |
+|---------|----------------|
+| `vllm` | Inicia Ollama para embeddings, descarga o verifica `qwen3-embedding:4b`, inicia vLLM y espera sus health checks. |
+| `agentes` | Compila `agentes/` (`mvn -q -f agentes/pom.xml -DskipTests package`), inicia los agentes en segundo plano con log en `.smae/agentes.log` y PID en `.smae/agentes.pid`, y espera hasta 180 s a `GET /health`. Se niega a iniciar una segunda vez si el PID sigue vivo. |
+| `agentes-stop` | Envía `TERM` a los agentes, espera 15 s, fuerza `KILL` si siguen vivos y borra el PID. Nunca detiene un PID reutilizado por otro programa. |
+| `agentes-status` | Muestra el PID y el cuerpo de `GET /health`; sale con código 1 si el gateway no responde. |
+| `status` | Muestra los contenedores, sus endpoints y el estado de los agentes. |
+| `stop` / `down` | Detienen o eliminan los contenedores de vLLM y Ollama; `down` conserva los modelos descargados. |
 
-Los contenedores pertenecen al proyecto Compose `smae`. Los volúmenes de modelos conservan sus nombres anteriores (`llm-bridge_hf-cache` y `llm-bridge_ollama-data`), así que los modelos ya descargados se reutilizan.
+El soporte para Ollama como engine generativo (`./comandos.fish ollama`) se conserva como alternativa, pero el flujo probado y prioritario utiliza vLLM para generación y Ollama para embeddings.
+
+Los contenedores pertenecen al proyecto Compose `smae`. Los volúmenes de modelos conservan sus nombres anteriores (`llm-bridge_hf-cache` y `llm-bridge_ollama-data`), así que los modelos ya descargados se reutilizan. Si siguen en ejecución contenedores del proyecto anterior `llm-bridge`, `vllm`, `ollama`, `embeddings` y `status` lo advierten e indican cómo detenerlos (`docker compose -p llm-bridge down`); el script no los detiene por su cuenta.
 
 ## RAG
 
@@ -131,7 +190,7 @@ Las consultas a workspaces inexistentes no crean espacios vacíos. Solo una escr
 
 ## CAG
 
-CAG mantiene un contexto documental estable en orden de documento y lo reutiliza entre preguntas.
+CAG mantiene un contexto documental estable en orden de documento y lo reutiliza entre preguntas del chat directo.
 
 Con vLLM el Compose habilita:
 
@@ -167,7 +226,7 @@ CAG_MAX_CONTEXT_CHARACTERS=8000
 
 `RAG_MIN_SEMANTIC_SCORE=0.2` corresponde al perfil actual con `qwen3-embedding:4b`. Si se cambia el modelo de embeddings, este umbral debe volver a validarse junto con el resto del índice.
 
-El índice es temporal y vive en memoria. Reiniciar el gateway elimina documentos, chunks, embeddings y caché CAG.
+El índice es temporal y vive en memoria. Reiniciar el gestor elimina documentos, chunks, embeddings y caché CAG.
 
 ## Docker
 
@@ -183,18 +242,11 @@ enforce eager: activo
 prefix caching: activo
 ```
 
-Ollama se fuerza a CPU en Compose para reservar la GPU al engine generativo.
-
-Los servicios quedan publicados únicamente en loopback:
-
-```text
-vLLM   127.0.0.1:8000
-Ollama 127.0.0.1:11434
-```
+Ollama se fuerza a CPU en Compose para reservar la GPU al engine generativo. vLLM atiende una secuencia a la vez, por eso los agentes procesan las consultas en orden, una por una.
 
 ## Seguridad y exposición pública
 
-No expongas directamente los puertos `8000` ni `11434`.
+No expongas directamente los puertos `8000`, `11434`, `8090` ni `1099`. El gateway de agentes no exige clave: el navegador llega a él solo a través de `/api/agents/consulta`, que aplica `APP_TOKEN`.
 
 Para usar Cloudflare Tunnel:
 
@@ -204,13 +256,14 @@ Para usar Cloudflare Tunnel:
    APP_TOKEN=una-clave-larga-y-aleatoria
    ```
 
-2. inicia la aplicación:
+2. inicia la aplicación y los agentes (los agentes reciben la misma clave como `SMAE_APP_TOKEN`):
 
    ```bash
    npm run dev
+   ./comandos.fish agentes
    ```
 
-3. abre el túnel hacia el gateway:
+3. abre el túnel hacia el gestor:
 
    ```bash
    npm run tunnel
@@ -224,20 +277,12 @@ http://127.0.0.1:3000
 
 ## Verificación
 
-El flujo completo de comprobación local es:
-
 ```bash
-npm run verify
+npm run verify                 # lint, typecheck, build y tests Node del gestor
+mvn -q -f agentes/pom.xml test # tests JUnit de los agentes
 ```
 
-Incluye:
-
-- lint;
-- typecheck;
-- build;
-- tests Node.
-
-GitHub Actions ejecuta la misma verificación para los pull requests. Las comprobaciones que requieren GPU/CUDA siguen siendo locales: `./comandos.fish vllm` espera los health checks de vLLM y Ollama.
+GitHub Actions ejecuta `npm run verify` en los pull requests. Las pruebas de `comandos.fish` se omiten si `fish` no está instalado. Las comprobaciones que requieren GPU/CUDA siguen siendo locales: `./comandos.fish vllm` espera los health checks de vLLM y Ollama.
 
 ## Estado y limitaciones
 

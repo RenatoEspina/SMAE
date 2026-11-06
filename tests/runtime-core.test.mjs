@@ -225,12 +225,41 @@ test("el chat directo envía el prompt de SMAE y responde sin campo scope", asyn
 
 test("el chat solo habilita el modelo base configurado", async () => {
   const { publicLlmConfig } = await vite.ssrLoadModule("/lib/llm/config.ts");
-  await withChatEnvironment(async ({ post, completions }) => {
-    assert.deepEqual(publicLlmConfig().models, [BASE_MODEL]);
+  // The removed allowlist variable must no longer enable extra models.
+  const previousAllowlist = process.env.LLM_ADAPTER_MODELS;
+  process.env.LLM_ADAPTER_MODELS = "qwen-dominio-v1,otro-modelo";
+  try {
+    await withChatEnvironment(async ({ post, completions }) => {
+      assert.deepEqual(publicLlmConfig().models, [BASE_MODEL]);
 
-    const response = await post({ message: "Hola", mode: "none", model: "otro-modelo" });
-    assert.equal(response.status, 400);
-    assert.deepEqual(await response.json(), { error: "El modelo solicitado no está habilitado." });
-    assert.equal(completions.length, 0);
-  });
+      for (const model of ["qwen-dominio-v1", "otro-modelo"]) {
+        const response = await post({ message: "Hola", mode: "none", model });
+        assert.equal(response.status, 400);
+        assert.deepEqual(await response.json(), { error: "El modelo solicitado no está habilitado." });
+      }
+      assert.equal(completions.length, 0);
+    });
+  } finally {
+    restoreEnv("LLM_ADAPTER_MODELS", previousAllowlist);
+  }
+});
+
+test("comandos.fish advierte sobre contenedores del proyecto compose anterior", () => {
+  const detection = 'docker ps -q --filter "label=com.docker.compose.project=llm-bridge"';
+  assert.ok(commands.includes(detection));
+  assert.ok(commands.includes("docker compose -p llm-bridge down"));
+  assert.match(commands, /Aviso: hay contenedores del proyecto anterior 'llm-bridge' en ejecución/);
+
+  const warning = commands.indexOf("function warn_legacy_project");
+  assert.ok(warning >= 0);
+  assert.doesNotMatch(
+    commands.slice(warning, commands.indexOf("\nend", warning)),
+    /^\s*(docker compose -p llm-bridge|docker (stop|rm|kill))/m,
+    "solo advierte; nunca detiene los contenedores anteriores",
+  );
+  for (const action of ["start_vllm", "start_ollama", "start_embeddings", "show_status"]) {
+    const start = commands.indexOf(`function ${action}`);
+    const body = commands.slice(start, commands.indexOf("\nend", start));
+    assert.match(body, /warn_legacy_project/, `${action} debe advertir`);
+  }
 });

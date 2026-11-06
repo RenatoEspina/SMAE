@@ -1,6 +1,6 @@
 import { buildKnowledgeContext, type KnowledgeMode } from "@/lib/documents";
 import { withKnowledge } from "@/lib/documents/prompt";
-import { errorResponse, isAuthorized, workspaceIdFrom } from "@/lib/http/request";
+import { documentIdsFrom, errorResponse, isAuthorized, workspaceIdFrom } from "@/lib/http/request";
 import { complete } from "@/lib/llm";
 import { getAllowedModels, getLlmConfig } from "@/lib/llm/config";
 import { withMasterPrompt } from "@/lib/llm/masterPrompt";
@@ -50,14 +50,6 @@ function knowledgeMode(value: unknown): KnowledgeMode {
   return value === "rag" || value === "cag" ? value : "none";
 }
 
-function documentIds(value: unknown): string[] | undefined {
-  if (value === undefined) return undefined;
-  if (!Array.isArray(value)) return [];
-  return [...new Set(value
-    .filter((item): item is string => typeof item === "string" && /^[A-Za-z0-9-]{16,100}$/.test(item))
-    .slice(0, 20))];
-}
-
 export async function POST(request: Request) {
   if (!isAuthorized(request)) {
     return errorResponse("Se requiere una clave de acceso.", 401);
@@ -93,7 +85,7 @@ export async function POST(request: Request) {
     return errorResponse("El modelo solicitado no está habilitado.", 400);
   }
 
-  const selectedDocumentIds = documentIds(body.documentIds);
+  const selectedDocumentIds = documentIdsFrom(body.documentIds);
   const workspaceId = workspaceIdFrom(request);
   if (mode !== "none" && !workspaceId) {
     return errorResponse("El espacio de documentos no es válido.", 400);

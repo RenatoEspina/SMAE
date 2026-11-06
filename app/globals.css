@@ -777,6 +777,185 @@ textarea {
   font-size: 12px;
 }
 
+/* SMAE agents: student id, AHA concept map and MAPE-K trace. */
+
+.attention-select {
+  width: 150px;
+}
+
+.student-bar {
+  min-height: 43px;
+  padding: 6px 29px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 9px;
+  border-bottom: 1px solid #1d2420;
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.student-input {
+  width: 220px;
+  min-height: 29px;
+  padding: 0 9px;
+  border: 1px solid #303b33;
+  border-radius: 8px;
+  outline: none;
+  background: #171c19;
+  color: #dbe4d6;
+  font-family: var(--font-mono);
+  font-size: 11px;
+}
+
+.student-input:focus {
+  border-color: rgba(214, 245, 138, 0.46);
+}
+
+.student-input[aria-invalid="true"] {
+  border-color: rgba(239, 119, 113, 0.45);
+}
+
+.student-hint {
+  color: #718076;
+}
+
+.agent-result {
+  margin-top: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.agent-recommendation {
+  padding: 9px 11px;
+  border: 1px solid rgba(214, 245, 138, 0.22);
+  border-radius: 9px;
+  background: rgba(214, 245, 138, 0.05);
+}
+
+.agent-recommendation p {
+  margin: 4px 0 0;
+  color: #dfe8d7;
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* AHA link colors: good = blue, neutral = purple, bad = black. */
+.concept-map {
+  margin: 11px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  list-style: none;
+}
+
+.concept-link {
+  max-width: 100%;
+  padding: 5px 8px;
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid #2e3b31;
+  border-radius: 6px;
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.concept-dot {
+  width: 7px;
+  height: 7px;
+  flex: 0 0 auto;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.concept-name {
+  font-weight: 700;
+}
+
+.concept-class,
+.concept-missing {
+  color: #8d9a90;
+}
+
+.concept-link.is-bueno {
+  border-color: rgba(96, 150, 255, 0.5);
+  background: rgba(96, 150, 255, 0.08);
+  color: #8fb4ff;
+}
+
+.concept-link.is-neutral {
+  border-color: rgba(176, 126, 240, 0.45);
+  background: rgba(176, 126, 240, 0.08);
+  color: #c7a3f5;
+}
+
+.concept-link.is-malo {
+  border-color: #3a3f3c;
+  background: #0d0f0e;
+  color: #a3aaa5;
+}
+
+.concept-link.is-current {
+  box-shadow: 0 0 0 1px rgba(214, 245, 138, 0.55);
+}
+
+.mapek-trace {
+  margin-top: 11px;
+  border: 1px solid #263029;
+  border-radius: 8px;
+  background: rgba(12, 15, 13, 0.52);
+  font-family: var(--font-mono);
+  font-size: 10px;
+}
+
+.mapek-trace summary {
+  padding: 7px 10px;
+  color: #a2b095;
+  cursor: pointer;
+}
+
+.mapek-agent {
+  padding: 4px 10px 8px;
+}
+
+.mapek-agent h4 {
+  margin: 4px 0;
+  color: #d6f58a;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+}
+
+.mapek-agent ol {
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  list-style: none;
+}
+
+.mapek-agent li {
+  display: flex;
+  gap: 8px;
+  color: #b9c4b6;
+  line-height: 1.45;
+}
+
+.mapek-phase {
+  min-width: 78px;
+  flex: 0 0 auto;
+  color: #7f8b82;
+}
+
+.mapek-text {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
 @media (max-width: 700px) {
   .bridge-shell {
     padding: 12px;
@@ -794,6 +973,10 @@ textarea {
 
   .bridge-meta {
     padding: 0 19px;
+  }
+
+  .student-bar {
+    padding: 6px 19px;
   }
 
   .secure-label {
@@ -873,7 +1056,8 @@ textarea {
   }
 
   .knowledge-select,
-  .upload-button {
+  .upload-button,
+  .student-input {
     width: 100%;
   }
 
