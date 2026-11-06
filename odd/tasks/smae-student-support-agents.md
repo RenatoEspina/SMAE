@@ -1,0 +1,111 @@
+# smae-student-support-agents
+Objective: turn the vLLM manager (RenatoEspina/web@ae154d3, RAG only, no fine-tuning) into SMAE: a manager for vLLM plus 3 JADE student-support agents built on Parte 5's BDIS + MAPE-K structure and the AHA! adaptive hypermedia architecture (De Bra & Calvi).
+Branch: feat/smae-student-support-agents (main is unborn). Delivery: single-pr (fresh repository, no base to slice against). Test runners: node:test (`npm run test:node`), JUnit 5 (`mvn -f agentes/pom.xml test`).
+
+## Specs
+
+S1. "adaptes el gestor de vllm para gestionar vllm y 3 agentes para apoyo estudiantil".
+- The repository root is the manager imported from RenatoEspina/web@ae154d3. `agentes/` is the JADE Maven project.
+- `./comandos.fish` keeps `vllm`, `embeddings`, `ollama`, `status`, `stop` and `down`. It adds `agentes` (build, start in the background, wait for `GET /health`), `agentes-stop` and `agentes-status`, and `status` also reports the agents.
+- `GET /api/health` reports the agents gateway the way it already reports embeddings: in its own field, without changing the status code.
+- The UI shows agent status and lets a student send questions to the agents.
+
+S2. "por ahora solo incluye el modulo de rag y no el de finetuning".
+- No fine-tuning code, scripts, docs, tests, LoRA flags, adapter env vars, UI link or CI steps remain: no trainer/, Terraria, LoRA, axolotl or adapters.
+- The `lib/documents` module stays.
+- Assumption: CAG stays, because it is a strategy of the same documents module.
+
+S3. "basate en el parte 5 para hacer la implementacion de los agentes, mantiene la estructura que aplican pero obviamente cambia el contexto para el apoyo estudiantil".
+- Parte 5's structure is kept:
+  - `Agentes/BDIAgent` (BDIS fields, `mutateBeliefs`, `adoptIntention`, `getKnowledgePrompt`, `analyzeWithLlm`, `planWithLlm`) and `Agentes/LlmClient`.
+  - `Comportamientos/MapekCyclicBehaviour` (monitor, analyze, plan, execute).
+  - Multi-step behaviours that follow the `RequestPerformer` step pattern.
+  - `Entorno.java` as the main class, which builds the container, starts the agents and keeps the registry.
+- Skills are `SKILL|arg` commands. Execute validates the LLM plan against beliefs and the AHA rules, and falls back to the deterministic rule ("Alineación BDIS").
+- Mutations are logged to the console as Parte 5 does.
+- The context changes from the book market to student support. Prompts are in Spanish.
+- The market iteration context becomes a session context: consultation number N handled by this run.
+
+S4. "basate en la arquitectura AHA mantiendo la estructura que ya aplicamos a los agentes de sus creencias". The user clarified the source: "AHA! An open Adaptive Hypermedia Architecture de paul de bra y licia calvi".
+- Domain model: a course JSON file (default `dominio/fundamentos-programacion.json`, overridable with `SMAE_DOMINIO`). Each concept has:
+  - `id` and `nombre`.
+  - `requiere`: an AHA Boolean expression over concept ids using `and`, `or`, `not` and parentheses. Empty means always desirable.
+  - `genera`: the concept ids that become known after studying it.
+  - `guia`: tutor guidance that may contain AHA conditional fragments `<!-- if EXPR -->…<!-- else -->…<!-- endif -->`.
+- User model: one per student. It is a Boolean overlay (concept → known), plus the set of studied ("visited") concepts, plus a bounded access log.
+- Adaptation, as AHA link annotation:
+  - `bueno`: requires is true and the concept is not visited. It is recommended (AHA blue).
+  - `neutral`: requires is true and the concept is visited (purple).
+  - `malo`: requires is false (black). The missing prerequisites are listed.
+- Conditional fragments are resolved against the user model before the guidance reaches the LLM.
+- Beliefs keep Parte 5's string structure:
+  - Segments are joined by `" | "` and use `Clave -> valor` entries.
+  - `Historial de interacciones -> ninguna` is replaced on the first mutation and appended to afterwards.
+  - Structured state lives next to the string and is reflected into it by regex replacement, as `updatePriceInBeliefs` does.
+- Necessary deviation: the service runs indefinitely, so the history keeps only the last `SMAE_MAX_HISTORIAL` entries (default 8).
+- Agents. Assumption: the user named no roles, so each agent maps to one AHA model:
+  - `orientador` (`AgenteOrientador`), the AHA adaptation engine. It receives consultations, coordinates the other two, classifies concepts and decides the recommendation. Skills: `RECOMENDAR_CONCEPTO|id` (the id must be `bueno`), `SUGERIR_PRERREQUISITO|id` (the id must be a missing prerequisite of the question's concept and must be `bueno`), `RESPONDER`. The fallback is a missing prerequisite when the question's concept is `malo`, otherwise the first `bueno` concept in domain order, otherwise `RESPONDER`.
+  - `modelo-estudiante` (`AgenteModeloEstudiante`), the AHA user model. It serves and updates overlay models. Skills: `INFORMAR_MODELO` (deterministic query), `REGISTRAR_ESTUDIO|id` (marks the concept visited and applies `genera`), `REGISTRAR_DUDA|id` (marks it visited without generating knowledge). The fallback is `REGISTRAR_ESTUDIO` unless the concept was `malo`, in which case it is `REGISTRAR_DUDA`. That last rule is an assumption, because the 1998 paper defines no update for undesirable reads.
+  - `tutor` (`AgenteTutor`), the AHA domain model plus RAG. It identifies the concept (`IDENTIFICAR_CONCEPTO|id`, restricted to domain ids, with a deterministic lexical fallback, else null). It retrieves context from the manager's RAG endpoint and answers with adaptive presentation: the resolved guidance, the RAG context inside `<documentos>` with anti-injection rules, and the student's known and missing prerequisites.
+
+S5. Integration contract (fixed; both sides implement exactly this).
+- C1. Agents gateway, in Java inside Entorno, using JDK `com.sun.net.httpserver`. It binds to `SMAE_AGENTS_HOST` (default `127.0.0.1`) on `SMAE_AGENTS_PORT` (default `8090`).
+  - `GET /health` returns 200 with `{"ok":true,"agents":[{"name":"orientador","role":"adaptacion","ready":true},{"name":"modelo-estudiante","role":"modelo-usuario","ready":true},{"name":"tutor","role":"dominio","ready":true}],"domain":{"course":string,"concepts":number}}`. It returns 503 with `"ok":false` while any agent is not registered.
+  - `POST /consultas` takes `{"studentId":string matching ^[A-Za-z0-9_-]{3,80}$,"question":string of 1..4000 chars,"workspaceId":string|null,"documentIds":string[]|null}`. It returns 200 with `{"answer":string,"concept":{"id","name"}|null,"action":"RECOMENDAR_CONCEPTO"|"SUGERIR_PRERREQUISITO"|"RESPONDER","recommendation":{"conceptId","name","reason"}|null,"concepts":[{"id","name","linkClass":"bueno"|"neutral"|"malo","known":bool,"missing":[id]}],"sources":[{"documentId","documentName","page","pageEnd"?,"chunkId","snippet","score"?}],"ragUsed":bool,"trace":[{"agent","phase":"monitor"|"analyze"|"plan"|"execute","text"}],"consultation":number}`.
+  - Error responses from `POST /consultas`: 400 `{"error"}` for an invalid body, 503 while agents are not ready, and 504 when the system does not answer within `SMAE_CONSULTA_TIMEOUT_MS` (default 120000).
+  - Consultations are processed one at a time, in FIFO order. Entorno hands each one to `orientador` through O2A.
+- C2. Manager RAG endpoint `POST /api/rag/search`:
+  - Requires the `x-workspace-id` header (existing pattern) and `Authorization: Bearer <APP_TOKEN>` when `APP_TOKEN` is set.
+  - The body is `{"query":string of 1..4000 chars,"documentIds"?:string[]}`.
+  - Returns 200 `{"context":string,"sources":KnowledgeSource[],"embeddingUsed":bool,"truncated":bool}`. With no documents it returns `{"context":"","sources":[],"embeddingUsed":false,"truncated":false}`.
+  - Returns 401 when unauthorized and 400 for an invalid workspace or body.
+  - It calls the existing `buildKnowledgeContext(workspaceId,"rag",query,ids)` and never re-implements retrieval.
+  - The Java tutor calls it at `SMAE_MANAGER_URL` (default `http://127.0.0.1:3000`), sending `SMAE_APP_TOKEN` when set. When the manager is unreachable, the tutor answers without RAG (`ragUsed:false`) and the trace says so.
+- C3. Manager agents proxy `POST /api/agents/consulta`:
+  - Uses the same auth as chat. The body is `{"studentId","question","documentIds"?}` and the workspace comes from `x-workspace-id`, which is optional (null means no RAG).
+  - Forwards to `${SMAE_AGENTS_URL:-http://127.0.0.1:8090}/consultas` with `SMAE_AGENTS_TIMEOUT_MS` (default 130000).
+  - Relays a 200 body as is. An unreachable gateway becomes 503 `"Los agentes no están disponibles. Inícialos con ./comandos.fish agentes."`, a timeout becomes 504, and a gateway 4xx keeps its status and error.
+- LLM: the Java `LlmClient` reads `LLM_BASE_URL` (default `http://127.0.0.1:8000`) and `LLM_MODEL` (default `Qwen/Qwen3.5-0.8B`), the same variables as the manager. It keeps HTTP/1.1, `enable_thinking:false` and `<think>` stripping. It must be injectable for tests.
+
+S6. Checks.
+- Root: `npm run lint`, `npm run typecheck`, `npm run build` and `npm run test:node` pass.
+  - `grep -rIn -i -E "fine-?tun|lora|axolotl|terraria|trainer/" --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=odd .` finds nothing.
+  - Tests cover C2, C3 and the health agents field.
+  - Core assertions from the dropped fine-tune tests are migrated: startup ordering, Ollama on CPU, the runtime base-model check, and chat telemetry.
+- `agentes/`: `mvn -q -f agentes/pom.xml test` passes. It covers:
+  - Unit tests for the AHA expression parser, link classes, `genera`, conditional fragments and bounded beliefs.
+  - One end-to-end test that boots JADE and the gateway against stub LLM and stub manager HTTP servers. It asserts the response shape and that the user model changed.
+
+S7. Docs. The README covers SMAE's purpose, the architecture, and how to run it (`./comandos.fish vllm`, `npm run dev`, `./comandos.fish agentes`). `agentes/README.md` covers the AHA mapping and the BDIS beliefs.
+
+## Tasks
+
+| ID | Specs | Route | Status | Commit |
+|----|-------|-------|--------|--------|
+| T0 | S2 | inline | done | import commit (mechanical copy, excludes fine-tuning paths) |
+| T1 | S2, S6 | delegated writer A (parallel unit: root manager) | pending | |
+| T2 | S3, S4, S5-C1, S6 | delegated writer B (parallel unit: `agentes/`) | pending | |
+| T3 | S1, S5-C2/C3, S6, S7 | delegated writer A (continues after T1 commit) | pending | |
+| T4 | all | independent verifier (Risk items 2 and 4: new HTTP gateway and the HTTP↔JADE threading) | pending | |
+
+Route evidence: T1+T3 (root, TypeScript/fish) and T2 (`agentes/**`, Java) are independent units of behavior with disjoint edit surfaces, each several hundred lines, launched together. That is Writer trigger (a). The S5 contract decouples them.
+
+## Log
+
+L1 (2026-11-06, user): "https://github.com/RenatoEspina/web, https://github.com/RenatoEspina/Parte-5-mi-implementacion", necesito que adaptes el gestor de vllm para gestionar vllm y 3 agentes para apoyo estudiantil por ahora solo incluye el modulo de rag y no el de finetuning, luego basate en el parte 5 para hacer la implementacion de los agentes, mantiene la estructura que aplican pero obviamente cambia el contexto para el apoyo estudiantil y tambien basate en la arquitectura AHA mantiendo la estructura que ya aplicamos a los agentes de sus creencias
+
+L2 (2026-11-06, user): "AHA! An open Adaptive Hypermedia Architecture de paul de bra y licia calvi"
+
+L3 (2026-11-06, user): "continua tuve que moverme urgente disculpa"
+
+L4 (evidence). The AHA source was read from https://www.contrib.andrew.cmu.edu/~plb/HT98_workshop/DeBra.html (De Bra & Calvi, HT'98). It establishes:
+- The user model is Boolean (concept → true/false).
+- `<!-- requires EXPR -->` uses Boolean expressions with and/or/not.
+- `<!-- generates C -->` makes concepts known after reading.
+- Conditional fragments use `<!-- if -->/<!-- else -->/<!-- endif -->`.
+- Links are good (blue), neutral (purple, already read) or bad (black, requirement false).
+- There is no hierarchy and no rule for undesirable reads.
+
+L5 (decision). The domain is academic learning support ("Fundamentos de Programación" example course), swappable via JSON. This is an assumption, because "apoyo estudiantil" could also mean student services.
+
+L6 (environment): JDK 27, Maven 3.10, JADE m4.5.3 in ~/.m2, Node 26, RTX 5060 Laptop 8 GB. RDD is on by default.
