@@ -43,35 +43,7 @@ next-env.d.ts
 /.runtime/
 /outputs/
 /work/
-/adapters/
-/trainer/datasets/
-/trainer/.venv/
-/trainer/.venv-axolotl/
-/trainer/.venv-uv-bootstrap/
-/trainer/__pycache__/
-/tests/__pycache__/
-/trainer/corpora/**/__pycache__/
 
-# generated Terraria JSONL artifacts; canonical English data lives in
-# trainer/corpora/terraria/data/*.json and is materialized locally by build.py.
-/trainer/examples/terraria-training.jsonl
-/trainer/examples/terraria-validation.jsonl
-/trainer/corpora/terraria/validation.jsonl
-/trainer/corpora/terraria/evaluation.jsonl
-
-# Generated units corpus; rebuild deterministically with its versioned build.py.
-/trainer/examples/unidades-training.jsonl
-/trainer/corpora/unidades/validation.jsonl
-/trainer/corpora/unidades/evaluation.jsonl
-/trainer/corpora/unidades/challenge.jsonl
-/trainer/corpora/unidades/train-audit.jsonl
-/trainer/corpora/unidades/validation-eval.jsonl
-/trainer/corpora/unidades/results/
-
-# Generated Dolly artifacts. The raw source is a pinned, checksummed download
-# cached under trainer/corpora/dolly/.cache and rebuilt locally by its build.py.
-/trainer/corpora/dolly/.cache/
-/trainer/examples/dolly-training.jsonl
-/trainer/corpora/dolly/validation.jsonl
-/trainer/corpora/dolly/evaluation.jsonl
-/trainer/corpora/dolly/manifest.json
+# SMAE: build de los agentes JADE y estado local en tiempo de ejecución.
+/agentes/target/
+/.smae/

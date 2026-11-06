@@ -7,7 +7,6 @@ import {
   CircleCheck,
   FileText,
   FileUp,
-  FlaskConical,
   KeyRound,
   LoaderCircle,
   Plus,
@@ -16,7 +15,6 @@ import {
   Trash2,
   WifiOff,
 } from "lucide-react";
-import Link from "next/link";
 import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type KeyboardEvent } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -521,7 +519,7 @@ export default function Home() {
 
   return (
     <main className="bridge-shell">
-      <section className="bridge-frame" aria-label="LLM Bridge Chat">
+      <section className="bridge-frame" aria-label="SMAE — Gestor de vLLM y agentes de apoyo estudiantil">
         <header className="bridge-header">
           <div className="bridge-brand">
             <div className="bridge-brand-mark" aria-hidden="true">
@@ -530,8 +528,8 @@ export default function Home() {
               <span />
             </div>
             <div>
-              <p className="bridge-eyebrow">LOCAL INFERENCE GATEWAY</p>
-              <h1>LLM Bridge</h1>
+              <p className="bridge-eyebrow">GESTOR DE VLLM Y AGENTES DE APOYO ESTUDIANTIL</p>
+              <h1>SMAE</h1>
             </div>
           </div>
 
@@ -560,8 +558,7 @@ export default function Home() {
           <span className="meta-separator">/</span>
           <span className="model-name" title={selectedModel || config?.model}>{selectedModel || config?.model || "cargando configuración"}</span>
           <span className="meta-spacer" />
-          {config && config.models.length > 1 && <Select value={selectedModel} onValueChange={handleModelChange} disabled={loading}><SelectTrigger className="knowledge-select" aria-label="Modelo o adaptador"><SelectValue /></SelectTrigger><SelectContent>{config.models.map((model) => <SelectItem value={model} key={model}>{model}</SelectItem>)}</SelectContent></Select>}
-          <Link href="/fine-tune" className="token-link"><FlaskConical size={13} /> Fine-tuning</Link>
+          {config && config.models.length > 1 && <Select value={selectedModel} onValueChange={handleModelChange} disabled={loading}><SelectTrigger className="knowledge-select" aria-label="Modelo"><SelectValue /></SelectTrigger><SelectContent>{config.models.map((model) => <SelectItem value={model} key={model}>{model}</SelectItem>)}</SelectContent></Select>}
           <span className="secure-label"><ShieldCheck size={14} /> PDF en memoria · {embeddingStatusLabel(config?.embedding.enabled === true, embeddingAvailable)}</span>
         </div>
 
@@ -647,7 +644,7 @@ export default function Home() {
             <div className="empty-chat">
               <div className="empty-icon"><Sparkles size={20} /></div>
               <p className="empty-kicker">LISTO PARA RECIBIR</p>
-              <h2>¿Qué quieres explorar?</h2>
+              <h2>¿Qué quieres consultar?</h2>
               <p className="empty-description">
                 {documents.length > 0
                   ? "Selecciona los PDF que quieras consultar y escribe una pregunta."

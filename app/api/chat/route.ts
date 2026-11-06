@@ -3,13 +3,7 @@ import { withKnowledge } from "@/lib/documents/prompt";
 import { errorResponse, isAuthorized, workspaceIdFrom } from "@/lib/http/request";
 import { complete } from "@/lib/llm";
 import { getAllowedModels, getLlmConfig } from "@/lib/llm/config";
-import {
-  TERRARIA_OUT_OF_SCOPE_MESSAGE,
-  isTerrariaModel,
-  parseTerrariaScopeDecision,
-  terrariaScopeMessages,
-  withMasterPrompt,
-} from "@/lib/llm/masterPrompt";
+import { withMasterPrompt } from "@/lib/llm/masterPrompt";
 import { RuntimeModelError, validateRuntimeModelSelection } from "@/lib/llm/runtime";
 import type { ChatMessage, ChatRole } from "@/lib/llm/types";
 
@@ -19,7 +13,6 @@ const MAX_MESSAGE_CHARS = 12_000;
 const MAX_HISTORY_ITEMS = 20;
 const MAX_HISTORY_CHARS = 8_000;
 const MAX_KNOWLEDGE_HISTORY_CHARS = 4_000;
-const SCOPE_TIMEOUT_MS = 15_000;
 const RUNTIME_VALIDATION_TIMEOUT_MS = 10_000;
 
 function isRole(value: unknown): value is Exclude<ChatRole, "system"> {
@@ -97,7 +90,7 @@ export async function POST(request: Request) {
     return errorResponse("La configuración del proveedor no es válida.", 500);
   }
   if (model && !allowedModels.includes(model)) {
-    return errorResponse("El modelo o adaptador solicitado no está habilitado.", 400);
+    return errorResponse("El modelo solicitado no está habilitado.", 400);
   }
 
   const selectedDocumentIds = documentIds(body.documentIds);
@@ -128,56 +121,7 @@ export async function POST(request: Request) {
       ? null
       : await buildKnowledgeContext(workspaceId!, mode, message, selectedDocumentIds);
     const knowledgeMessages = knowledge ? withKnowledge(messages, knowledge) : messages;
-
-    let scope: {
-      checked: true;
-      allowed: boolean;
-      classifierModel: string;
-      latencyMs: number;
-    } | undefined;
-
-    if (isTerrariaModel(selectedModel)) {
-      const scopeCompletion = await complete(
-        terrariaScopeMessages(knowledgeMessages),
-        AbortSignal.timeout(Math.min(config.timeoutMs, SCOPE_TIMEOUT_MS)),
-        config.model,
-        {
-          temperature: 0,
-          maxTokens: 8,
-        },
-      );
-      const allowed = parseTerrariaScopeDecision(scopeCompletion.content);
-      scope = {
-        checked: true,
-        allowed,
-        classifierModel: config.model,
-        latencyMs: scopeCompletion.latencyMs,
-      };
-
-      if (!allowed) {
-        return Response.json({
-          message: TERRARIA_OUT_OF_SCOPE_MESSAGE,
-          provider: config.provider,
-          model: selectedModel,
-          mode: "none" satisfies KnowledgeMode,
-          sources: [],
-          cacheHit: false,
-          embeddingUsed: false,
-          contextTruncated: false,
-          scope,
-          inference: {
-            latencyMs: 0,
-            finishReason: "scope_rejected",
-            promptTokens: 0,
-            completionTokens: 0,
-            totalTokens: 0,
-            tokensPerSecond: undefined,
-          },
-        });
-      }
-    }
-
-    const requestMessages = withMasterPrompt(knowledgeMessages, selectedModel);
+    const requestMessages = withMasterPrompt(knowledgeMessages);
     const completion = await complete(
       requestMessages,
       AbortSignal.timeout(config.timeoutMs),
@@ -194,7 +138,6 @@ export async function POST(request: Request) {
       cacheHit: knowledge?.cacheHit ?? false,
       embeddingUsed: knowledge?.embeddingUsed ?? false,
       contextTruncated: knowledge?.truncated ?? false,
-      scope,
       inference: {
         latencyMs: completion.latencyMs,
         finishReason: completion.finishReason,

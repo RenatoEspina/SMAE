@@ -1,14 +1,15 @@
-# LLM Bridge Chat
+# SMAE — Gestor de vLLM y agentes de apoyo estudiantil
 
-Aplicación local-first para conversar con un LLM alojado en el computador del usuario. El navegador llama únicamente al gateway propio; el gateway se comunica con el engine de inferencia y mantiene URLs y claves fuera del cliente.
+SMAE (Sistema Multi-Agente de apoyo Estudiantil) es una aplicación local-first: un gestor web que sirve un LLM alojado en el computador del usuario y responde preguntas de estudiantes con apoyo de sus documentos PDF. El navegador llama únicamente al gateway propio; el gateway se comunica con el engine de inferencia y mantiene URLs y claves fuera del cliente.
 
 El perfil principal del proyecto es:
 
 - **Generación:** vLLM.
 - **Embeddings:** Ollama en CPU con `qwen3-embedding:4b`.
 - **Documentos:** PDF con RAG híbrido o CAG.
-- **Fine-tuning:** SFT + QLoRA con adaptadores LoRA cargados dinámicamente en vLLM.
 - **Exposición remota:** Cloudflare Tunnel apuntando al gateway, nunca directamente a vLLM/Ollama.
+
+Esta versión incluye solo el módulo documental (RAG/CAG) del gestor.
 
 Las decisiones deliberadamente diferidas están registradas en [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md).
 
@@ -27,23 +28,12 @@ Gateway web :3000
    └── RAG / CAG
 ```
 
-La GUI administrativa de fine-tuning es un proceso separado que solo escucha en loopback:
-
-```text
-Navegador local ─► trainer/gui_server.py :3031
-                      ├── datasets
-                      ├── trainer QLoRA
-                      ├── Docker/vLLM
-                      └── load/unload LoRA
-```
-
 ## Requisitos
 
 - Node.js `>=22.13.0`
 - Linux
 - Docker + NVIDIA Container Toolkit para el flujo actual de vLLM
 - `curl`, `flock` y GNU `timeout`
-- Python para fine-tuning
 
 ## Inicio rápido
 
@@ -85,12 +75,16 @@ EMBEDDING_MODEL=qwen3-embedding:4b
 ```fish
 ./comandos.fish vllm [modelo]
 ./comandos.fish embeddings [modelo]
+./comandos.fish ollama [modelo]
 ./comandos.fish status
 ./comandos.fish stop
 ./comandos.fish down
+./comandos.fish help
 ```
 
-El soporte para Ollama como engine generativo se conserva como alternativa, pero el flujo probado y prioritario del proyecto utiliza vLLM para generación y Ollama para embeddings.
+El soporte para Ollama como engine generativo (`./comandos.fish ollama`) se conserva como alternativa, pero el flujo probado y prioritario del proyecto utiliza vLLM para generación y Ollama para embeddings.
+
+Los contenedores pertenecen al proyecto Compose `smae`. Los volúmenes de modelos conservan sus nombres anteriores (`llm-bridge_hf-cache` y `llm-bridge_ollama-data`), así que los modelos ya descargados se reutilizan.
 
 ## RAG
 
@@ -181,13 +175,12 @@ El perfil actual de vLLM está orientado al entorno de investigación y usa, por
 
 ```text
 vllm/vllm-openai:v0.29.0
-GPU memory utilization: 0.80
+GPU memory utilization: 0.70
 max model len: 4096
 max num seqs: 1
 max num batched tokens: 2048
 enforce eager: activo
 prefix caching: activo
-LoRA: activo
 ```
 
 Ollama se fuerza a CPU en Compose para reservar la GPU al engine generativo.
@@ -198,79 +191,6 @@ Los servicios quedan publicados únicamente en loopback:
 vLLM   127.0.0.1:8000
 Ollama 127.0.0.1:11434
 ```
-
-## Fine-tuning QLoRA
-
-El flujo administrativo oficial está separado del chat público.
-
-Inicia la GUI local con:
-
-```bash
-./fine-tune-gui
-```
-
-La GUI permite:
-
-- preparar `trainer/.venv`;
-- comprobar CUDA y NF4;
-- subir/validar datasets;
-- entrenar SFT + QLoRA;
-- iniciar/detener vLLM;
-- cargar/descargar adaptadores LoRA dinámicamente.
-
-La comprobación del entorno está centralizada en:
-
-```text
-trainer/check_environment.py
-```
-
-El validador canónico de datasets está en:
-
-```text
-trainer/dataset_validation.py
-```
-
-El entrenador publica primero en un directorio temporal y solo crea `adapters/<nombre>/` cuando pesos, tokenizer y manifiesto se guardaron correctamente. Un entrenamiento fallido no deja un adaptador parcial bloqueando el nombre.
-
-La carga dinámica usa los endpoints locales de vLLM. La GUI mantiene sincronizada la allowlist `LLM_ADAPTER_MODELS` al cargar y descargar adaptadores.
-
-La guía completa está en:
-
-- [`docs/FINE_TUNING.md`](docs/FINE_TUNING.md)
-- [`docs/FINE_TUNING_GUI.md`](docs/FINE_TUNING_GUI.md)
-
-### Corpus de control y replay
-
-`dolly-training.jsonl` es una adaptación de `databricks/databricks-dolly-15k`
-(CC BY-SA 3.0, escrito por humanos) que no enseña un dominio: sirve para
-comprobar que el pipeline produce modelos sanos antes de culpar a un corpus de
-dominio, y como datos de replay contra el olvido catastrófico.
-
-```bash
-python trainer/corpora/dolly/build.py
-
-python trainer/mix_replay.py \
-  --domain trainer/examples/terraria-training.jsonl \
-  --name terraria-dolly-mix --ratio 0.2
-```
-
-La investigación que llevó a elegirlo, el presupuesto medido para 6 GB de VRAM y
-el diagnóstico de por qué un adapter de dominio pequeño degrada el modelo están
-en [`docs/FINE_TUNING_DATASETS.md`](docs/FINE_TUNING_DATASETS.md); el detalle del
-corpus, en [`trainer/corpora/dolly/README.md`](trainer/corpora/dolly/README.md).
-
-### CLI
-
-```fish
-./comandos.fish fine-tune-setup
-./comandos.fish fine-tune-check
-./comandos.fish fine-tune-validate dataset.jsonl
-./comandos.fish fine-tune-train dataset.jsonl qwen-dominio-v1 --rank 16 --epochs 3
-./comandos.fish fine-tune-list
-./comandos.fish fine-tune-evaluate evaluacion.jsonl MODELO salida.json
-```
-
-El antiguo flujo manual basado en editar `--lora-modules` fue retirado del camino normal; la carga/descarga runtime se administra desde la GUI local.
 
 ## Seguridad y exposición pública
 
@@ -302,8 +222,6 @@ El destino debe ser siempre:
 http://127.0.0.1:3000
 ```
 
-La GUI de fine-tuning no se publica mediante el túnel y permanece en loopback.
-
 ## Verificación
 
 El flujo completo de comprobación local es:
@@ -317,14 +235,13 @@ Incluye:
 - lint;
 - typecheck;
 - build;
-- tests Node;
-- tests Python de la GUI administrativa.
+- tests Node.
 
-GitHub Actions ejecuta la misma verificación para los pull requests. Las comprobaciones que requieren GPU/CUDA siguen siendo locales y se ejecutan mediante `trainer/check_environment.py`.
+GitHub Actions ejecuta la misma verificación para los pull requests. Las comprobaciones que requieren GPU/CUDA siguen siendo locales: `./comandos.fish vllm` espera los health checks de vLLM y Ollama.
 
 ## Estado y limitaciones
 
-[`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md) es el registro central de limitaciones aceptadas, errores conocidos pendientes y correcciones recientes, tanto del gateway como del fine-tuning. Entre las limitaciones deliberadas están:
+[`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md) es el registro central de limitaciones aceptadas, errores conocidos pendientes y correcciones recientes del gestor. Entre las limitaciones deliberadas están:
 
 - cambio del modelo de embeddings con un índice ya creado;
 - engines alternativos a vLLM;

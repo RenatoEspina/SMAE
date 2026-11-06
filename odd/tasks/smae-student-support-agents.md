@@ -82,9 +82,9 @@ S7. Docs. The README covers SMAE's purpose, the architecture, and how to run it 
 
 | ID | Specs | Route | Status | Commit |
 |----|-------|-------|--------|--------|
-| T0 | S2 | inline | done | import commit (mechanical copy, excludes fine-tuning paths) |
-| T1 | S2, S6 | delegated writer A (parallel unit: root manager) | pending | |
-| T2 | S3, S4, S5-C1, S6 | delegated writer B (parallel unit: `agentes/`) | pending | |
+| T0 | S2 | inline | done | 27fdb8a (mechanical import, excludes fine-tuning paths) |
+| T1 | S2, S6 | delegated writer A (parallel unit: root manager) | done (partial: `.env.example` blocked by permissions) | see L8 |
+| T2 | S3, S4, S5-C1, S6 | delegated writer B (parallel unit: `agentes/`) | in progress | |
 | T3 | S1, S5-C2/C3, S6, S7 | delegated writer A (continues after T1 commit) | pending | |
 | T4 | all | independent verifier (Risk items 2 and 4: new HTTP gateway and the HTTP↔JADE threading) | pending | |
 
@@ -109,3 +109,7 @@ L4 (evidence). The AHA source was read from https://www.contrib.andrew.cmu.edu/~
 L5 (decision). The domain is academic learning support ("Fundamentos de Programación" example course), swappable via JSON. This is an assumption, because "apoyo estudiantil" could also mean student services.
 
 L6 (environment): JDK 27, Maven 3.10, JADE m4.5.3 in ~/.m2, Node 26, RTX 5060 Laptop 8 GB. RDD is on by default.
+
+L7 (progress): T0 committed as 27fdb8a. node_modules copied from the local checkout of web (identical package-lock). Writers A (T1) and B (T2) launched in parallel. The Engram mirror is pending: auto mode could not review the mem_save call because a hook changes its input.
+
+L8 (T1 evidence): writer A ran `npm run lint` (exit 0), `npm run typecheck` (exit 0), `npm run build` (exit 0) and `npm run test:node` (55/55 pass), and the core assertions now live in tests/runtime-core.test.mjs (14 tests). The parent spot-checked `npm run lint` (no issues) and cleaned eslint.config.mjs. The S6 grep still hits `.env.example` lines 12, 15-18, 68 and 69, because session permissions deny reading and editing that file. The user has to clean it or allow the edit.

@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "LLM Bridge Chat",
-  description: "Interfaz mínima para conversar con un modelo local mediante un gateway seguro.",
+  title: "SMAE — Gestor de vLLM y agentes de apoyo estudiantil",
+  description: "Gestor de vLLM con RAG sobre PDF para el Sistema Multi-Agente de apoyo Estudiantil.",
   other: {
     "codex-preview": "development",
   },
