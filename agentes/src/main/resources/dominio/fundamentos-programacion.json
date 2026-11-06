@@ -1,0 +1,61 @@
+{
+  "curso": "Fundamentos de Programación",
+  "conceptos": [
+    {
+      "id": "algoritmos",
+      "nombre": "Algoritmos",
+      "requiere": "",
+      "genera": ["algoritmos"],
+      "guia": "Un algoritmo es una secuencia finita y ordenada de pasos que resuelve un problema. Pide al estudiante describir un procedimiento cotidiano, por ejemplo preparar una taza de té, como pasos numerados, e identificar sus entradas, su proceso y su salida."
+    },
+    {
+      "id": "variables",
+      "nombre": "Variables y tipos de datos",
+      "requiere": "algoritmos",
+      "genera": ["variables"],
+      "guia": "Una variable es un nombre que guarda un valor que puede cambiar durante la ejecución; su tipo (entero, real, texto o lógico) define qué operaciones admite. <!-- if algoritmos -->Relaciona las variables con los datos que pasan de un paso a otro en un algoritmo que el estudiante ya conoce.<!-- else -->Antes de profundizar, conviene repasar qué es un algoritmo, porque las variables guardan los datos de sus pasos.<!-- endif --> Usa ejemplos de declaración y de asignación."
+    },
+    {
+      "id": "operadores",
+      "nombre": "Operadores y expresiones",
+      "requiere": "variables",
+      "genera": ["operadores"],
+      "guia": "Los operadores combinan valores: aritméticos (+, -, *, /, %), relacionales (<, >, ==, !=) y lógicos (and, or, not). Explica la precedencia con ejemplos cortos. <!-- if variables -->Muestra expresiones que usan variables ya declaradas.<!-- else -->Usa solo valores literales, porque el estudiante aún no domina las variables.<!-- endif -->"
+    },
+    {
+      "id": "condicionales",
+      "nombre": "Condicionales",
+      "requiere": "variables and operadores",
+      "genera": ["condicionales"],
+      "guia": "Una estructura condicional (if, else if, else) elige qué instrucciones ejecutar según una condición lógica. <!-- if operadores -->Construye las condiciones con los operadores relacionales y lógicos que el estudiante ya conoce.<!-- else -->Explica primero que una condición es una expresión que vale verdadero o falso.<!-- endif -->"
+    },
+    {
+      "id": "ciclos",
+      "nombre": "Ciclos",
+      "requiere": "condicionales",
+      "genera": ["ciclos"],
+      "guia": "Un ciclo (while, for) repite instrucciones mientras se cumple una condición o para cada valor de un rango. Insiste en la condición de término para evitar ciclos infinitos. <!-- if condicionales -->Muestra que la condición de un while funciona igual que la de un if, pero se evalúa en cada vuelta.<!-- endif -->"
+    },
+    {
+      "id": "funciones",
+      "nombre": "Funciones",
+      "requiere": "variables and (condicionales or ciclos)",
+      "genera": ["funciones"],
+      "guia": "Una función agrupa instrucciones bajo un nombre, recibe parámetros y puede devolver un valor; permite reutilizar código y dividir un problema en partes. <!-- if ciclos -->Propón encapsular en una función un ciclo que el estudiante ya sabe escribir.<!-- else -->Usa ejemplos breves sin ciclos, por ejemplo una función que calcula el área de un rectángulo.<!-- endif -->"
+    },
+    {
+      "id": "arreglos",
+      "nombre": "Arreglos",
+      "requiere": "variables and ciclos",
+      "genera": ["arreglos"],
+      "guia": "Un arreglo guarda una colección ordenada de valores a los que se accede por índice, normalmente desde 0. <!-- if ciclos -->Muestra cómo recorrerlo con un ciclo for.<!-- else -->Muestra el acceso por índice uno a uno; el recorrido con ciclos vendrá después.<!-- endif --> Advierte sobre los índices fuera de rango."
+    },
+    {
+      "id": "recursion",
+      "nombre": "Recursión",
+      "requiere": "funciones and condicionales",
+      "genera": ["recursion"],
+      "guia": "Una función recursiva se llama a sí misma sobre un problema más pequeño y necesita un caso base que detenga las llamadas. <!-- if ciclos -->Compárala con un ciclo equivalente<!-- if arreglos -->, por ejemplo sumando los elementos de un arreglo de ambas formas<!-- endif -->.<!-- else -->Usa el factorial como primer ejemplo, sin compararlo con ciclos.<!-- endif --> Traza las llamadas en una pila para que el estudiante vea cómo se resuelven."
+    }
+  ]
+}
