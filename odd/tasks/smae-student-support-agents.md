@@ -195,3 +195,11 @@ L20 (T6 evidence): the Gemini writer reported all 10 items done, each with REDâ†
 - Parent spot checks:
   - `mvn -q test`: 73 pass.
   - Live `fish comandos.fish vllm` on this machine with the system Ollama active: exit 1 with the port-11434 message, and 0 containers started.
+
+L21 (close): commits 7e8e711 and 23222aa were assessed medium against fa31df1 (`under_budget`, 456 lines), so no review is due. All Orca workers succeeded and their scratch is removed.
+
+Pending, all owned by the user:
+- Clean `.env.example`; session permissions block it.
+- The real GPU end-to-end run: stop the system Ollama (`sudo systemctl stop ollama`), then run `./comandos.fish vllm`, `npm run dev` and `./comandos.fish agentes`.
+- A browser check of the agents UI.
+- Push and a PR. `main` is unborn.
