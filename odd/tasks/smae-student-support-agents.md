@@ -86,7 +86,9 @@ S7. Docs. The README covers SMAE's purpose, the architecture, and how to run it 
 | T1 | S2, S6 | delegated writer A (parallel unit: root manager) | done (partial: `.env.example` blocked by permissions) | see L8 |
 | T2 | S3, S4, S5-C1, S6 | delegated writer B (parallel unit: `agentes/`) | done | 0fe4006 (AHA core), next commit (agents + gateway) |
 | T3 | S1, S5-C2/C3, S6, S7 | delegated writer A (continues after T1 commit) | done | see L11 |
-| T4 | all | independent verifier, Orca worker `antigravity` / `gemini-3.8-flash-high` (Risk items 2 and 4: new HTTP gateway and the HTTP↔JADE threading) | pending | |
+| T4 | all | independent verifier, Orca worker `antigravity` / `gemini-3.8-flash-high` (Risk items 2 and 4: new HTTP gateway and the HTTP↔JADE threading) | done: S1-S7 pass, no blockers; real GPU step skipped | see L18 |
+| T5 | S3-S6 | 2 Gemini code reviewers (Orca, `gemini-3.8-flash-high`): slice 5186ff3..0fe4006 and fa31df1 | done: both APPROVE, no blockers | see L16-L17 |
+| T6 | S1, S3-S6 | one correction batch: Orca Gemini writer (`gemini-3.8-flash-high`) | done | see L20 |
 
 Route evidence: T1+T3 (root, TypeScript/fish) and T2 (`agentes/**`, Java) are independent units of behavior with disjoint edit surfaces, each several hundred lines, launched together. That is Writer trigger (a). The S5 contract decouples them.
 
@@ -151,3 +153,45 @@ L13 (T2 evidence): writer B reported:
   - 400 is checked before 503.
   - 405/404 for a wrong method or path.
   - `REGISTRAR_DUDA` is accepted for a `bueno` concept; `REGISTRAR_ESTUDIO` is rejected for a `malo` one.
+
+L14 (commits): 0fe4006 (AHA core, builds alone, 38 tests) and fa31df1 (agents + gateway, 69 tests total). The T4 verifier was launched as an Orca Gemini worker with the spec in the session scratchpad.
+
+L15 (native review). Escalated assessments:
+- Slice 5186ff3..0fe4006: item 2, high.
+- fa31df1 against 0fe4006: item 4, high.
+
+Both STARTs returned a consent envelope. The user answered "Levanta un agente revisor desde gemini y no levantes el de gentle ai" and "Levanta un agente gemini no un agente de gentle para revisarlo". The provider-issued `declined` invocation ran for both candidates and returned `declined_this_candidate` with matching targets. RDD was not toggled. Two Gemini reviewers were started instead (T5).
+
+L16 (Gemini review 2, fa31df1): APPROVE, no blockers. It ran 69 JUnit and 89 node tests in /tmp/smae-review-KGIkyo; the report is at /tmp/smae-review-report.md. Five suggestions:
+- F01: step 6 of AtenderConsultaPerformer does not check cancellation before its 2 LLM calls.
+- F02: test helper `puertoLibre` has a TOCTOU window.
+- F03: question length is checked after `strip()`.
+- F04: `neutralizar` only escapes `<documentos>`.
+- F05: `updateBeliefSegment` regex is not scoped to the header.
+
+Candidates for the single correction batch: F01, F03.
+
+L17 (Gemini review 1, slice 5186ff3..0fe4006): APPROVE, no blockers. It ran 89 node and 38 JUnit tests in /tmp/smae-review-ERs3w9; the report is at /tmp/smae-review-report-slice1.md. Findings:
+- F01 WARNING: `AlineacionBdis.decidirRegistro` NPEs on a null conceptId. It is not reachable today, because step 4 only runs with a concept.
+- F02 WARNING: C3 sends `documentIds: []` for invalid ids, while the test title says null.
+- F03: `ComandoPlan` does not strip markdown `*`.
+- F04: the UI tests are static source assertions.
+- F05: `resolveStudentId` is not guarded against localStorage SecurityError.
+- F06: `comandos.fish agentes` does not export SMAE_* from .env.local.
+
+Correction batch, pending T4: R2-F01, R2-F03, R1-F01, R1-F02, R1-F03, R1-F05, R1-F06.
+
+L18 (T4 verifier, Gemini): S1-S7 PASS, no blockers. It ran in /tmp/tmp.ouAU8a8QLx; the report is verification_report.md.
+- Static checks: lint, typecheck and build clean; 89 node and 69 JUnit tests pass; grep hits only `.env.example`.
+- Probes passed: C1 shape and 400 cases, counter, deterministic fallback, FIFO with 3 concurrent students and no leakage, 504 with a late reply discarded and the next consultation clean, 127.0.0.1 bind, C2 401/400/empty/context, C3 503/504/relay/4xx/null workspace, a wrong token degrading to ragUsed:false, health agents up/down, chat matching 5186ff3.
+- Step 3 (real GPU) was skipped. The host systemd `ollama serve` (active) holds 127.0.0.1:11434, so the compose Ollama cannot bind.
+- Advisories: the 503 cold-start window is not externally observable; the vinext dev server reads env from .env.local.
+- The parent removed the reviewers' scratch directories.
+
+L19 (decision): T6 is one correction batch with R2-F01, R2-F03, R1-F01, R1-F02, R1-F03, R1-F05, R1-F06, a host-Ollama port check, the T4 concurrency probe as a JUnit test, and README notes. The spec is in the session scratchpad.
+
+L20 (T6 evidence): the Gemini writer reported all 10 items done, each with RED→GREEN.
+- Its checks: lint, typecheck and build exit 0; `npm run test:node` 94/94; `mvn test` 73/73; `fish -n` exit 0; grep hits only `.env.example`.
+- Parent spot checks:
+  - `mvn -q test`: 73 pass.
+  - Live `fish comandos.fish vllm` on this machine with the system Ollama active: exit 1 with the port-11434 message, and 0 containers started.

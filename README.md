@@ -25,6 +25,10 @@ npm run dev                # gestor en http://127.0.0.1:3000
 ./comandos.fish agentes    # compila e inicia los agentes; espera GET /health
 ```
 
+> [!NOTE]
+> **Conflicto de puerto en Ollama (puerto 11434):**
+> Si el sistema host ya ejecuta un servicio Ollama (por ejemplo, el servicio systemd `ollama.service`), este mantiene ocupado `127.0.0.1:11434`, impidiendo que el contenedor Ollama de Docker compose pueda enlazar el puerto. `./comandos.fish` (`vllm`, `ollama` y `embeddings`) detecta esta colisión y se detiene con error. La solución consiste en detener el servicio host con `sudo systemctl stop ollama` o liberar el puerto 11434 de otra manera antes de ejecutar `./comandos.fish`.
+
 Abre `http://127.0.0.1:3000`. El modo **Agentes SMAE** viene seleccionado: agrega un PDF del curso, selecciónalo y escribe una pregunta.
 
 Para comprobar que todo responde:
@@ -86,7 +90,7 @@ En `/api/rag/search`, `documentIds` omitido o `null` usa todos los documentos de
 
 ## Variables de entorno
 
-El gestor lee sus variables de `.env.local`. Los agentes leen las del proceso que inicia `./comandos.fish agentes`; ese comando exporta `LLM_BASE_URL` y `LLM_MODEL` desde `.env.local` cuando no vienen ya definidas, y usa `APP_TOKEN` como `SMAE_APP_TOKEN`. `.env.example` todavía no lista las variables `SMAE_*`: esta tabla es la referencia.
+Bajo Vite y Cloudflare workerd (`npm run dev`), el servidor de desarrollo del gestor lee `SMAE_AGENTS_URL`, `SMAE_AGENTS_TIMEOUT_MS`, `APP_TOKEN` y `LLM_*` exclusivamente desde `.env.local`, y **no** desde la shell padre. Los agentes leen las del proceso que inicia `./comandos.fish agentes`; ese comando exporta las variables `SMAE_*`, `LLM_BASE_URL` y `LLM_MODEL` desde `.env.local` cuando no vienen ya definidas en el entorno, y usa `APP_TOKEN` como `SMAE_APP_TOKEN`. `.env.example` todavía no lista las variables `SMAE_*`: esta tabla es la referencia.
 
 | Variable | La usa | Valor por defecto | Para qué sirve |
 |----------|--------|-------------------|----------------|

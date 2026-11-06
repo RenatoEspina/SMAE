@@ -34,6 +34,7 @@ const server = createServer((request, response) => {
   response.writeHead(200, { "Content-Type": "application/json" });
   response.end(JSON.stringify({
     ok: true,
+    port: process.env.SMAE_AGENTS_PORT ?? null,
     env: {
       LLM_BASE_URL: process.env.LLM_BASE_URL ?? null,
       LLM_MODEL: process.env.LLM_MODEL ?? null,
@@ -41,7 +42,7 @@ const server = createServer((request, response) => {
     },
   }));
 });
-server.listen(Number(process.env.SMAE_AGENTS_PORT), "127.0.0.1");
+server.listen(Number(process.env.SMAE_AGENTS_PORT || 8090), "127.0.0.1");
 process.on("SIGTERM", () => server.close(() => process.exit(0)));
 `;
 
@@ -171,6 +172,76 @@ test("status incluye a los agentes y advierte sobre el proyecto llm-bridge", { s
   assert.equal(legacy.status, 0);
   assert.match(legacy.stderr, /Aviso: hay contenedores del proyecto anterior 'llm-bridge' en ejecución\./);
   assert.match(legacy.stderr, /Detenlos con: docker compose -p llm-bridge down/);
+});
+
+test("agentes exporta SMAE_AGENTS_PORT desde .env.local cuando no viene en el entorno", { skip: !hasFish }, async () => {
+  const box = await sandbox();
+  await writeFile(
+    path.join(box.dir, ".env.local"),
+    "LLM_MODEL=Qwen/Qwen3.5-0.8B\nAPP_TOKEN=\"clave-del-gestor\"\nLLM_BASE_URL=http://127.0.0.1:8000\nSMAE_AGENTS_PORT=9091\n",
+  );
+  const bin = path.join(box.dir, "bin");
+  const start = spawnSync("fish", ["comandos.fish", "agentes"], {
+    cwd: box.dir,
+    encoding: "utf8",
+    timeout: 60_000,
+    env: {
+      PATH: `${bin}:${process.env.PATH}`,
+      HOME: box.dir,
+    },
+  });
+  try {
+    assert.equal(start.status, 0, start.stderr || start.stdout);
+    assert.match(start.stdout, /http:\/\/127\.0\.0\.1:9091\/health/);
+    const health = await fetch("http://127.0.0.1:9091/health").then((r) => r.json());
+    assert.equal(health.port, "9091");
+  } finally {
+    if (existsSync(box.pidFile)) {
+      const pid = Number(await readFile(box.pidFile, "utf8"));
+      if (alive(pid)) process.kill(pid, "SIGTERM");
+      await waitForExit(pid);
+    }
+  }
+});
+
+test("vllm, ollama y embeddings se detienen con error si el puerto 11434 está ocupado", { skip: !hasFish }, async () => {
+  const box = await sandbox();
+  let server;
+  let listening = false;
+  try {
+    const s = createServer();
+    await new Promise((resolve, reject) => {
+      s.once("error", (err) => {
+        if (err.code === "EADDRINUSE") {
+          listening = true;
+          resolve();
+        } else {
+          reject(err);
+        }
+      });
+      s.listen(11434, "127.0.0.1", () => {
+        server = s;
+        listening = true;
+        resolve();
+      });
+    });
+  } catch {
+    listening = true;
+  }
+  assert.equal(listening, true);
+
+  try {
+    for (const action of ["vllm", "ollama", "embeddings"]) {
+      const run = box.run(action, { LLM_BRIDGE_NONINTERACTIVE: "1" });
+      assert.equal(run.status, 1, `${action} debe salir con código 1 si el puerto 11434 está ocupado`);
+      assert.match(run.stderr, /11434/);
+      assert.match(run.stderr, /sudo systemctl stop ollama/);
+    }
+  } finally {
+    if (server) {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  }
 });
 
 test("help lista las acciones de los agentes", { skip: !hasFish }, async () => {

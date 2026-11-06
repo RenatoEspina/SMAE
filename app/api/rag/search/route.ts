@@ -23,10 +23,10 @@ export async function POST(request: Request) {
   }
   if (!body || typeof body !== "object") return errorResponse("El cuerpo de la petición no es JSON válido.", 400);
 
-  const query = typeof body.query === "string" ? body.query.trim() : "";
-  if (!query || query.length > MAX_QUERY_CHARS) {
+  if (typeof body.query !== "string" || body.query.length > MAX_QUERY_CHARS || !body.query.trim()) {
     return errorResponse(`Escribe una consulta de 1 a ${MAX_QUERY_CHARS} caracteres.`, 400);
   }
+  const query = body.query.trim();
 
   // The agents send `null` when the student selected nothing explicitly; it
   // means the same as an omitted field: every document of the workspace.

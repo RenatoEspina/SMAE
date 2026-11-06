@@ -112,6 +112,37 @@ test("el identificador de estudiante se reutiliza o se genera y se guarda", asyn
   assert.match(generateStudentId(), /^[A-Za-z0-9_-]{3,80}$/);
 });
 
+test("resolveStudentId no falla si el almacenamiento lanza excepciones y devuelve un id generado", async () => {
+  const { resolveStudentId, isValidStudentId } = await load("/lib/agents/student.ts");
+  const throwingStorage = {
+    getItem() {
+      const err = new Error("SecurityError: access denied");
+      err.name = "SecurityError";
+      throw err;
+    },
+    setItem() {
+      const err = new Error("QuotaExceededError: quota exceeded");
+      err.name = "QuotaExceededError";
+      throw err;
+    },
+  };
+  const id = resolveStudentId(throwingStorage);
+  assert.match(id, /^estudiante-[A-Za-z0-9]{8}$/);
+  assert.equal(isValidStudentId(id), true);
+
+  const writeFailingStorage = {
+    getItem() { return null; },
+    setItem() {
+      const err = new Error("QuotaExceededError: quota exceeded");
+      err.name = "QuotaExceededError";
+      throw err;
+    },
+  };
+  const id2 = resolveStudentId(writeFailingStorage);
+  assert.match(id2, /^estudiante-[A-Za-z0-9]{8}$/);
+  assert.equal(isValidStudentId(id2), true);
+});
+
 test("el mapa AHA usa las clases de enlace y lista los prerrequisitos faltantes", async () => {
   const { ConceptMap } = await load("/components/smae/concept-map.tsx");
   const html = render(ConceptMap, { concepts: CONCEPTS, currentId: "funciones" });

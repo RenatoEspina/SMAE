@@ -249,7 +249,12 @@ export default function Home() {
     let active = true;
     const storedToken = window.sessionStorage.getItem(TOKEN_STORAGE_KEY) ?? "";
     const currentWorkspaceId = getWorkspaceId();
-    const currentStudentId = resolveStudentId(window.localStorage);
+    let currentStudentId = "";
+    try {
+      currentStudentId = resolveStudentId(window.localStorage);
+    } catch {
+      currentStudentId = resolveStudentId(null);
+    }
 
     async function bootstrap() {
       try {
@@ -618,7 +623,11 @@ export default function Home() {
   function handleStudentIdChange(nextStudentId: string) {
     setStudentId(nextStudentId);
     if (isValidStudentId(nextStudentId)) {
-      window.localStorage.setItem(STUDENT_STORAGE_KEY, nextStudentId);
+      try {
+        window.localStorage.setItem(STUDENT_STORAGE_KEY, nextStudentId);
+      } catch {
+        // Storage write failures are tolerated without crashing
+      }
     }
   }
 

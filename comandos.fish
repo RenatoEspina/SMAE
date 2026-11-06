@@ -101,6 +101,29 @@ function warn_legacy_project
     end
 end
 
+function check_ollama_port
+    # Detecta si el puerto 11434 ya está ocupado por algo que no sea el contenedor de este proyecto compose.
+    set -l our_ollama (docker ps -q --filter "label=com.docker.compose.project=$compose_project" --filter "label=com.docker.compose.service=ollama" 2>/dev/null)
+    if test (count $our_ollama) -gt 0
+        return 0
+    end
+
+    set -l busy 0
+    if command -sq ss
+        ss -ltn 2>/dev/null | string match -qr ':(11434)\b'
+        and set busy 1
+    else if command -sq curl
+        curl --connect-timeout 1 --max-time 1 -s http://127.0.0.1:11434/ >/dev/null 2>&1
+        and set busy 1
+    end
+
+    if test $busy -eq 1
+        echo "Error: otro Ollama (por ejemplo, el servicio del sistema ollama.service) ocupa el puerto 11434." >&2
+        echo "Para continuar, detenlo con 'sudo systemctl stop ollama' o libera el puerto 11434 de otra manera." >&2
+        exit 1
+    end
+end
+
 function env_file_value
     # Lee KEY=valor de .env.local (la última definición gana); falla si no existe.
     set -l key $argv[1]
@@ -217,6 +240,7 @@ function start_embeddings
 
     require_docker
     warn_legacy_project
+    check_ollama_port
     prepare_embeddings "$model"
     verify_embeddings "$model"
 end
@@ -224,6 +248,7 @@ end
 function start_vllm
     require_docker
     warn_legacy_project
+    check_ollama_port
     set -l model "Qwen/Qwen3.5-0.8B"
 
     if set -q VLLM_MODEL; and test -n "$VLLM_MODEL"
@@ -288,6 +313,7 @@ end
 function start_ollama
     require_docker
     warn_legacy_project
+    check_ollama_port
     set -l model $argv[1]
 
     if test -z "$model"
@@ -360,6 +386,14 @@ function start_agents
         export_from_env_file APP_TOKEN
         and set -gx SMAE_APP_TOKEN "$APP_TOKEN"
     end
+    export_from_env_file SMAE_AGENTS_HOST
+    export_from_env_file SMAE_AGENTS_PORT
+    export_from_env_file SMAE_MANAGER_URL
+    export_from_env_file SMAE_DOMINIO
+    export_from_env_file SMAE_CONSULTA_TIMEOUT_MS
+    export_from_env_file SMAE_MAX_HISTORIAL
+    export_from_env_file SMAE_LLM_MAX_TOKENS_RESPUESTA
+    export_from_env_file SMAE_JADE_PORT
 
     echo "Compilando los agentes JADE..."
     mvn -q -f agentes/pom.xml -DskipTests package; or fail "No fue posible compilar agentes/."

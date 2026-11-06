@@ -24,10 +24,10 @@ export async function POST(request: Request) {
     );
   }
 
-  const question = typeof body.question === "string" ? body.question.trim() : "";
-  if (!question || question.length > MAX_QUESTION_CHARS) {
+  if (typeof body.question !== "string" || body.question.length > MAX_QUESTION_CHARS || !body.question.trim()) {
     return errorResponse(`Escribe una pregunta de 1 a ${MAX_QUESTION_CHARS} caracteres.`, 400);
   }
+  const question = body.question.trim();
 
   try {
     const raw = await sendConsulta({

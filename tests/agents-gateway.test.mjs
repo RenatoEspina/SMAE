@@ -217,6 +217,10 @@ test("C2 responde 400 con un cuerpo inválido, una consulta vacía o demasiado l
     assert.equal(tooLong.status, 400);
     assert.deepEqual(await tooLong.json(), { error: "Escribe una consulta de 1 a 4000 caracteres." });
 
+    const padded4006 = await POST(ragPost({ query: "   " + "a".repeat(4000) + "   " }, headers));
+    assert.equal(padded4006.status, 400);
+    assert.deepEqual(await padded4006.json(), { error: "Escribe una consulta de 1 a 4000 caracteres." });
+
     const maximum = await POST(ragPost({ query: "a".repeat(4000) }, headers));
     assert.equal(maximum.status, 200);
   });
@@ -313,7 +317,7 @@ test("C3 reenvía los cuatro campos y devuelve la respuesta 200 tal cual", async
   }
 });
 
-test("C3 envía workspaceId y documentIds nulos cuando no llegan o no son válidos", async () => {
+test("C3 envía workspaceId nulo cuando no llega o no es válido", async () => {
   const stub = await startStub((request, response) => sendJson(response, 200, CONSULTA_RESPONSE));
   try {
     await withEnv({ SMAE_AGENTS_URL: stub.url }, async () => {
@@ -324,6 +328,34 @@ test("C3 envía workspaceId y documentIds nulos cuando no llegan o no son válid
         { studentId: STUDENT, question: "Hola", workspaceId: null, documentIds: null },
         { studentId: STUDENT, question: "Hola", workspaceId: null, documentIds: null },
       ]);
+    });
+  } finally {
+    await stub.close();
+  }
+});
+
+test("C3 envía documentIds vacío [] cuando los identificadores son inválidos", async () => {
+  const stub = await startStub((request, response) => sendJson(response, 200, CONSULTA_RESPONSE));
+  try {
+    await withEnv({ SMAE_AGENTS_URL: stub.url }, async () => {
+      const { POST } = await vite.ssrLoadModule("/app/api/agents/consulta/route.ts");
+      await POST(consultaPost({ studentId: STUDENT, question: "Hola", documentIds: ["bad id!"] }));
+      assert.equal(stub.requests.length, 1);
+      assert.deepEqual(stub.requests[0].body.documentIds, []);
+    });
+  } finally {
+    await stub.close();
+  }
+});
+
+test("C3 envía documentIds nulo cuando se omite el campo", async () => {
+  const stub = await startStub((request, response) => sendJson(response, 200, CONSULTA_RESPONSE));
+  try {
+    await withEnv({ SMAE_AGENTS_URL: stub.url }, async () => {
+      const { POST } = await vite.ssrLoadModule("/app/api/agents/consulta/route.ts");
+      await POST(consultaPost({ studentId: STUDENT, question: "Hola" }));
+      assert.equal(stub.requests.length, 1);
+      assert.equal(stub.requests[0].body.documentIds, null);
     });
   } finally {
     await stub.close();
@@ -348,13 +380,16 @@ test("C3 rechaza studentId o question inválidos sin llamar al gateway", async (
         });
       }
 
-      for (const question of [undefined, "", "   ", "a".repeat(4001)]) {
+      for (const question of [undefined, "", "   ", "a".repeat(4001), "   " + "a".repeat(4000) + "   "]) {
         const response = await POST(consultaPost({ studentId: STUDENT, question }));
         assert.equal(response.status, 400);
         assert.deepEqual(await response.json(), { error: "Escribe una pregunta de 1 a 4000 caracteres." });
       }
 
       assert.equal(stub.requests.length, 0);
+
+      const maximum = await POST(consultaPost({ studentId: STUDENT, question: "a".repeat(4000) }));
+      assert.equal(maximum.status, 200);
     });
   } finally {
     await stub.close();

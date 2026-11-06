@@ -17,11 +17,19 @@ export function generateStudentId(): string {
  * Returns the student id kept in the browser, creating one on first use. The
  * agents keep one AHA user model per id, so it must survive page reloads.
  */
-export function resolveStudentId(storage: StringStorage): string {
-  const stored = storage.getItem(STUDENT_STORAGE_KEY)?.trim() ?? "";
-  if (isValidStudentId(stored)) return stored;
+export function resolveStudentId(storage?: StringStorage | null): string {
+  try {
+    const stored = storage?.getItem(STUDENT_STORAGE_KEY)?.trim() ?? "";
+    if (isValidStudentId(stored)) return stored;
 
-  const next = generateStudentId();
-  storage.setItem(STUDENT_STORAGE_KEY, next);
-  return next;
+    const next = generateStudentId();
+    try {
+      storage?.setItem(STUDENT_STORAGE_KEY, next);
+    } catch {
+      // Storage write failures are tolerated without crashing
+    }
+    return next;
+  } catch {
+    return generateStudentId();
+  }
 }
