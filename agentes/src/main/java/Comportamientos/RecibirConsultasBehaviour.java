@@ -35,7 +35,11 @@ public class RecibirConsultasBehaviour extends CyclicBehaviour {
                         + " descartada: venció antes de empezar.");
                 return;
             }
-            orientador.mutateBeliefs("Consulta " + consulta.numero() + " recibida de Entorno (O2A) para '" + consulta.studentId() + "'");
+            if (consulta.esReinicio()) {
+                orientador.mutateBeliefs("Reinicio de modelo recibido de Entorno (O2A) para '" + consulta.studentId() + "'");
+            } else {
+                orientador.mutateBeliefs("Consulta " + consulta.numero() + " recibida de Entorno (O2A) para '" + consulta.studentId() + "'");
+            }
             orientador.iniciarConsulta(consulta);
         } else {
             System.err.println("[" + orientador.getLocalName() + " | O2A]: objeto ignorado " + objeto);

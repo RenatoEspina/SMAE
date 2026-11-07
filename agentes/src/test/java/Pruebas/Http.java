@@ -33,6 +33,11 @@ public final class Http {
                 HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
     }
 
+    public static HttpResponse<String> delete(String url) throws IOException, InterruptedException {
+        return CLIENTE.send(HttpRequest.newBuilder(URI.create(url)).timeout(Duration.ofSeconds(30)).DELETE().build(),
+                HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+    }
+
     /** Espera a que GET /health responda 200 (los tres agentes registrados). */
     public static void esperarSalud(String base, Duration maximo) throws InterruptedException {
         long limite = System.nanoTime() + maximo.toNanos();

@@ -17,6 +17,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 /**
  * Modelo de dominio AHA: un curso con conceptos, sus requisitos, lo que generan y la guía del tutor.
@@ -28,13 +29,16 @@ public final class ModeloDominio {
     public static final String VARIABLE_ENTORNO = "SMAE_DOMINIO";
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
+    private static final Pattern ID_PARTE = Pattern.compile("^[a-z0-9-]{1,40}$");
 
     private final String curso;
+    private final List<Parte> partes;
     private final List<Concepto> conceptos;
     private final Map<String, Concepto> porId;
 
-    private ModeloDominio(String curso, List<Concepto> conceptos) {
+    private ModeloDominio(String curso, List<Parte> partes, List<Concepto> conceptos) {
         this.curso = curso;
+        this.partes = List.copyOf(partes);
         this.conceptos = List.copyOf(conceptos);
         Map<String, Concepto> indice = new LinkedHashMap<>();
         for (Concepto c : conceptos) {
@@ -136,7 +140,63 @@ public final class ModeloDominio {
 
             conceptos.add(new Concepto(id, nombre, requiere, requisito, List.copyOf(genera), guia, plantilla));
         }
-        return new ModeloDominio(curso, conceptos);
+
+        JsonNode listaPartes = raiz.path("partes");
+        if (!listaPartes.isArray() || listaPartes.isEmpty()) {
+            throw new ErrorDominio("El dominio " + origen + " debe tener un arreglo 'partes' no vacío");
+        }
+        Set<String> idsPartes = new LinkedHashSet<>();
+        Map<String, String> partePorConcepto = new LinkedHashMap<>();
+        List<Parte> partes = new ArrayList<>();
+        for (JsonNode nodoParte : listaPartes) {
+            if (!nodoParte.isObject()) {
+                throw new ErrorDominio("El dominio " + origen + ": cada parte debe ser un objeto JSON");
+            }
+            String idParte = textoObligatorio(nodoParte, "id", "Una parte del dominio " + origen);
+            if (!ID_PARTE.matcher(idParte).matches()) {
+                throw new ErrorDominio("Parte '" + idParte + "': el id debe coincidir con ^[a-z0-9-]{1,40}$");
+            }
+            if (!idsPartes.add(idParte)) {
+                throw new ErrorDominio("Parte '" + idParte + "' duplicada en el dominio " + origen);
+            }
+            String contextoParte = "Parte '" + idParte + "'";
+            String nombreParte = textoObligatorio(nodoParte, "nombre", contextoParte);
+            JsonNode nodoConceptos = nodoParte.path("conceptos");
+            if (!nodoConceptos.isArray()) {
+                throw new ErrorDominio(contextoParte + ": 'conceptos' debe ser un arreglo de ids");
+            }
+            List<String> conceptosParte = new ArrayList<>();
+            for (JsonNode c : nodoConceptos) {
+                if (!c.isTextual() || c.asText().isBlank()) {
+                    throw new ErrorDominio(contextoParte + ": 'conceptos' solo admite ids de concepto");
+                }
+                String cid = c.asText().trim();
+                if (!ids.contains(cid)) {
+                    throw new ErrorDominio(contextoParte + " referencia un concepto desconocido '" + cid + "'");
+                }
+                String partePrevia = partePorConcepto.putIfAbsent(cid, idParte);
+                if (partePrevia != null) {
+                    throw new ErrorDominio("Concepto '" + cid + "' pertenece a más de una parte ('" + partePrevia + "' y '" + idParte + "')");
+                }
+                conceptosParte.add(cid);
+            }
+            partes.add(new Parte(idParte, nombreParte, List.copyOf(conceptosParte)));
+        }
+
+        List<String> sinParte = new ArrayList<>();
+        for (String cid : ids) {
+            if (!partePorConcepto.containsKey(cid)) {
+                sinParte.add(cid);
+            }
+        }
+        if (!sinParte.isEmpty()) {
+            throw new ErrorDominio("Conceptos sin parte asignada en el dominio " + origen + ": " + sinParte);
+        }
+
+        List<Concepto> conceptosConParte = conceptos.stream()
+                .map(c -> new Concepto(c.id(), c.nombre(), partePorConcepto.get(c.id()), c.requiere(), c.requisito(), c.genera(), c.guia(), c.plantilla()))
+                .toList();
+        return new ModeloDominio(curso, partes, conceptosConParte);
     }
 
     public String curso() {
@@ -146,6 +206,16 @@ public final class ModeloDominio {
     /** Conceptos en el orden del dominio. */
     public List<Concepto> conceptos() {
         return conceptos;
+    }
+
+    /** Partes del curso en el orden declarado. */
+    public List<Parte> partes() {
+        return partes;
+    }
+
+    /** Identificador de la parte a la que pertenece un concepto, o null si no existe. */
+    public String parteDe(String idConcepto) {
+        return buscar(idConcepto).map(Concepto::parteId).orElse(null);
     }
 
     public List<String> ids() {

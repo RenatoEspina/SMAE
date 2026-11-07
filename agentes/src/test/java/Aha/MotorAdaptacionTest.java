@@ -10,7 +10,9 @@ import static org.junit.jupiter.api.Assertions.*;
 class MotorAdaptacionTest {
 
     private static final ModeloDominio DOMINIO = ModeloDominio.desdeJson("""
-            {"curso":"Prueba","conceptos":[
+            {"curso":"Prueba","partes":[
+              {"id":"parte-1","nombre":"Parte 1","conceptos":["a","b","c","d"]}
+            ],"conceptos":[
               {"id":"a","nombre":"A","requiere":"","genera":["a"],"guia":"Guía A"},
               {"id":"b","nombre":"B","requiere":"a","genera":["b","c"],"guia":"<!-- if a -->Sabes A.<!-- else -->Repasa A.<!-- endif -->"},
               {"id":"c","nombre":"C","requiere":"a and b","genera":["c"],"guia":""},

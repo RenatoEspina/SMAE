@@ -10,6 +10,7 @@ import jade.domain.FIPAAgentManagement.ServiceDescription;
 
 import java.util.LinkedHashMap;
 import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 
 /**
  * Modelo de usuario de AHA: guarda y actualiza la superposición booleana de cada estudiante
@@ -21,6 +22,7 @@ public class AgenteModeloEstudiante extends BDIAgent {
     public static final String ROL = "modelo-usuario";
 
     private final Map<String, ModeloUsuario> modelos = new LinkedHashMap<>();
+    private final ConcurrentHashMap<String, ModeloUsuario.Instantanea> instantaneas = new ConcurrentHashMap<>();
     private ContextoAgentes contexto;
 
     @Override
@@ -70,10 +72,26 @@ public class AgenteModeloEstudiante extends BDIAgent {
         return modelo;
     }
 
-    /** Refleja el estado estructurado del estudiante en el string de BELIEFS. */
+    /** Refleja el estado estructurado del estudiante en el string de BELIEFS y publica su instantánea inmutable. */
     public void reflejarEstudiante(ModeloUsuario modelo) {
+        instantaneas.put(modelo.idEstudiante(), modelo.instantanea());
         updateBeliefSegment("Estudiante en curso", modelo.idEstudiante() + ": conoce " + modelo.conocidosOrdenados()
                 + ", estudió " + modelo.visitadosOrdenados());
+    }
+
+    /** Reinicia el modelo del estudiante al estado inicial en el propio hilo del agente y actualiza la instantánea. */
+    public void reiniciarModelo(String studentId) {
+        modelos.remove(studentId);
+        instantaneas.remove(studentId);
+        updateBeliefSegment("Modelos de usuario", modelos.size() + " estudiantes");
+        updateBeliefSegment("Estudiante en curso", studentId + ": reiniciado");
+        mutateBeliefs("Modelo de '" + studentId + "' reiniciado al estado inicial");
+        mutateIntentions("Reiniciar el modelo de usuario de '" + studentId + "'");
+    }
+
+    /** Instantánea inmutable del modelo de un estudiante (segura para hilos HTTP sin tocar el estado mutable). */
+    public ModeloUsuario.Instantanea instantaneaDe(String studentId) {
+        return instantaneas.getOrDefault(studentId, ModeloUsuario.Instantanea.inicial(studentId));
     }
 
     public ObjectNode modeloComoJson(ModeloUsuario modelo) {

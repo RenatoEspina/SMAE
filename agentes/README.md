@@ -55,8 +55,8 @@ El núcleo AHA es Java puro, sin JADE, y está en el paquete `Aha` (con pruebas 
 | Pieza AHA | Clase |
 |-----------|-------|
 | Expresiones booleanas de requisitos (`and`, `or`, `not`, paréntesis) | `AnalizadorExpresiones`, `Expresion` |
-| Modelo de dominio desde JSON | `ModeloDominio`, `Concepto` |
-| Modelo de usuario | `ModeloUsuario` |
+| Modelo de dominio y partes del curso desde JSON | `ModeloDominio`, `Parte`, `Concepto` |
+| Modelo de usuario e instantáneas inmutables | `ModeloUsuario` |
 | Clases de enlace, `genera`, guía adaptada | `MotorAdaptacion`, `ClaseEnlace` |
 | Fragmentos condicionales | `PlantillaGuia` |
 | Validación del plan del LLM y regla determinista | `AlineacionBdis`, `ComandoPlan` |
@@ -137,13 +137,18 @@ Reglas de robustez:
 | Ruta | Respuesta |
 |------|-----------|
 | `GET /health` | 200 `{"ok":true,"agents":[{"name","role","ready"}…],"domain":{"course","concepts"}}`; 503 con `"ok":false` mientras falte un agente |
+| `GET /dominio` | 200 `{"course","parts":[{"id","name","concepts":[{"id","name"}]}]}` |
+| `GET /estudiantes/{studentId}/modelo` | 200 `{"studentId","concepts":[{"id","name","partId","linkClass","known","missing"}],"known":[],"visited":[],"log":[{"conceptId","action","consultation"}]}`; 400 si `studentId` no cumple `^[A-Za-z0-9_-]{3,80}$`; 503 si los agentes no están listos |
+| `DELETE /estudiantes/{studentId}/modelo` | 200 `{"studentId","reset":true}`; 400 si `studentId` es inválido; 503 si los agentes no están listos; 504 si supera `SMAE_CONSULTA_TIMEOUT_MS` |
 | `POST /consultas` | 200 con la respuesta completa; 400 `{"error"}` si el cuerpo es inválido; 503 si los agentes no están listos; 504 si se supera `SMAE_CONSULTA_TIMEOUT_MS` |
 
 Cuerpo de `POST /consultas`: `studentId` (`^[A-Za-z0-9_-]{3,80}$`), `question` (1 a 4000 caracteres), `workspaceId` (texto o `null`; `null` significa sin RAG) y `documentIds` (arreglo de textos o `null`).
 
-Respuesta 200: `answer`, `concept` (`{id,name}` o `null`), `action` (`RECOMENDAR_CONCEPTO`, `SUGERIR_PRERREQUISITO` o `RESPONDER`), `recommendation` (`{conceptId,name,reason}` o `null`), `concepts` (`id`, `name`, `linkClass`, `known`, `missing`), `sources` (las fuentes del RAG), `ragUsed`, `trace` (`agent`, `phase` en `monitor|analyze|plan|execute`, `text`) y `consultation` (número de consulta de esta ejecución).
+Respuesta 200 de `POST /consultas`: `answer`, `concept` (`{id,name,partId}` o `null`), `action` (`RECOMENDAR_CONCEPTO`, `SUGERIR_PRERREQUISITO` o `RESPONDER`), `recommendation` (`{conceptId,name,reason}` o `null`), `concepts` (`id`, `name`, `partId`, `linkClass`, `known`, `missing`), `sources` (las fuentes del RAG), `ragUsed`, `trace` (`agent`, `phase` en `monitor|analyze|plan|execute`, `text`) y `consultation` (número de consulta de esta ejecución).
 
-Las consultas se procesan de una en una, en orden FIFO. El tutor consume el contrato C2 del gestor: `POST ${SMAE_MANAGER_URL}/api/rag/search` con la cabecera `x-workspace-id`.
+Las lecturas de `GET /estudiantes/{studentId}/modelo` provienen de una instantánea inmutable (`ModeloUsuario.Instantanea`) que `AgenteModeloEstudiante` publica tras cada cambio; los hilos HTTP nunca tocan las colecciones mutables del agente. Un estudiante desconocido recibe el modelo inicial. El reinicio (`DELETE /estudiantes/{studentId}/modelo`) se encola en el mismo despachador FIFO mono-hilo que las consultas, se entrega por O2A/ACL y se ejecuta en el propio hilo de `modelo-estudiante`.
+
+Las consultas se procesan de una en una, en orden FIFO. El tutor consume el contrato C2 del gestor: `POST ${SMAE_MANAGER_URL}/api/rag/search` con la cabecera `x-workspace-id`. Cuando identifica un concepto, envía `partId` en el cuerpo de C2 (sin concepto no envía `partId`); si la respuesta de C2 incluye `scope` y `strategy`, la entrada de traza RAG los indica (por ejemplo, `RAG (part unidad-1, rag)`).
 
 ## Cambiar el curso
 
@@ -151,6 +156,9 @@ Las consultas se procesan de una en una, en orden FIFO. El tutor consume el cont
    ```json
    {
      "curso": "Mi curso",
+     "partes": [
+       {"id": "unidad-1", "nombre": "Unidad 1: Introducción", "conceptos": ["intro", "tema2"]}
+     ],
      "conceptos": [
        {"id": "intro", "nombre": "Introducción", "requiere": "", "genera": ["intro"], "guia": "…"},
        {"id": "tema2", "nombre": "Tema 2", "requiere": "intro", "genera": ["tema2"],
@@ -160,7 +168,7 @@ Las consultas se procesan de una en una, en orden FIFO. El tutor consume el cont
    ```
 2. Inicia los agentes con `SMAE_DOMINIO=/ruta/mi-curso.json`.
 
-El orden de `conceptos` es el orden del dominio, y la regla determinista lo usa para elegir el primer concepto `bueno`. Al cargar se valida todo: ids duplicados o inválidos, expresiones mal formadas, conceptos desconocidos en `requiere`, `genera` o la guía, y fragmentos desbalanceados impiden iniciar con un mensaje claro.
+El orden de `conceptos` es el orden del dominio, y la regla determinista lo usa para elegir el primer concepto `bueno`. Al cargar se valida todo: la presencia de `partes`, que cada `id` de parte cumpla `^[a-z0-9-]{1,40}$` sin duplicados, que cada concepto pertenezca exactamente a una parte, que ninguna parte cite conceptos inexistentes, además de ids de concepto duplicados o inválidos, expresiones mal formadas, conceptos desconocidos en `requiere`, `genera` o la guía, y fragmentos desbalanceados. Cualquier inconsistencia impide iniciar con un mensaje claro en español.
 
 ## Créditos
 

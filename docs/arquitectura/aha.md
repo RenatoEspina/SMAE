@@ -26,8 +26,8 @@ SMAE separa las responsabilidades de AHA! en tres modelos al estilo AHAM (domini
 
 | Modelo AHAM | Código en `agentes/` | Agente JADE | Responsabilidad |
 |---|---|---|---|
-| Modelo de dominio | Curso JSON ([fundamentos-programacion.json](../../agentes/src/main/resources/dominio/fundamentos-programacion.json)) y [ModeloDominio.java](../../agentes/src/main/java/Aha/ModeloDominio.java) | `tutor` ([AgenteTutor.java](../../agentes/src/main/java/Agentes/AgenteTutor.java)) | Identifica el concepto de la pregunta, recupera contexto por RAG y responde con la guía resuelta. |
-| Modelo de usuario | [ModeloUsuario.java](../../agentes/src/main/java/Aha/ModeloUsuario.java) | `modelo-estudiante` ([AgenteModeloEstudiante.java](../../agentes/src/main/java/Agentes/AgenteModeloEstudiante.java)) | Guarda un modelo por estudiante y lo actualiza con `REGISTRAR_ESTUDIO` o `REGISTRAR_DUDA`. |
+| Modelo de dominio | Curso JSON ([fundamentos-programacion.json](../../agentes/src/main/resources/dominio/fundamentos-programacion.json)), [ModeloDominio.java](../../agentes/src/main/java/Aha/ModeloDominio.java) y [Parte.java](../../agentes/src/main/java/Aha/Parte.java) | `tutor` ([AgenteTutor.java](../../agentes/src/main/java/Agentes/AgenteTutor.java)) | Identifica el concepto de la pregunta y su parte (`partId`), recupera contexto por RAG/CAG acotado a la parte y responde con la guía resuelta. |
+| Modelo de usuario | [ModeloUsuario.java](../../agentes/src/main/java/Aha/ModeloUsuario.java) | `modelo-estudiante` ([AgenteModeloEstudiante.java](../../agentes/src/main/java/Agentes/AgenteModeloEstudiante.java)) | Guarda un modelo por estudiante, lo actualiza o reinicia en su propio hilo y publica instantáneas inmutables (`ModeloUsuario.Instantanea`). |
 | Modelo de adaptación y motor | [MotorAdaptacion.java](../../agentes/src/main/java/Aha/MotorAdaptacion.java), [PlantillaGuia.java](../../agentes/src/main/java/Aha/PlantillaGuia.java) y [AlineacionBdis.java](../../agentes/src/main/java/Aha/AlineacionBdis.java) | `orientador` ([AgenteOrientador.java](../../agentes/src/main/java/Agentes/AgenteOrientador.java)) | Clasifica los conceptos, decide la recomendación y valida los planes del LLM contra las reglas AHA. |
 
 ```mermaid
@@ -158,7 +158,9 @@ En el paso 0 la guía de `variables` se resuelve con la rama `else` ("conviene r
 | Fragmentos condicionales | El servidor los resuelve al servir la página | Se resuelven antes de que el texto llegue al LLM ([TutoriaServer.java](../../agentes/src/main/java/Comportamientos/TutoriaServer.java), línea 108) | El LLM solo recibe la variante que corresponde al estudiante. |
 | Lectura de un concepto no deseable | No definida | `REGISTRAR_ESTUDIO` o `REGISTRAR_DUDA` | Ver abajo. |
 | Recomendación | Solo anotación de enlaces (guía indirecta) | Habilidades `RECOMENDAR_CONCEPTO` y `SUGERIR_PRERREQUISITO` (guía directa) | Una conversación permite proponer el siguiente paso. |
-| Jerarquía y conocimiento numérico | No existen | No existen | SMAE mantiene el modelo booleano. |
+| Organización por partes | Espacio plano de conceptos | Agrupación obligatoria en `partes` (`unidad-1`, `unidad-2`, `unidad-3`), manteniendo booleano el modelo de requisitos | Permite organizar el progreso por unidad y acotar la búsqueda documental en C2 (`partId`) sin alterar la evaluación booleana de `requiere`. |
+| Consulta y reinicio de modelo vía HTTP | Estado interno del servidor | `GET /dominio`, `GET /estudiantes/{studentId}/modelo` (instantánea inmutable) y `DELETE /estudiantes/{studentId}/modelo` (serializado por O2A/ACL) | La interfaz del estudiante y la administración consultan el avance por parte y reinician el modelo sin condiciones de carrera. |
+| Conocimiento numérico | No existe | No existe | SMAE mantiene el modelo booleano. |
 
 **Lecturas no deseables.** El artículo no define actualización para ellas. SMAE lo resuelve así, y es una suposición declarada ([S4](../../odd/tasks/smae-student-support-agents.md)):
 
@@ -187,7 +189,17 @@ Otros componentes de la misma carpeta: [agent-result.tsx](../../components/smae/
 
 ## 6. Cómo escribir un curso nuevo
 
-El curso es un JSON con `curso` (texto obligatorio) y `conceptos` (arreglo no vacío). Se selecciona con `SMAE_DOMINIO` (ruta de archivo); sin ella se usa el curso de ejemplo del classpath. Cada concepto tiene:
+El curso es un JSON con `curso` (texto obligatorio), `partes` (arreglo no vacío) y `conceptos` (arreglo no vacío). Se selecciona con `SMAE_DOMINIO` (ruta de archivo); sin ella se usa el curso de ejemplo del classpath.
+
+Cada elemento de `partes` tiene:
+
+| Campo | Obligatorio | Regla |
+|---|---|---|
+| `id` | sí | Coincide con `^[a-z0-9-]{1,40}$`; único entre las partes. |
+| `nombre` | sí | Texto no vacío. |
+| `conceptos` | sí | Arreglo de ids de conceptos existentes. Cada concepto del curso debe pertenecer exactamente a una parte. |
+
+Cada elemento de `conceptos` tiene:
 
 | Campo | Obligatorio | Regla |
 |---|---|---|
@@ -207,8 +219,9 @@ Recomendaciones para que el curso funcione:
 
 `ModeloDominio` valida todo al arrancar, y cualquier error impide iniciar los agentes ([ModeloDominio.desdeJson](../../agentes/src/main/java/Aha/ModeloDominio.java), líneas 72-140):
 
-- JSON válido, objeto con `curso` y `conceptos` no vacío.
-- Ids con formato válido y sin duplicados.
+- JSON válido, objeto con `curso`, `partes` no vacío y `conceptos` no vacío.
+- Ids de parte que coincidan con `^[a-z0-9-]{1,40}$`, sin duplicados, y partición exacta de los conceptos (ningún concepto sin parte, ninguno en dos partes y ningún id desconocido en una parte).
+- Ids de concepto con formato válido y sin duplicados.
 - `nombre` obligatorio, y `requiere` y `guia` de tipo texto.
 - Sintaxis de `requiere` y de cada condición de fragmento.
 - Todos los ids citados en `requiere`, en los fragmentos de `guia` y en `genera` existen en el dominio.
@@ -228,7 +241,7 @@ Si el curso cambia, conviene revisar a mano el grafo de `requiere` y `genera` y 
 ## Referencias
 
 - Feature document: [odd/tasks/smae-student-support-agents.md](../../odd/tasks/smae-student-support-agents.md) (S4, S5, L4).
-- Código AHA en [agentes/src/main/java/Aha/](../../agentes/src/main/java/Aha/): `AnalizadorExpresiones`, `Expresion`, `ClaseEnlace`, `ConceptoClasificado`, `ModeloDominio`, `ModeloUsuario`, `MotorAdaptacion`, `PlantillaGuia`, `AlineacionBdis`, `ErrorDominio`.
+- Código AHA en [agentes/src/main/java/Aha/](../../agentes/src/main/java/Aha/): `AnalizadorExpresiones`, `Expresion`, `ClaseEnlace`, `ConceptoClasificado`, `ModeloDominio`, `Parte`, `Concepto`, `ModeloUsuario`, `MotorAdaptacion`, `PlantillaGuia`, `AlineacionBdis`, `ErrorDominio`.
 - Comportamientos: [RegistrarEstudioServer.java](../../agentes/src/main/java/Comportamientos/RegistrarEstudioServer.java), [TutoriaServer.java](../../agentes/src/main/java/Comportamientos/TutoriaServer.java), [AtenderConsultaPerformer.java](../../agentes/src/main/java/Comportamientos/AtenderConsultaPerformer.java).
 - Pruebas: [agentes/src/test/java/Aha/](../../agentes/src/test/java/Aha/).
 - Interfaz: [components/smae/](../../components/smae/), [app/globals.css](../../app/globals.css), [lib/ui/agents-view.ts](../../lib/ui/agents-view.ts).

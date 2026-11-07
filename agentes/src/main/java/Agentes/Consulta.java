@@ -19,15 +19,30 @@ public final class Consulta {
     private final String question;
     private final String workspaceId;
     private final List<String> documentIds;
+    private final boolean reinicio;
     private final CompletableFuture<ObjectNode> resultado = new CompletableFuture<>();
     private final AtomicBoolean cancelada = new AtomicBoolean(false);
     private volatile int numero;
 
     public Consulta(String studentId, String question, String workspaceId, List<String> documentIds) {
+        this(studentId, question, workspaceId, documentIds, false);
+    }
+
+    private Consulta(String studentId, String question, String workspaceId, List<String> documentIds, boolean reinicio) {
         this.studentId = studentId;
         this.question = question;
         this.workspaceId = workspaceId;
         this.documentIds = documentIds == null ? null : List.copyOf(documentIds);
+        this.reinicio = reinicio;
+    }
+
+    /** Crea una solicitud de reinicio de modelo de usuario serializada en el mismo despachador FIFO. */
+    public static Consulta reinicio(String studentId) {
+        return new Consulta(studentId, "", null, null, true);
+    }
+
+    public boolean esReinicio() {
+        return reinicio;
     }
 
     public String conversationId() {

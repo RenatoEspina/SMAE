@@ -34,13 +34,14 @@ class EntornoE2ETest {
             {"context":"[1] Apuntes.pdf p.3: Un algoritmo es una secuencia finita de pasos.",
              "sources":[{"documentId":"doc-1","documentName":"Apuntes.pdf","page":3,"chunkId":"c-7",
                          "snippet":"Un algoritmo es una secuencia finita de pasos.","score":0.91,"lexicalScore":0.4}],
-             "embeddingUsed":true,"truncated":false}""";
+             "embeddingUsed":true,"truncated":false,"strategy":"rag","scope":"part","partId":"unidad-1"}""";
     private static final Set<String> CAMPOS_C1 = Set.of("answer", "concept", "action", "recommendation", "concepts",
             "sources", "ragUsed", "trace", "consultation");
 
     /** Mientras tenga un latch, el LLM simulado espera a que la prueba lo libere. */
     private static final AtomicReference<CountDownLatch> COMPUERTA = new AtomicReference<>();
     private static final AtomicReference<CountDownLatch> COMPUERTA_REGISTRO = new AtomicReference<>();
+    private static final AtomicReference<CountDownLatch> COMP_REGISTRO_ENTRO = new AtomicReference<>();
     private static final List<String> PROMPTS_TUTOR = new CopyOnWriteArrayList<>();
 
     private static ServidorHttpStub llm;
@@ -110,6 +111,7 @@ class EntornoE2ETest {
         assertEquals(RESPUESTA_TUTOR, c1.path("answer").asText());
         assertEquals("algoritmos", c1.path("concept").path("id").asText());
         assertEquals("Algoritmos", c1.path("concept").path("name").asText());
+        assertEquals("unidad-1", c1.path("concept").path("partId").asText());
         assertEquals("RECOMENDAR_CONCEPTO", c1.path("action").asText());
         assertEquals("variables", c1.path("recommendation").path("conceptId").asText());
         assertEquals("Variables y tipos de datos", c1.path("recommendation").path("name").asText());
@@ -122,6 +124,7 @@ class EntornoE2ETest {
         verificarConcepto(c1, "operadores", "malo", false, List.of("variables"));
         assertEquals(Set.of("orientador", "modelo-estudiante", "tutor"), agentesEnTraza(c1));
         assertTrue(hayTraza(c1, "tutor", "execute", "RAG: 1 fuente"), c1.path("trace").toString());
+        assertTrue(hayTraza(c1, "tutor", "execute", "RAG (part unidad-1, rag)"), c1.path("trace").toString());
         assertTrue(hayTraza(c1, "orientador", "plan", "RECOMENDAR_CONCEPTO|variables"));
 
         // Contrato C2 hacia el gestor
@@ -131,6 +134,7 @@ class EntornoE2ETest {
         JsonNode cuerpoRag = MAPPER.readTree(rag.cuerpo());
         assertEquals("¿Qué es un algoritmo?", cuerpoRag.path("query").asText());
         assertEquals("doc-1", cuerpoRag.path("documentIds").get(0).asText());
+        assertEquals("unidad-1", cuerpoRag.path("partId").asText());
 
         HttpResponse<String> r2 = post("/consultas", "{\"studentId\":\"est-flujo\",\"question\":\"¿Cómo declaro una variable?\",\"workspaceId\":null}");
         assertEquals(200, r2.statusCode(), r2.body());
@@ -218,6 +222,208 @@ class EntornoE2ETest {
         long solicitudesPaso6 = llm.solicitudes().size() - solicitudesAntes;
         assertEquals(0, solicitudesPaso6, "Una consulta cancelada no debe realizar peticiones LLM en el paso 6");
         assertTrue(performer.done(), "El performer debe marcarse como finalizado tras abandonar");
+    }
+
+    @Test
+    void tutorSinConceptoNoEnviaPartIdEnC2() throws Exception {
+        int antes = gestor.solicitudes().size();
+        HttpResponse<String> r = post("/consultas",
+                "{\"studentId\":\"est-sin-concepto\",\"question\":\"Hola, buenos días\",\"workspaceId\":\"ws-1\"}");
+        assertEquals(200, r.statusCode(), r.body());
+        JsonNode c = MAPPER.readTree(r.body());
+        verificarFormaC1(c);
+        assertTrue(c.path("concept").isNull());
+        ServidorHttpStub.Solicitud rag = gestor.solicitudes().get(antes);
+        JsonNode cuerpoRag = MAPPER.readTree(rag.cuerpo());
+        assertFalse(cuerpoRag.has("partId"), "sin concepto no se debe enviar partId: " + cuerpoRag);
+    }
+
+    @Test
+    void dominioDevuelveElCursoYLasPartesConSusConceptos() throws Exception {
+        HttpResponse<String> r = get("/dominio");
+        assertEquals(200, r.statusCode(), r.body());
+        JsonNode d = MAPPER.readTree(r.body());
+        assertEquals("Fundamentos de Programación", d.path("course").asText());
+        JsonNode partes = d.path("parts");
+        assertEquals(3, partes.size());
+        assertEquals("unidad-1", partes.get(0).path("id").asText());
+        assertEquals("Unidad 1: Fundamentos", partes.get(0).path("name").asText());
+        assertEquals(3, partes.get(0).path("concepts").size());
+        assertEquals("algoritmos", partes.get(0).path("concepts").get(0).path("id").asText());
+        assertEquals("Algoritmos", partes.get(0).path("concepts").get(0).path("name").asText());
+        assertEquals("unidad-2", partes.get(1).path("id").asText());
+        assertEquals("unidad-3", partes.get(2).path("id").asText());
+        assertEquals(405, post("/dominio", "{}").statusCode());
+    }
+
+    @Test
+    void obtenerModeloInicialTrasConsultaYValidacion400() throws Exception {
+        HttpResponse<String> inicial = get("/estudiantes/est-modelo-get/modelo");
+        assertEquals(200, inicial.statusCode(), inicial.body());
+        JsonNode m0 = MAPPER.readTree(inicial.body());
+        assertEquals("est-modelo-get", m0.path("studentId").asText());
+        assertEquals(0, m0.path("known").size());
+        assertEquals(0, m0.path("visited").size());
+        assertEquals(0, m0.path("log").size());
+        assertEquals(8, m0.path("concepts").size());
+        verificarConcepto(m0, "algoritmos", "bueno", false, List.of());
+        verificarConcepto(m0, "variables", "malo", false, List.of("algoritmos"));
+
+        HttpResponse<String> c = post("/consultas",
+                "{\"studentId\":\"est-modelo-get\",\"question\":\"¿Qué es un algoritmo?\"}");
+        assertEquals(200, c.statusCode(), c.body());
+        int numConsulta = MAPPER.readTree(c.body()).path("consultation").asInt();
+
+        HttpResponse<String> despues = get("/estudiantes/est-modelo-get/modelo");
+        assertEquals(200, despues.statusCode(), despues.body());
+        JsonNode m1 = MAPPER.readTree(despues.body());
+        assertEquals("est-modelo-get", m1.path("studentId").asText());
+        assertEquals(MAPPER.readTree("[\"algoritmos\"]"), m1.path("known"));
+        assertEquals(MAPPER.readTree("[\"algoritmos\"]"), m1.path("visited"));
+        assertEquals(1, m1.path("log").size());
+        assertEquals("algoritmos", m1.path("log").get(0).path("conceptId").asText());
+        assertEquals("REGISTRAR_ESTUDIO", m1.path("log").get(0).path("action").asText());
+        assertEquals(numConsulta, m1.path("log").get(0).path("consultation").asInt());
+        verificarConcepto(m1, "algoritmos", "neutral", true, List.of());
+        verificarConcepto(m1, "variables", "bueno", false, List.of());
+
+        assertEquals(400, get("/estudiantes/x/modelo").statusCode());
+        assertEquals(400, get("/estudiantes/mal!id/modelo").statusCode());
+        assertEquals(405, post("/estudiantes/est-modelo-get/modelo", "{}").statusCode());
+    }
+
+    @Test
+    void eliminarModeloReiniciaYSeSerializaTrasConsultaEnCurso() throws Exception {
+        assertEquals(400, Http.delete(base + "/estudiantes/x/modelo").statusCode());
+
+        CountDownLatch consultaEnRegistro = new CountDownLatch(1);
+        CountDownLatch liberarRegistro = new CountDownLatch(1);
+        COMPUERTA_REGISTRO.set(liberarRegistro);
+        COMP_REGISTRO_ENTRO.set(consultaEnRegistro);
+
+        java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            java.util.concurrent.Future<HttpResponse<String>> futConsulta = pool.submit(() ->
+                    post("/consultas", "{\"studentId\":\"est-reset-fifo\",\"question\":\"¿Qué es un algoritmo?\"}"));
+
+            assertTrue(consultaEnRegistro.await(5, TimeUnit.SECONDS), "la consulta debe llegar al registro");
+
+            java.util.concurrent.Future<HttpResponse<String>> futDelete = pool.submit(() ->
+                    Http.delete(base + "/estudiantes/est-reset-fifo/modelo"));
+
+            Thread.sleep(100);
+            assertFalse(futDelete.isDone(), "DELETE debe esperar en la cola FIFO a que termine la consulta en curso");
+
+            liberarRegistro.countDown();
+
+            HttpResponse<String> rConsulta = futConsulta.get(10, TimeUnit.SECONDS);
+            assertEquals(200, rConsulta.statusCode(), rConsulta.body());
+
+            HttpResponse<String> rDelete = futDelete.get(10, TimeUnit.SECONDS);
+            assertEquals(200, rDelete.statusCode(), rDelete.body());
+            JsonNode bodyDelete = MAPPER.readTree(rDelete.body());
+            assertEquals("est-reset-fifo", bodyDelete.path("studentId").asText());
+            assertTrue(bodyDelete.path("reset").asBoolean());
+        } finally {
+            COMP_REGISTRO_ENTRO.set(null);
+            liberarCompuertaRegistro();
+            pool.shutdownNow();
+        }
+
+        // Tras el reinicio, tanto la instantánea como la siguiente consulta ven el modelo inicial
+        HttpResponse<String> rModelo = get("/estudiantes/est-reset-fifo/modelo");
+        assertEquals(200, rModelo.statusCode(), rModelo.body());
+        JsonNode m = MAPPER.readTree(rModelo.body());
+        assertEquals(0, m.path("known").size());
+        assertEquals(0, m.path("visited").size());
+        assertEquals(0, m.path("log").size());
+        verificarConcepto(m, "algoritmos", "bueno", false, List.of());
+
+        HttpResponse<String> siguiente = post("/consultas",
+                "{\"studentId\":\"est-reset-fifo\",\"question\":\"¿Cómo declaro una variable?\"}");
+        assertEquals(200, siguiente.statusCode(), siguiente.body());
+        JsonNode c2 = MAPPER.readTree(siguiente.body());
+        verificarConcepto(c2, "algoritmos", "bueno", false, List.of());
+        verificarConcepto(c2, "variables", "malo", false, List.of("algoritmos"));
+        assertTrue(hayTraza(c2, "modelo-estudiante", "execute", "REGISTRAR_DUDA|variables"), c2.path("trace").toString());
+    }
+
+    @Test
+    void lecturasConcurrentesDelModeloDuranteConsultasSiempreDevuelvenInstantaneaConsistente() throws Exception {
+        String studentId = "est-conc-snap";
+        java.util.concurrent.atomic.AtomicBoolean detenerLectores = new java.util.concurrent.atomic.AtomicBoolean(false);
+        List<String> fallos = new CopyOnWriteArrayList<>();
+        java.util.concurrent.atomic.AtomicInteger lecturas = new java.util.concurrent.atomic.AtomicInteger();
+
+        Runnable lector = () -> {
+            while (!detenerLectores.get()) {
+                try {
+                    HttpResponse<String> r = get("/estudiantes/" + studentId + "/modelo");
+                    if (r.statusCode() != 200) {
+                        fallos.add("Estado HTTP inesperado: " + r.statusCode());
+                        continue;
+                    }
+                    JsonNode m = MAPPER.readTree(r.body());
+                    verificarInstantaneaConsistente(studentId, m);
+                    lecturas.incrementAndGet();
+                } catch (Throwable t) {
+                    fallos.add(t.toString());
+                }
+            }
+        };
+
+        Thread t1 = new Thread(lector);
+        Thread t2 = new Thread(lector);
+        t1.setDaemon(true);
+        t2.setDaemon(true);
+        t1.start();
+        t2.start();
+
+        try {
+            assertEquals(200, post("/consultas", "{\"studentId\":\"" + studentId + "\",\"question\":\"¿Qué es un algoritmo?\"}").statusCode());
+            assertEquals(200, post("/consultas", "{\"studentId\":\"" + studentId + "\",\"question\":\"¿Cómo se usa una variable?\"}").statusCode());
+            assertEquals(200, Http.delete(base + "/estudiantes/" + studentId + "/modelo").statusCode());
+            assertEquals(200, post("/consultas", "{\"studentId\":\"" + studentId + "\",\"question\":\"¿Cómo se usa una variable?\"}").statusCode());
+        } finally {
+            detenerLectores.set(true);
+            t1.join(2000);
+            t2.join(2000);
+        }
+
+        assertTrue(fallos.isEmpty(), () -> "Fallos de consistencia en lecturas concurrentes: " + fallos);
+        assertTrue(lecturas.get() > 0, "Debe haberse ejecutado al menos una lectura concurrente");
+    }
+
+    private static void verificarInstantaneaConsistente(String studentId, JsonNode m) {
+        assertEquals(studentId, m.path("studentId").asText());
+        Set<String> known = new HashSet<>();
+        m.path("known").forEach(k -> known.add(k.asText()));
+        Set<String> visited = new HashSet<>();
+        m.path("visited").forEach(v -> visited.add(v.asText()));
+
+        for (JsonNode entrada : m.path("log")) {
+            String cid = entrada.path("conceptId").asText();
+            String action = entrada.path("action").asText();
+            assertTrue(visited.contains(cid), "El concepto en log debe figurar en visited: " + m);
+            if ("REGISTRAR_ESTUDIO".equals(action)) {
+                assertTrue(known.contains(cid), "REGISTRAR_ESTUDIO en log debe figurar en known: " + m);
+            }
+            assertTrue(entrada.path("consultation").asInt() >= 1);
+        }
+
+        assertEquals(8, m.path("concepts").size());
+        for (JsonNode c : m.path("concepts")) {
+            String cid = c.path("id").asText();
+            assertTrue(c.path("partId").isTextual() && !c.path("partId").asText().isBlank());
+            assertEquals(known.contains(cid), c.path("known").asBoolean(), "Inconsistencia en known para " + cid + ": " + m);
+            String linkClass = c.path("linkClass").asText();
+            if (visited.contains(cid) && !"malo".equals(linkClass)) {
+                assertEquals("neutral", linkClass, "Visitado con requisitos cumplidos debe ser neutral: " + m);
+            }
+            if (!visited.contains(cid) && !"malo".equals(linkClass)) {
+                assertEquals("bueno", linkClass, "No visitado con requisitos cumplidos debe ser bueno: " + m);
+            }
+        }
     }
 
     @Test
@@ -331,6 +537,10 @@ class EntornoE2ETest {
             }
             CountDownLatch compuertaRegistro = COMPUERTA_REGISTRO.get();
             if (compuertaRegistro != null && usuario.contains("REGISTRAR_ESTUDIO")) {
+                CountDownLatch entro = COMP_REGISTRO_ENTRO.get();
+                if (entro != null) {
+                    entro.countDown();
+                }
                 compuertaRegistro.await(30, TimeUnit.SECONDS);
             }
             String contenido = contenido(sistema, usuario);
@@ -381,14 +591,15 @@ class EntornoE2ETest {
         assertEquals(CAMPOS_C1, campos, c.toString());
         assertTrue(c.path("answer").isTextual());
         JsonNode concepto = c.path("concept");
-        assertTrue(concepto.isNull() || (concepto.path("id").isTextual() && concepto.path("name").isTextual()), concepto.toString());
+        assertTrue(concepto.isNull() || (concepto.path("id").isTextual() && concepto.path("name").isTextual()
+                && concepto.path("partId").isTextual()), concepto.toString());
         assertTrue(Set.of("RECOMENDAR_CONCEPTO", "SUGERIR_PRERREQUISITO", "RESPONDER").contains(c.path("action").asText()));
         JsonNode rec = c.path("recommendation");
         assertTrue(rec.isNull() || (rec.path("conceptId").isTextual() && rec.path("name").isTextual() && rec.path("reason").isTextual()), rec.toString());
         assertEquals(c.path("action").asText().equals("RESPONDER"), rec.isNull());
         assertEquals(8, c.path("concepts").size());
         for (JsonNode k : c.path("concepts")) {
-            assertTrue(k.path("id").isTextual() && k.path("name").isTextual(), k.toString());
+            assertTrue(k.path("id").isTextual() && k.path("name").isTextual() && k.path("partId").isTextual(), k.toString());
             assertTrue(Set.of("bueno", "neutral", "malo").contains(k.path("linkClass").asText()), k.toString());
             assertTrue(k.path("known").isBoolean(), k.toString());
             assertTrue(k.path("missing").isArray(), k.toString());

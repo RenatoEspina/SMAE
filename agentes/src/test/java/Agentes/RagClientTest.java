@@ -88,4 +88,44 @@ class RagClientTest {
             assertTrue(r.motivo().contains("sin documentos"), r.motivo());
         }
     }
+
+    @Test
+    void enviaPartIdCuandoSeIndicaYLoOmiteCuandoEsNulo() throws Exception {
+        try (ServidorHttpStub gestor = ServidorHttpStub.iniciar(s -> Respuesta.json(CUERPO_C2))) {
+            RagClient cliente = new RagClient(gestor.url(), "secreto", Duration.ofSeconds(5));
+            cliente.buscar("ws-1", "¿Qué es un algoritmo?", List.of("doc-1"), "unidad-1");
+            cliente.buscar("ws-1", "pregunta general", null, null);
+
+            JsonNode conParte = MAPPER.readTree(gestor.solicitudes().get(0).cuerpo());
+            assertEquals("unidad-1", conParte.path("partId").asText());
+
+            JsonNode sinParte = MAPPER.readTree(gestor.solicitudes().get(1).cuerpo());
+            assertFalse(sinParte.has("partId"), "sin concepto no debe enviarse partId");
+        }
+    }
+
+    @Test
+    void mencionaScopeYStrategyEnLaTrazaCuandoLaRespuestaC2LosIncluye() {
+        String c2ConAlcance = """
+                {"context":"[1] Unidad1.pdf p.1: Algoritmo...",
+                 "sources":[{"documentId":"doc-1","documentName":"Unidad1.pdf","page":1,"chunkId":"c-1","snippet":"Algoritmo..."}],
+                 "embeddingUsed":true,"truncated":false,"strategy":"rag","scope":"part","partId":"unidad-1"}""";
+        try (ServidorHttpStub gestor = ServidorHttpStub.iniciar(s -> Respuesta.json(c2ConAlcance))) {
+            RagClient.Resultado r = new RagClient(gestor.url(), null, Duration.ofSeconds(5))
+                    .buscar("ws-1", "¿Qué es un algoritmo?", null, "unidad-1");
+            assertTrue(r.usado());
+            assertTrue(r.motivo().contains("RAG (part unidad-1, rag)"), r.motivo());
+        }
+
+        String c2CursoCag = """
+                {"context":"[1] Curso.pdf p.2: Variables...",
+                 "sources":[{"documentId":"doc-2","documentName":"Curso.pdf","page":2,"chunkId":"c-2","snippet":"Variables..."}],
+                 "embeddingUsed":false,"truncated":false,"strategy":"cag","scope":"course","partId":null}""";
+        try (ServidorHttpStub gestor = ServidorHttpStub.iniciar(s -> Respuesta.json(c2CursoCag))) {
+            RagClient.Resultado r = new RagClient(gestor.url(), null, Duration.ofSeconds(5))
+                    .buscar("ws-1", "variables", null, "unidad-1");
+            assertTrue(r.usado());
+            assertTrue(r.motivo().contains("RAG (course, cag)"), r.motivo());
+        }
+    }
 }

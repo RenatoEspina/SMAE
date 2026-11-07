@@ -63,6 +63,10 @@ public class RagClient {
     }
 
     public Resultado buscar(String workspaceId, String consulta, List<String> documentIds) {
+        return buscar(workspaceId, consulta, documentIds, null);
+    }
+
+    public Resultado buscar(String workspaceId, String consulta, List<String> documentIds, String partId) {
         if (workspaceId == null || workspaceId.isBlank()) {
             return Resultado.sinRag("Sin RAG: la consulta no indica un espacio de trabajo (workspaceId null).");
         }
@@ -73,6 +77,9 @@ public class RagClient {
             if (documentIds != null) {
                 ArrayNode ids = cuerpo.putArray("documentIds");
                 documentIds.forEach(ids::add);
+            }
+            if (partId != null && !partId.isBlank()) {
+                cuerpo.put("partId", partId.strip());
             }
             HttpRequest.Builder solicitud = HttpRequest.newBuilder()
                     .uri(URI.create(managerUrl + "/api/rag/search"))
@@ -108,10 +115,19 @@ public class RagClient {
                 }
                 fuentes.add(filtrada);
             }
-            if (contexto.isBlank()) {
-                return Resultado.sinRag("Sin RAG: la búsqueda no devolvió contexto (espacio de trabajo sin documentos o sin coincidencias).");
+            String scope = textoOpcional(raiz, "scope");
+            String strategy = textoOpcional(raiz, "strategy");
+            String partIdRespuesta = textoOpcional(raiz, "partId");
+            String partIdEfectivo = partIdRespuesta != null ? partIdRespuesta : (partId != null && !partId.isBlank() ? partId.strip() : null);
+            String etiquetaAlcance = "";
+            if (scope != null && strategy != null) {
+                String alcance = "part".equals(scope) && partIdEfectivo != null ? scope + " " + partIdEfectivo : scope;
+                etiquetaAlcance = "RAG (" + alcance + ", " + strategy + ") — ";
             }
-            return new Resultado(true, contexto, fuentes, "RAG: " + fuentes.size() + " fuente(s) recuperada(s) del espacio "
+            if (contexto.isBlank()) {
+                return Resultado.sinRag(etiquetaAlcance + "Sin RAG: la búsqueda no devolvió contexto (espacio de trabajo sin documentos o sin coincidencias).");
+            }
+            return new Resultado(true, contexto, fuentes, etiquetaAlcance + "RAG: " + fuentes.size() + " fuente(s) recuperada(s) del espacio "
                     + workspaceId + " (embeddings: " + (raiz.path("embeddingUsed").asBoolean(false) ? "sí" : "no")
                     + ", contexto truncado: " + (raiz.path("truncated").asBoolean(false) ? "sí" : "no") + ").");
         } catch (HttpTimeoutException e) {
@@ -122,5 +138,10 @@ public class RagClient {
         } catch (Exception e) {
             return Resultado.sinRag("Sin RAG: el gestor no está disponible en " + managerUrl + " (" + e.getClass().getSimpleName() + ").");
         }
+    }
+
+    private static String textoOpcional(JsonNode nodo, String campo) {
+        JsonNode v = nodo.get(campo);
+        return v != null && v.isTextual() && !v.asText().isBlank() ? v.asText().strip() : null;
     }
 }

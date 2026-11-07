@@ -6,6 +6,8 @@ import java.util.Deque;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * Modelo de usuario AHA de un estudiante: superposición booleana (concepto conocido o no),
@@ -15,11 +17,24 @@ import java.util.Set;
 public final class ModeloUsuario {
 
     public static final int MAX_REGISTRO = 20;
+    private static final Pattern PATRON_ACCESO = Pattern.compile("^Consulta\\s+(\\d+):\\s+(REGISTRAR_ESTUDIO|REGISTRAR_DUDA)\\|(.+)$");
+
+    /** Entrada estructurada e inmutable del registro de accesos. */
+    public record EntradaAcceso(String conceptId, String action, int consultation) {
+    }
+
+    /** Instantánea inmutable del modelo de un estudiante para lecturas HTTP sin bloqueo. */
+    public record Instantanea(String studentId, List<String> known, List<String> visited, List<EntradaAcceso> log) {
+        public static Instantanea inicial(String studentId) {
+            return new Instantanea(studentId, List.of(), List.of(), List.of());
+        }
+    }
 
     private final String idEstudiante;
     private final Set<String> conocidos = new LinkedHashSet<>();
     private final Set<String> visitados = new LinkedHashSet<>();
     private final Deque<String> registro = new ArrayDeque<>();
+    private final Deque<EntradaAcceso> accesos = new ArrayDeque<>();
 
     public ModeloUsuario(String idEstudiante) {
         this.idEstudiante = idEstudiante;
@@ -58,6 +73,17 @@ public final class ModeloUsuario {
         while (registro.size() > MAX_REGISTRO) {
             registro.removeFirst();
         }
+        Matcher m = PATRON_ACCESO.matcher(entrada == null ? "" : entrada.trim());
+        if (m.matches()) {
+            accesos.addLast(new EntradaAcceso(m.group(3).trim(), m.group(2), Integer.parseInt(m.group(1))));
+            while (accesos.size() > MAX_REGISTRO) {
+                accesos.removeFirst();
+            }
+        }
+    }
+
+    public Instantanea instantanea() {
+        return new Instantanea(idEstudiante, conocidosOrdenados(), visitadosOrdenados(), List.copyOf(accesos));
     }
 
     public Set<String> conocidos() {

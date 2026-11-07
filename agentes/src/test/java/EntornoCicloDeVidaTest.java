@@ -46,6 +46,11 @@ class EntornoCicloDeVidaTest {
                 HttpResponse<String> consulta = Http.post(base + "/consultas", "{\"studentId\":\"abc\",\"question\":\"hola\"}");
                 assertEquals(503, consulta.statusCode());
                 assertTrue(MAPPER.readTree(consulta.body()).path("error").isTextual());
+
+                assertEquals(503, Http.get(base + "/estudiantes/abc/modelo").statusCode());
+                assertEquals(503, Http.delete(base + "/estudiantes/abc/modelo").statusCode());
+                assertEquals(400, Http.get(base + "/estudiantes/x/modelo").statusCode(), "400 se valida antes que 503");
+                assertEquals(400, Http.delete(base + "/estudiantes/x/modelo").statusCode(), "400 se valida antes que 503");
             } finally {
                 entorno.detener();
             }

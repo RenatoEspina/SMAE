@@ -76,10 +76,14 @@ public class AgenteOrientador extends BDIAgent {
 
     public void iniciarConsulta(Consulta consulta) {
         conversacionActual = consulta.conversationId();
-        setSessionContext(consulta.numero());
+        if (!consulta.esReinicio()) {
+            setSessionContext(consulta.numero());
+        }
         adoptIntention(
-            "Atender la consulta " + consulta.numero() + " de '" + consulta.studentId()
-                + "' coordinando a modelo-estudiante y tutor",
+            consulta.esReinicio()
+                ? "Reiniciar el modelo de '" + consulta.studentId() + "' en modelo-estudiante"
+                : "Atender la consulta " + consulta.numero() + " de '" + consulta.studentId()
+                    + "' coordinando a modelo-estudiante y tutor",
             new AtenderConsultaPerformer(this, consulta)
         );
     }

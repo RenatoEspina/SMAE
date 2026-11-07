@@ -97,14 +97,16 @@ public class TutoriaServer extends MapekCyclicBehaviour {
         recordTrace("execute", (decision.ajustada() ? "Alineación BDIS: " : "") + decision.comando() + ". " + decision.motivo());
         tutorAgent.updateBeliefSegment("Concepto identificado", decision.conceptoId() == null ? "ninguno" : decision.conceptoId());
 
+        Concepto concepto = decision.conceptoId() == null ? null : dominio().buscar(decision.conceptoId()).orElse(null);
+        String partId = concepto == null ? null : concepto.parteId();
+
         // RAG (contrato C2): sin espacio de trabajo o ante cualquier fallo se responde sin RAG
-        RagClient.Resultado rag = tutorAgent.getContexto().rag().buscar(workspaceId, pregunta, documentIds);
+        RagClient.Resultado rag = tutorAgent.getContexto().rag().buscar(workspaceId, pregunta, documentIds, partId);
         System.out.println("[" + tutorAgent.getLocalName() + " | RAG]: " + rag.motivo());
         recordTrace("execute", rag.motivo());
         tutorAgent.updateBeliefSegment("Contexto RAG", rag.usado() ? rag.fuentes().size() + " fuentes para la consulta " + consulta : "sin RAG");
 
         // Presentación adaptativa (AHA): guía resuelta contra el modelo y prerrequisitos faltantes
-        Concepto concepto = decision.conceptoId() == null ? null : dominio().buscar(decision.conceptoId()).orElse(null);
         String guia = concepto == null ? "" : tutorAgent.getContexto().motor().resolverGuia(concepto, modelo);
         List<String> faltantes = concepto == null ? List.of() : tutorAgent.getContexto().motor().clasificar(concepto, modelo).faltantes();
 

@@ -4,12 +4,17 @@ import Agentes.AgenteTutor;
 import Agentes.BDIAgent;
 import Agentes.Consulta;
 import Agentes.ContextoAgentes;
+import Agentes.ContenidoAcl;
 import Agentes.LlmClient;
 import Agentes.RagClient;
 import Agentes.RegistroAgentes;
+import Aha.Concepto;
+import Aha.ConceptoClasificado;
 import Aha.ErrorDominio;
 import Aha.ModeloDominio;
+import Aha.ModeloUsuario;
 import Aha.MotorAdaptacion;
+import Aha.Parte;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
@@ -127,6 +132,7 @@ public class Entorno implements RegistroAgentes {
 
     private final Configuracion cfg;
     private final ModeloDominio dominio;
+    private final MotorAdaptacion motor;
     private final Map<String, BDIAgent> registro = new ConcurrentHashMap<>();
     private final AtomicInteger contadorConsultas = new AtomicInteger();
     private final Set<Consulta> pendientes = ConcurrentHashMap.newKeySet();
@@ -147,6 +153,7 @@ public class Entorno implements RegistroAgentes {
     private Entorno(Configuracion cfg, ModeloDominio dominio) {
         this.cfg = cfg;
         this.dominio = dominio;
+        this.motor = new MotorAdaptacion(dominio);
     }
 
     public static void main(String[] args) {
@@ -198,7 +205,6 @@ public class Entorno implements RegistroAgentes {
             throw new IllegalStateException("No se pudo crear el contenedor principal de JADE en el puerto " + cfg.puertoJade());
         }
 
-        MotorAdaptacion motor = new MotorAdaptacion(dominio);
         ContextoAgentes contexto = new ContextoAgentes(dominio, motor,
                 new LlmClient(cfg.llmBaseUrl(), cfg.llmModelo(), cfg.maxTokensRespuesta(), LlmClient.TIMEOUT_POR_DEFECTO),
                 new RagClient(cfg.managerUrl(), cfg.appToken(), RagClient.TIMEOUT_POR_DEFECTO),
@@ -312,6 +318,13 @@ public class Entorno implements RegistroAgentes {
                         enviarError(intercambio, 405, "Método no permitido; usa GET.");
                     }
                 }
+                case "/dominio" -> {
+                    if (metodo.equals("GET")) {
+                        dominioHttp(intercambio);
+                    } else {
+                        enviarError(intercambio, 405, "Método no permitido; usa GET.");
+                    }
+                }
                 case "/consultas" -> {
                     if (metodo.equals("POST")) {
                         consultar(intercambio);
@@ -319,7 +332,20 @@ public class Entorno implements RegistroAgentes {
                         enviarError(intercambio, 405, "Método no permitido; usa POST.");
                     }
                 }
-                default -> enviarError(intercambio, 404, "Ruta no encontrada: " + ruta);
+                default -> {
+                    String studentId = extraerEstudianteModelo(ruta);
+                    if (studentId != null) {
+                        if (metodo.equals("GET")) {
+                            obtenerModelo(intercambio, studentId);
+                        } else if (metodo.equals("DELETE")) {
+                            reiniciarModelo(intercambio, studentId);
+                        } else {
+                            enviarError(intercambio, 405, "Método no permitido; usa GET o DELETE.");
+                        }
+                    } else {
+                        enviarError(intercambio, 404, "Ruta no encontrada: " + ruta);
+                    }
+                }
             }
         } catch (RuntimeException e) {
             System.err.println("[Entorno] Error en la pasarela: " + e);
@@ -337,6 +363,81 @@ public class Entorno implements RegistroAgentes {
         }
         salud.putObject("domain").put("course", dominio.curso()).put("concepts", dominio.conceptos().size());
         enviarJson(intercambio, listos ? 200 : 503, salud);
+    }
+
+    private static String extraerEstudianteModelo(String ruta) {
+        String prefijo = "/estudiantes/";
+        String sufijo = "/modelo";
+        if (ruta == null || !ruta.startsWith(prefijo) || !ruta.endsWith(sufijo)
+                || ruta.length() < prefijo.length() + sufijo.length()) {
+            return null;
+        }
+        String studentId = ruta.substring(prefijo.length(), ruta.length() - sufijo.length());
+        return studentId.contains("/") ? null : studentId;
+    }
+
+    private void dominioHttp(HttpExchange intercambio) throws IOException {
+        ObjectNode r = JSON.createObjectNode();
+        r.put("course", dominio.curso());
+        ArrayNode partes = r.putArray("parts");
+        for (Parte p : dominio.partes()) {
+            ObjectNode nodoParte = partes.addObject();
+            nodoParte.put("id", p.id());
+            nodoParte.put("name", p.nombre());
+            ArrayNode conceptos = nodoParte.putArray("concepts");
+            for (String cid : p.conceptos()) {
+                Concepto c = dominio.buscar(cid).orElseThrow();
+                conceptos.addObject().put("id", c.id()).put("name", c.nombre());
+            }
+        }
+        enviarJson(intercambio, 200, r);
+    }
+
+    private void obtenerModelo(HttpExchange intercambio, String studentId) throws IOException {
+        if (!STUDENT_ID.matcher(studentId).matches()) {
+            enviarError(intercambio, 400, "studentId debe ser un texto que coincida con ^[A-Za-z0-9_-]{3,80}$.");
+            return;
+        }
+        if (!agentesListos() || !(registro.get(AgenteModeloEstudiante.NOMBRE) instanceof AgenteModeloEstudiante modeloAgente)) {
+            enviarError(intercambio, 503, "Los agentes aún no están listos.");
+            return;
+        }
+        ModeloUsuario.Instantanea inst = modeloAgente.instantaneaDe(studentId);
+        ModeloUsuario vista = ModeloUsuario.desde(studentId, inst.known(), inst.visited());
+        ObjectNode r = JSON.createObjectNode();
+        r.put("studentId", studentId);
+        ArrayNode conceptos = r.putArray("concepts");
+        for (ConceptoClasificado c : motor.clasificarTodos(vista)) {
+            ObjectNode k = conceptos.addObject();
+            k.put("id", c.concepto().id());
+            k.put("name", c.concepto().nombre());
+            k.put("partId", c.concepto().parteId());
+            k.put("linkClass", c.clase().valor());
+            k.put("known", c.conocido());
+            k.set("missing", ContenidoAcl.arreglo(c.faltantes()));
+        }
+        r.set("known", ContenidoAcl.arreglo(inst.known()));
+        r.set("visited", ContenidoAcl.arreglo(inst.visited()));
+        ArrayNode log = r.putArray("log");
+        for (ModeloUsuario.EntradaAcceso entrada : inst.log()) {
+            log.addObject()
+                    .put("conceptId", entrada.conceptId())
+                    .put("action", entrada.action())
+                    .put("consultation", entrada.consultation());
+        }
+        enviarJson(intercambio, 200, r);
+    }
+
+    private void reiniciarModelo(HttpExchange intercambio, String studentId) throws IOException {
+        if (!STUDENT_ID.matcher(studentId).matches()) {
+            enviarError(intercambio, 400, "studentId debe ser un texto que coincida con ^[A-Za-z0-9_-]{3,80}$.");
+            return;
+        }
+        if (!agentesListos()) {
+            enviarError(intercambio, 503, "Los agentes aún no están listos.");
+            return;
+        }
+        ejecutarEnDespachador(intercambio, Consulta.reinicio(studentId));
     }
 
     private void consultar(HttpExchange intercambio) throws IOException {
@@ -361,8 +462,10 @@ public class Entorno implements RegistroAgentes {
             enviarError(intercambio, 503, "Los agentes aún no están listos.");
             return;
         }
+        ejecutarEnDespachador(intercambio, new Consulta(v.studentId(), v.question(), v.workspaceId(), v.documentIds()));
+    }
 
-        Consulta consulta = new Consulta(v.studentId(), v.question(), v.workspaceId(), v.documentIds());
+    private void ejecutarEnDespachador(HttpExchange intercambio, Consulta consulta) throws IOException {
         long limite = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(cfg.timeoutConsultaMs());
         pendientes.add(consulta);
         try {
@@ -398,7 +501,9 @@ public class Entorno implements RegistroAgentes {
         if (consulta.estaCancelada()) {
             return;
         }
-        consulta.asignarNumero(contadorConsultas.incrementAndGet());
+        if (!consulta.esReinicio()) {
+            consulta.asignarNumero(contadorConsultas.incrementAndGet());
+        }
         try {
             orientador.putO2AObject(consulta, AgentController.ASYNC);
         } catch (StaleProxyException e) {

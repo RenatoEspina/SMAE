@@ -61,12 +61,13 @@ flowchart TD
 |---|---|---|---|
 | [`AnalizadorExpresiones`](../../agentes/src/main/java/Aha/AnalizadorExpresiones.java) | Analizador sintáctico descendente recursivo de expresiones booleanas (`and`, `or`, `not`, paréntesis). | `analizar(String)`, `esIdentificadorValido(String)` | [`Expresion`](../../agentes/src/main/java/Aha/Expresion.java), [`ErrorDominio`](../../agentes/src/main/java/Aha/ErrorDominio.java) |
 | [`Expresion`](../../agentes/src/main/java/Aha/Expresion.java) | Árbol de sintaxis abstracta sellado (`Verdadero`, `Ref`, `No`, `Y`, `O`) para requisitos conceptuales. | `evaluar(Predicate)`, `faltantes(Predicate)`, `referencias()` | [`AnalizadorExpresiones`](../../agentes/src/main/java/Aha/AnalizadorExpresiones.java) |
-| [`ModeloDominio`](../../agentes/src/main/java/Aha/ModeloDominio.java) | Carga, parseo JSON con Jackson y validación integral del curso y sus conceptos. | `cargar(String)`, `cargarDesdeEntorno()`, `buscar(String)`, `conceptos()`, `ids()` | [`Concepto`](../../agentes/src/main/java/Aha/Concepto.java), [`ErrorDominio`](../../agentes/src/main/java/Aha/ErrorDominio.java) |
-| [`Concepto`](../../agentes/src/main/java/Aha/Concepto.java) | Record inmutable con metadatos del concepto (`id`, `nombre`, `requiere`, `genera`, `guia`). | Componentes del record | [`Expresion`](../../agentes/src/main/java/Aha/Expresion.java), [`PlantillaGuia`](../../agentes/src/main/java/Aha/PlantillaGuia.java) |
+| [`ModeloDominio`](../../agentes/src/main/java/Aha/ModeloDominio.java) | Carga, parseo JSON con Jackson y validación integral del curso, sus partes y sus conceptos. | `cargar(String)`, `cargarDesdeEntorno()`, `buscar(String)`, `conceptos()`, `partes()`, `parteDe(String)`, `ids()` | [`Parte`](../../agentes/src/main/java/Aha/Parte.java), [`Concepto`](../../agentes/src/main/java/Aha/Concepto.java), [`ErrorDominio`](../../agentes/src/main/java/Aha/ErrorDominio.java) |
+| [`Parte`](../../agentes/src/main/java/Aha/Parte.java) | Record inmutable con metadatos de una parte o unidad del curso (`id`, `nombre`, `conceptos`). | Componentes del record | [`ModeloDominio`](../../agentes/src/main/java/Aha/ModeloDominio.java) |
+| [`Concepto`](../../agentes/src/main/java/Aha/Concepto.java) | Record inmutable con metadatos del concepto (`id`, `nombre`, `parteId`, `requiere`, `genera`, `guia`). | Componentes del record | [`Expresion`](../../agentes/src/main/java/Aha/Expresion.java), [`PlantillaGuia`](../../agentes/src/main/java/Aha/PlantillaGuia.java) |
 | [`PlantillaGuia`](../../agentes/src/main/java/Aha/PlantillaGuia.java) | Parser y evaluador de directivas condicionales `<!-- if EXPR -->...<!-- else -->...<!-- endif -->`. | `analizar(String)`, `resolver(Predicate)` | [`AnalizadorExpresiones`](../../agentes/src/main/java/Aha/AnalizadorExpresiones.java), [`ErrorDominio`](../../agentes/src/main/java/Aha/ErrorDominio.java) |
 | [`ClaseEnlace`](../../agentes/src/main/java/Aha/ClaseEnlace.java) | Enumeración de anotación de enlaces adaptativos (`BUENO`, `NEUTRAL`, `MALO`). | `valor()`, `desdeValor(String)` | [`MotorAdaptacion`](../../agentes/src/main/java/Aha/MotorAdaptacion.java) |
 | [`ConceptoClasificado`](../../agentes/src/main/java/Aha/ConceptoClasificado.java) | Record con el resultado de clasificación de un concepto para un estudiante y prerrequisitos faltantes. | Componentes del record | [`Concepto`](../../agentes/src/main/java/Aha/Concepto.java), [`ClaseEnlace`](../../agentes/src/main/java/Aha/ClaseEnlace.java) |
-| [`ModeloUsuario`](../../agentes/src/main/java/Aha/ModeloUsuario.java) | Superposición booleana (conceptos conocidos), conceptos visitados y registro circular acotado a 20 entradas. | `conoce(String)`, `visito(String)`, `marcarConocido(String)`, `marcarVisitado(String)`, `registrarAcceso(String)` | [`ContenidoAcl`](../../agentes/src/main/java/Agentes/ContenidoAcl.java) |
+| [`ModeloUsuario`](../../agentes/src/main/java/Aha/ModeloUsuario.java) | Superposición booleana (conceptos conocidos), conceptos visitados, registro circular acotado a 20 entradas e instantánea inmutable (`Instantanea`). | `conoce(String)`, `visito(String)`, `marcarConocido(String)`, `marcarVisitado(String)`, `registrarAcceso(String)`, `instantanea()` | [`ContenidoAcl`](../../agentes/src/main/java/Agentes/ContenidoAcl.java) |
 | [`MotorAdaptacion`](../../agentes/src/main/java/Aha/MotorAdaptacion.java) | Motor de inferencia AHA para clasificar conceptos, aplicar transiciones `genera` y resolver guías adaptadas. | `clasificar(Concepto, ModeloUsuario)`, `clasificarTodos(ModeloUsuario)`, `registrarEstudio(...)`, `registrarDuda(...)`, `resolverGuia(...)` | [`ModeloDominio`](../../agentes/src/main/java/Aha/ModeloDominio.java), [`ModeloUsuario`](../../agentes/src/main/java/Aha/ModeloUsuario.java) |
 | [`ComandoPlan`](../../agentes/src/main/java/Aha/ComandoPlan.java) | Extractor mediante expresiones regulares de comandos `SKILL\|arg` desde respuestas de texto del LLM. | `analizar(String, Collection<String>)` | [`AlineacionBdis`](../../agentes/src/main/java/Aha/AlineacionBdis.java) |
 | [`AlineacionBdis`](../../agentes/src/main/java/Aha/AlineacionBdis.java) | Validación y corrección determinista de planes propuestos por el LLM contra el estado BDIS y reglas AHA. | `decidirRecomendacion(...)`, `decidirRegistro(...)`, `decidirConcepto(...)` | [`ComandoPlan`](../../agentes/src/main/java/Aha/ComandoPlan.java), [`MotorAdaptacion`](../../agentes/src/main/java/Aha/MotorAdaptacion.java) |
@@ -78,14 +79,14 @@ flowchart TD
 |---|---|---|---|
 | [`BDIAgent`](../../agentes/src/main/java/Agentes/BDIAgent.java) | Clase base de agente JADE con estructura BDIS, MAPE-K, conciencia de sesión e historial acotado. | `mutateBeliefs(String)`, `updateBeliefSegment(String, String)`, `adoptIntention(String, Behaviour)`, `analyzeWithLlm(...)`, `planWithLlm(...)` | [`LlmClient`](../../agentes/src/main/java/Agentes/LlmClient.java) |
 | [`AgenteOrientador`](../../agentes/src/main/java/Agentes/AgenteOrientador.java) | Motor de adaptación AHA. Recibe consultas O2A, orquesta a los agentes colaboradores y define recomendaciones. | `setup()`, `takeDown()`, `iniciarConsulta(Consulta)`, `finalizarConsulta()`, `hayConsultaEnCurso()` | [`AtenderConsultaPerformer`](../../agentes/src/main/java/Comportamientos/AtenderConsultaPerformer.java), [`ContextoAgentes`](../../agentes/src/main/java/Agentes/ContextoAgentes.java) |
-| [`AgenteModeloEstudiante`](../../agentes/src/main/java/Agentes/AgenteModeloEstudiante.java) | Custodio del modelo de usuario AHA en memoria para cada estudiante registrado. | `setup()`, `takeDown()`, `modeloDe(String)`, `reflejarEstudiante(ModeloUsuario)`, `modeloComoJson(ModeloUsuario)` | [`ModeloUsuario`](../../agentes/src/main/java/Aha/ModeloUsuario.java), [`ContenidoAcl`](../../agentes/src/main/java/Agentes/ContenidoAcl.java) |
+| [`AgenteModeloEstudiante`](../../agentes/src/main/java/Agentes/AgenteModeloEstudiante.java) | Custodio del modelo de usuario AHA en memoria para cada estudiante y publicador de instantáneas inmutables. | `setup()`, `takeDown()`, `modeloDe(String)`, `reflejarEstudiante(ModeloUsuario)`, `reiniciarModelo(String)`, `instantaneaDe(String)`, `modeloComoJson(ModeloUsuario)` | [`ModeloUsuario`](../../agentes/src/main/java/Aha/ModeloUsuario.java), [`ContenidoAcl`](../../agentes/src/main/java/Agentes/ContenidoAcl.java) |
 | [`AgenteTutor`](../../agentes/src/main/java/Agentes/AgenteTutor.java) | Modelo de dominio y generador de respuestas adaptativas con apoyo de recuperación RAG. | `setup()`, `takeDown()`, `getContexto()` | [`TutoriaServer`](../../agentes/src/main/java/Comportamientos/TutoriaServer.java), [`RagClient`](../../agentes/src/main/java/Agentes/RagClient.java) |
-| [`Consulta`](../../agentes/src/main/java/Agentes/Consulta.java) | Encapsula una petición HTTP entregada vía O2A, gestionando su `CompletableFuture` y cancelación. | `completar(ObjectNode)`, `fallar(Throwable)`, `cancelar()`, `estaCancelada()`, `conversationId()`, `numero()` | [`Entorno`](../../agentes/src/main/java/Entorno.java), [`AgenteOrientador`](../../agentes/src/main/java/Agentes/AgenteOrientador.java) |
+| [`Consulta`](../../agentes/src/main/java/Agentes/Consulta.java) | Encapsula una consulta o solicitud de reinicio entregada vía O2A, gestionando su `CompletableFuture` y cancelación. | `reinicio(String)`, `esReinicio()`, `completar(ObjectNode)`, `fallar(Throwable)`, `cancelar()`, `estaCancelada()`, `conversationId()`, `numero()` | [`Entorno`](../../agentes/src/main/java/Entorno.java), [`AgenteOrientador`](../../agentes/src/main/java/Agentes/AgenteOrientador.java) |
 | [`ContextoAgentes`](../../agentes/src/main/java/Agentes/ContextoAgentes.java) | Registro de configuración e instancias compartidas inyectadas en los argumentos JADE del agente. | `de(Agent)`, `desdeEntorno()` | [`ModeloDominio`](../../agentes/src/main/java/Aha/ModeloDominio.java), [`LlmClient`](../../agentes/src/main/java/Agentes/LlmClient.java), [`RagClient`](../../agentes/src/main/java/Agentes/RagClient.java) |
 | [`ContenidoAcl`](../../agentes/src/main/java/Agentes/ContenidoAcl.java) | Serialización/deserialización JSON de mensajes ACL y filtros de coincidencia por conversación. | `leer(String)`, `escribir(JsonNode)`, `modelo(ModeloUsuario)`, `modeloDesde(...)`, `deConsulta(int)` | [`ModeloUsuario`](../../agentes/src/main/java/Aha/ModeloUsuario.java), [`EntradaTraza`](../../agentes/src/main/java/Agentes/EntradaTraza.java) |
 | [`EntradaTraza`](../../agentes/src/main/java/Agentes/EntradaTraza.java) | Registro inmutable de auditoría para cada fase MAPE-K (`agent`, `phase`, `text`). | `de(String, String, String)` | [`ContenidoAcl`](../../agentes/src/main/java/Agentes/ContenidoAcl.java) |
 | [`LlmClient`](../../agentes/src/main/java/Agentes/LlmClient.java) | Cliente HTTP/1.1 para vLLM OpenAI-compatible con desactivación de `<think>` y soporte para análisis y respuestas. | `askLlm(String, String)`, `answerLlm(String, String)`, `desdeEntorno(Map)` | [`BDIAgent`](../../agentes/src/main/java/Agentes/BDIAgent.java) |
-| [`RagClient`](../../agentes/src/main/java/Agentes/RagClient.java) | Cliente HTTP/1.1 para el endpoint de búsqueda RAG del gestor (`POST /api/rag/search`, contrato C2). | `buscar(String, String, List<String>)`, `desdeEntorno(Map)` | [`AgenteTutor`](../../agentes/src/main/java/Agentes/AgenteTutor.java) |
+| [`RagClient`](../../agentes/src/main/java/Agentes/RagClient.java) | Cliente HTTP/1.1 para el endpoint de búsqueda RAG del gestor (`POST /api/rag/search`, contrato C2) con envío de `partId` y lectura de `scope`/`strategy`. | `buscar(String, String, List<String>)`, `buscar(String, String, List<String>, String)`, `desdeEntorno(Map)` | [`AgenteTutor`](../../agentes/src/main/java/Agentes/AgenteTutor.java) |
 | [`RegistroAgentes`](../../agentes/src/main/java/Agentes/RegistroAgentes.java) | Interfaz de registro para coordinar la disponibilidad de agentes activos con `Entorno`. | `registrarAgente(String, BDIAgent)`, `retirarAgente(String)` | [`Entorno`](../../agentes/src/main/java/Entorno.java) |
 
 ### Paquete `Comportamientos`
@@ -216,8 +217,11 @@ El método estático `Entorno.iniciar(Configuracion)` ejecuta la siguiente secue
 ### Manejadores de la pasarela y despachador
 
 - **`GET /health`**: Responde 200 con `{"ok":true, "agents":[...], "domain":{...}}` si los tres agentes figuran en `registro`. Si alguno no ha completado su registro o el sistema se está deteniendo, responde 503 con `"ok":false`.
-- **`POST /consultas`**: Valida que el cuerpo no exceda 256 KB y comprueba restricciones sintácticas (`studentId` con regex `^[A-Za-z0-9_-]{3,80}$`, `question` no vacía de hasta 4000 caracteres). Si los agentes están listos, encola la petición en el despachador FIFO; de lo contrario, responde 503. Ante excesos de tiempo, responde 504.
-- **Despachador FIFO**: Ejecutor de un único hilo (`Executors.newSingleThreadExecutor`) con nombre `smae-despachador`. Asigna un número incremental a la consulta y la deposita en el canal O2A del orientador (`orientador.putO2AObject(consulta, AgentController.ASYNC)`). Espera la resolución del `CompletableFuture` antes de tomar la siguiente solicitud, garantizando procesamiento en serie sin mezclar estados de sesión.
+- **`GET /dominio`**: Responde 200 con `{"course": string, "parts": [{"id", "name", "concepts": [{"id", "name"}]}]}` reflejando la estructura de partes y conceptos del curso cargado.
+- **`GET /estudiantes/{studentId}/modelo`**: Valida `studentId` contra `^[A-Za-z0-9_-]{3,80}$` (400 si no cumple) y verifica que los agentes estén listos (503 si no lo están). Lee la instantánea inmutable (`ModeloUsuario.Instantanea`) publicada en un `ConcurrentHashMap` por `AgenteModeloEstudiante` sin tocar jamás el estado mutable del agente. Para estudiantes desconocidos devuelve el modelo inicial. Responde 200 con `{"studentId", "concepts": [{"id", "name", "partId", "linkClass", "known", "missing"}], "known": [], "visited": [], "log": [{"conceptId", "action", "consultation"}]}`.
+- **`DELETE /estudiantes/{studentId}/modelo`**: Valida `studentId` (400) y disponibilidad de agentes (503). Encola una solicitud `Consulta.reinicio(studentId)` en el mismo despachador FIFO mono-hilo que las consultas, la entrega por O2A al orientador y por ACL (`REQUEST`) a `modelo-estudiante`, que ejecuta el reinicio en su propio hilo y limpia tanto su mapa mutable como la instantánea publicada. Responde 200 con `{"studentId", "reset": true}` o 504 si supera `SMAE_CONSULTA_TIMEOUT_MS`.
+- **`POST /consultas`**: Valida que el cuerpo no exceda 256 KB y comprueba restricciones sintácticas (`studentId` con regex `^[A-Za-z0-9_-]{3,80}$`, `question` no vacía de hasta 4000 caracteres). Si los agentes están listos, encola la petición en el despachador FIFO; de lo contrario, responde 503. Incluye `partId` en `concept` y en cada elemento de `concepts[]`. Ante excesos de tiempo, responde 504.
+- **Despachador FIFO**: Ejecutor de un único hilo (`Executors.newSingleThreadExecutor`) con nombre `smae-despachador`. Asigna un número incremental a cada consulta y deposita tanto consultas como reinicios de modelo en el canal O2A del orientador (`orientador.putO2AObject(consulta, AgentController.ASYNC)`). Espera la resolución del `CompletableFuture` antes de tomar la siguiente solicitud, garantizando procesamiento en serie sin mezclar estados de sesión.
 
 ### Procedimiento de apagado
 
@@ -237,6 +241,10 @@ El método `detener()` asegura la liberación de recursos:
 El modelo de curso exige un archivo JSON con la siguiente estructura:
 
 - `curso` (string, obligatorio): Nombre del curso.
+- `partes` (array de objetos, obligatorio y no vacío): Unidades temáticas del curso.
+  - `id` (string, obligatorio): Identificador único que debe coincidir con `^[a-z0-9-]{1,40}$`.
+  - `nombre` (string, obligatorio): Título visible de la parte.
+  - `conceptos` (array de strings, obligatorio): Identificadores de los conceptos que pertenecen a la parte. Cada concepto del curso debe pertenecer exactamente a una parte (ni sin parte, ni en dos partes, ni con ids desconocidos).
 - `conceptos` (array de objetos, obligatorio y no vacío): Lista de unidades temáticas en orden de progresión pedagógica.
   - `id` (string, obligatorio): Identificador alfanumérico único (`[A-Za-z0-9_-]+`). No puede coincidir con palabras reservadas (`and`, `or`, `not`).
   - `nombre` (string, obligatorio): Título visible del concepto.
@@ -244,13 +252,30 @@ El modelo de curso exige un archivo JSON con la siguiente estructura:
   - `genera` (array de strings, opcional): Identificadores de conceptos que se marcan como conocidos tras completarlo.
   - `guia` (string, opcional): Orientación pedagógica que admite fragmentos condicionales `<!-- if EXPR -->...<!-- else -->...<!-- endif -->`.
 
-Cualquier identificador duplicado, referencia a conceptos inexistentes en `requiere` o `genera`, expresión booleana mal formada o marcador condicional desbalanceado arroja un `ErrorDominio` durante el inicio del sistema. Para utilizar un curso diferente, basta con definir la variable de entorno `SMAE_DOMINIO=/ruta/al/curso.json`.
+Cualquier archivo sin `partes`, concepto sin parte o duplicado en dos partes, identificador de parte inválido o duplicado, referencia a conceptos inexistentes en `partes`, `requiere`, `genera` o `guia`, expresión booleana mal formada o marcador condicional desbalanceado arroja un `ErrorDominio` durante el inicio del sistema. Para utilizar un curso diferente, basta con definir la variable de entorno `SMAE_DOMINIO=/ruta/al/curso.json`.
 
 ### Extracto de `fundamentos-programacion.json`
 
 ```json
 {
   "curso": "Fundamentos de Programación",
+  "partes": [
+    {
+      "id": "unidad-1",
+      "nombre": "Unidad 1: Fundamentos",
+      "conceptos": ["algoritmos", "variables", "operadores"]
+    },
+    {
+      "id": "unidad-2",
+      "nombre": "Unidad 2: Control de flujo",
+      "conceptos": ["condicionales", "ciclos"]
+    },
+    {
+      "id": "unidad-3",
+      "nombre": "Unidad 3: Modularidad y estructuras",
+      "conceptos": ["funciones", "arreglos", "recursion"]
+    }
+  ],
   "conceptos": [
     {
       "id": "algoritmos",

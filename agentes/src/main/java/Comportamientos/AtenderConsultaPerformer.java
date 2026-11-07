@@ -86,6 +86,16 @@ public class AtenderConsultaPerformer extends Behaviour {
     }
 
     private void solicitarModelo() {
+        modeloAid = buscarServicio(AgenteModeloEstudiante.ROL, AgenteModeloEstudiante.NOMBRE);
+        if (consulta.esReinicio()) {
+            orientador.updateBeliefSegment("Consulta en curso", "reinicio (" + consulta.studentId() + ")");
+            ObjectNode contenido = ContenidoAcl.JSON.createObjectNode();
+            contenido.put("action", "REINICIAR_MODELO");
+            contenido.put("studentId", consulta.studentId());
+            enviar(ACLMessage.REQUEST, modeloAid, contenido, "reinicio");
+            step = 1;
+            return;
+        }
         String percepcion = "Consulta " + consulta.numero() + ": el estudiante '" + consulta.studentId() + "' pregunta «"
                 + consulta.question() + "»" + (consulta.workspaceId() == null ? " (sin espacio de trabajo)"
                 : " (espacio de trabajo " + consulta.workspaceId() + ")") + ".";
@@ -95,7 +105,6 @@ public class AtenderConsultaPerformer extends Behaviour {
         registrar("monitor", percepcion);
 
         // Descubrir a los otros agentes en el DF (como FindSellersTickerBehaviour)
-        modeloAid = buscarServicio(AgenteModeloEstudiante.ROL, AgenteModeloEstudiante.NOMBRE);
         tutorAid = buscarServicio(AgenteTutor.ROL, AgenteTutor.NOMBRE);
 
         ObjectNode contenido = ContenidoAcl.JSON.createObjectNode();
@@ -109,6 +118,18 @@ public class AtenderConsultaPerformer extends Behaviour {
         ACLMessage r = orientador.receive(mt);
         if (r == null) {
             block(ESPERA_MS);
+            return;
+        }
+        if (consulta.esReinicio()) {
+            if (r.getPerformative() == ACLMessage.INFORM) {
+                ObjectNode res = ContenidoAcl.JSON.createObjectNode();
+                res.put("studentId", consulta.studentId());
+                res.put("reset", true);
+                consulta.completar(res);
+            } else {
+                consulta.fallar(new IllegalStateException("modelo-estudiante no pudo reiniciar el modelo"));
+            }
+            step = FIN;
             return;
         }
         if (r.getPerformative() == ACLMessage.INFORM) {
@@ -267,6 +288,7 @@ public class AtenderConsultaPerformer extends Behaviour {
             ObjectNode concepto = r.putObject("concept");
             concepto.put("id", pregunta.concepto().id());
             concepto.put("name", pregunta.concepto().nombre());
+            concepto.put("partId", pregunta.concepto().parteId());
         }
         r.put("action", decision.skill());
         if (decision.conceptoId() == null) {
@@ -283,6 +305,7 @@ public class AtenderConsultaPerformer extends Behaviour {
             ObjectNode k = conceptos.addObject();
             k.put("id", c.concepto().id());
             k.put("name", c.concepto().nombre());
+            k.put("partId", c.concepto().parteId());
             k.put("linkClass", c.clase().valor());
             k.put("known", c.conocido());
             k.set("missing", ContenidoAcl.arreglo(c.faltantes()));

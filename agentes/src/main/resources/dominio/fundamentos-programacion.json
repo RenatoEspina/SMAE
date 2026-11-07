@@ -1,5 +1,22 @@
 {
   "curso": "Fundamentos de Programación",
+  "partes": [
+    {
+      "id": "unidad-1",
+      "nombre": "Unidad 1: Fundamentos",
+      "conceptos": ["algoritmos", "variables", "operadores"]
+    },
+    {
+      "id": "unidad-2",
+      "nombre": "Unidad 2: Control de flujo",
+      "conceptos": ["condicionales", "ciclos"]
+    },
+    {
+      "id": "unidad-3",
+      "nombre": "Unidad 3: Modularidad y estructuras",
+      "conceptos": ["funciones", "arreglos", "recursion"]
+    }
+  ],
   "conceptos": [
     {
       "id": "algoritmos",
