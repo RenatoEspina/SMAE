@@ -13,6 +13,8 @@ Todo corre en el computador del usuario: el navegador solo habla con el gestor, 
 
 Esta versión incluye solo el módulo documental (RAG/CAG) del gestor. Las decisiones deliberadamente diferidas están en [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md).
 
+La documentación completa (arquitecturas AHA y BDIS + MAPE-K, dominios del código y operación) está en [`docs/README.md`](docs/README.md).
+
 ## Inicio rápido
 
 Requisitos: Linux, Node.js `>=22.13.0`, Docker con NVIDIA Container Toolkit, un JDK y Maven (`java`, `mvn`) para los agentes, `fish`, `curl`, `flock` y GNU `timeout`.

@@ -1,0 +1,283 @@
+# Arquitectura del sistema SMAE
+
+Este documento describe la arquitectura técnica del Sistema Multi-Agente de apoyo Estudiantil (SMAE): componentes, despliegue en contenedores y procesos, contratos de integración HTTP (C1, C2 y C3), la secuencia completa de atención de consultas entre agentes JADE, el control de concurrencia y tiempos de espera, el comportamiento ante fallos y los límites de seguridad del sistema.
+
+Para la correspondencia con el modelo AHA!, consúltese [aha.md](aha.md); para la estructura interna de creencias BDIS y ciclo MAPE-K, véase [bdis-mapek.md](bdis-mapek.md). Para la guía operativa de comandos, puertos y pruebas, véase [operacion.md](../operacion.md). El índice general se encuentra en [README.md](../README.md).
+
+## 1. Contexto del sistema y puertos
+
+SMAE articula la interacción entre el estudiante, la interfaz web del gestor, los modelos de inferencia y la plataforma multiagente JADE.
+
+Los actores y componentes principales son:
+- **Estudiante (Navegador)**: interactúa mediante la interfaz web servida por el gestor.
+- **Gestor web (`manager`)**: aplicación Next.js App Router ejecutada mediante vite/vinext. Proporciona la interfaz, gestiona documentos y actúa de proxy autenticado hacia los agentes y vLLM.
+- **vLLM**: motor de inferencia local para generación de lenguaje, compatible con la API de OpenAI.
+- **Ollama**: servicio de inferencia ejecutado en CPU dedicado al cálculo de embeddings vectoriales para RAG.
+- **Pasarela HTTP de agentes (JADE Gateway)**: servidor HTTP incrustado en Java ([Entorno.java](../../agentes/src/main/java/Entorno.java)) que expone el contrato C1 y despacha consultas a los agentes.
+- **Agentes JADE**:
+  - `orientador`: motor de adaptación AHA!, coordina la consulta, clasifica los enlaces del curso y decide las recomendaciones.
+  - `modelo-estudiante`: modelo de usuario AHA!, mantiene el estado cognoscitivo del estudiante (conceptos conocidos, visitados y registro de accesos).
+  - `tutor`: modelo de dominio AHA! y RAG, identifica conceptos curriculares, resuelve guías adaptativas, consulta contexto documental al gestor y redacta la respuesta al estudiante.
+
+```mermaid
+flowchart TD
+    Estudiante["Estudiante (Navegador)"]
+    Gestor["Gestor Web (Next.js / vinext)<br/>127.0.0.1:3000"]
+    Pasarela["Pasarela HTTP Agentes (C1)<br/>Entorno.java<br/>127.0.0.1:8090"]
+    vLLM["vLLM (GPU)<br/>127.0.0.1:8000"]
+    Ollama["Ollama Embeddings (CPU)<br/>127.0.0.1:11434"]
+
+    subgraph PlataformaJADE["Plataforma JADE (127.0.0.1:1099)"]
+        Orientador["Agente orientador<br/>(Adaptación AHA!)"]
+        ModeloEst["Agente modelo-estudiante<br/>(Modelo Usuario AHA!)"]
+        Tutor["Agente tutor<br/>(Dominio AHA! + RAG)"]
+    end
+
+    Estudiante -->|"C3: POST /api/agents/consulta"| Gestor
+    Gestor -->|"C1: POST /consultas"| Pasarela
+    Gestor -->|"Embeddings"| Ollama
+    Pasarela -->|"O2A (FIFO)"| Orientador
+    Orientador <-->|"ACL: QUERY_REF / INFORM"| ModeloEst
+    Orientador <-->|"ACL: REQUEST / INFORM"| Tutor
+    Tutor -->|"C2: POST /api/rag/search"| Gestor
+    Tutor -->|"v1/chat/completions"| vLLM
+    Orientador -->|"v1/chat/completions"| vLLM
+    ModeloEst -->|"v1/chat/completions"| vLLM
+```
+
+### Puertos y variables de entorno
+
+| Servicio / Componente | Puerto por defecto | Variable de entorno (override) | Ubicación en código / configuración |
+|---|---|---|---|
+| Gestor web Next.js | `3000` | `PORT` / `SMAE_MANAGER_URL` | [`lib/agents/config.ts`](../../lib/agents/config.ts), [`RagClient.java`](../../agentes/src/main/java/Agentes/RagClient.java) |
+| vLLM (OpenAI API) | `8000` | `LLM_BASE_URL`, `VLLM_MODEL` | [`docker-compose.yml`](../../docker-compose.yml), [`LlmClient.java`](../../agentes/src/main/java/Agentes/LlmClient.java) |
+| Ollama Embeddings | `11434` | `EMBEDDING_BASE_URL` | [`docker-compose.yml`](../../docker-compose.yml), [`comandos.fish`](../../comandos.fish) |
+| Pasarela HTTP Agentes (C1) | `8090` | `SMAE_AGENTS_PORT`, `SMAE_AGENTS_HOST`, `SMAE_AGENTS_URL` | [`Entorno.java`](../../agentes/src/main/java/Entorno.java), [`lib/agents/config.ts`](../../lib/agents/config.ts) |
+| Plataforma JADE | `1099` | `SMAE_JADE_PORT` | [`Entorno.java`](../../agentes/src/main/java/Entorno.java) |
+
+## 2. Despliegue y procesos
+
+El despliegue de SMAE combina contenedores Docker para los modelos pesados y procesos locales para la plataforma multiagente.
+
+### Servicios Docker Compose
+
+Definidos en [`docker-compose.yml`](../../docker-compose.yml) bajo el nombre de proyecto `smae` (`docker compose -p smae`):
+- `vllm`: contenedor de inferencia GPU basado en `${VLLM_IMAGE:-vllm/vllm-openai:v0.29.0}`. Ejecuta el modelo base (por defecto `Qwen/Qwen3.5-0.8B`), configurado con `--gpu-memory-utilization 0.70`, `--max-model-len 4096`, `--max-num-seqs 1`, `--language-model-only`, `--enforce-eager` y `--enable-prefix-caching`. Enlaza el puerto `127.0.0.1:8000:8000`.
+- `ollama`: contenedor de embeddings basado en `ollama/ollama:latest` forzado estrictamente a CPU (`CUDA_VISIBLE_DEVICES: "-1"`, `OLLAMA_LLM_LIBRARY: "cpu_avx2"`, `OLLAMA_VULKAN: "false"`). Sirve el modelo `qwen3-embedding:4b` en `127.0.0.1:11434:11434`.
+- **Volúmenes persistentes fijados**:
+  - `llm-bridge_hf-cache`: volumen persistente para la caché de modelos de Hugging Face.
+  - `llm-bridge_ollama-data`: volumen persistente para los modelos descargados por Ollama.
+  Ambos conservan explícitamente sus nombres anteriores para reutilizar descargas locales previas sin duplicar almacenamiento.
+
+### Procesos administrados por `comandos.fish`
+
+El script [`comandos.fish`](../../comandos.fish) gestiona el ciclo de vida de los servicios:
+- `./comandos.fish vllm [modelo]`: verifica que el puerto 11434 no esté retenido por un servicio local del sistema (ej. `ollama.service`), inicia Ollama y vLLM vía compose, espera sus endpoints de salud y sincroniza `LLM_MODEL` en `.env.local`.
+- `./comandos.fish agentes`: compila el módulo `agentes/` (`mvn -q -f agentes/pom.xml -DskipTests package`) e inicia la JVM en segundo plano:
+  ```fish
+  nohup mvn -q -f agentes/pom.xml exec:java > .smae/agentes.log 2>&1 &
+  ```
+- `./comandos.fish agentes-stop`: localiza el proceso mediante `.smae/agentes.pid`, comprueba que la línea de comandos contenga `agentes/pom.xml`, envía señal `SIGTERM` y, tras un período de gracia de 15 segundos, escala a `SIGKILL` si no ha terminado.
+- **Archivos en `.smae/`**:
+  - `.smae/agentes.pid`: almacena el identificador numérico de proceso activo de la JVM de agentes.
+  - `.smae/agentes.log`: captura la salida estándar y errores del proceso Java.
+
+## 3. Contratos de integración (C1, C2, C3)
+
+La integración entre capas está formalizada en tres contratos HTTP desacoplados.
+
+### C1: Pasarela de agentes (`Entorno.java`)
+
+Implementada mediante `com.sun.net.httpserver.HttpServer`. Escucha en `SMAE_AGENTS_HOST:SMAE_AGENTS_PORT` (por defecto `127.0.0.1:8090`).
+
+| Aspecto | `GET /health` | `POST /consultas` |
+|---|---|---|
+| **Autenticación** | Ninguna | Ninguna |
+| **Campos de petición** | Ninguno | `studentId` (string, `^[A-Za-z0-9_-]{3,80}$`), `question` (string, 1..4000 caracteres), `workspaceId` (string \| null), `documentIds` (string[] de hasta 200 elementos \| null). Tamaño máximo del cuerpo: 256 KB. |
+| **Campos de respuesta (200)** | `ok` (bool), `agents` (array con `name`, `role`, `ready`), `domain` (`course`, `concepts`) | `answer` (string), `concept` (`id`, `name` \| null), `action` (`RECOMENDAR_CONCEPTO` \| `SUGERIR_PRERREQUISITO` \| `RESPONDER`), `recommendation` (`conceptId`, `name`, `reason` \| null), `concepts` (array de conceptos con `linkClass`, `known`, `missing`), `sources` (array de fuentes documentales), `ragUsed` (bool), `trace` (array de pasos de agentes), `consultation` (int). |
+| **Códigos de estado** | `200` (agentes listos), `503` (al menos un agente ausente). | `200` (éxito), `400` (cuerpo o campos inválidos), `405` (método no POST), `404` (ruta desconocida), `503` (agentes no listos o servicio deteniéndose), `504` (tiempo de espera agotado > 120 s), `500` (error interno no controlado). |
+
+### C2: Búsqueda RAG en el Gestor (`app/api/rag/search/route.ts`)
+
+Invocado por el agente `tutor` mediante [`RagClient.java`](../../agentes/src/main/java/Agentes/RagClient.java).
+
+| Aspecto | Detalle |
+|---|---|
+| **Método y ruta** | `POST /api/rag/search` |
+| **Autenticación y cabeceras** | `Authorization: Bearer <APP_TOKEN>` (obligatoria si `APP_TOKEN` está configurado en el gestor; enviada por Java mediante `SMAE_APP_TOKEN`). Cabecera obligatoria `x-workspace-id`. |
+| **Campos de petición** | `query` (string no vacío, 1..4000 caracteres), `documentIds` (string[] opcional; `null` o ausente consulta todos los documentos del espacio). |
+| **Campos de respuesta (200)** | `context` (string con fragmentos documentales), `sources` (array de `KnowledgeSource`), `embeddingUsed` (bool), `truncated` (bool). Sin documentos devuelve `context: ""` y `sources: []`. |
+| **Códigos de estado** | `200` (éxito), `400` (espacio no válido o consulta inválida), `401` (clave ausente o incorrecta), `500` (fallo interno en la recuperación). |
+
+### C3: Proxy de consultas en el Gestor (`app/api/agents/consulta/route.ts`)
+
+Punto de entrada para el navegador web del estudiante; reenvía hacia C1 mediante [`lib/agents/client.ts`](../../lib/agents/client.ts).
+
+| Aspecto | Detalle |
+|---|---|
+| **Método y ruta** | `POST /api/agents/consulta` |
+| **Autenticación y cabeceras** | `Authorization: Bearer <APP_TOKEN>` (misma política que el chat). Cabecera opcional `x-workspace-id` (si no se proporciona o no es válida, se envía `workspaceId: null` a C1). |
+| **Campos de petición** | `studentId` (string, `^[A-Za-z0-9_-]{3,80}$`), `question` (string, 1..4000 caracteres), `documentIds` (string[] opcional). |
+| **Campos de respuesta** | Retransmite idénticamente el cuerpo JSON `200` obtenido de C1. |
+| **Códigos de estado** | `200` (retransmisión de C1), `400` (estudiante o pregunta inválidos en validación local), `401` (no autorizado), `4xx` (retransmite el estado y mensaje de error de C1), `502` (respuesta JSON inválida o error 5xx de C1 no previsto), `503` (pasarela no disponible o 503 de C1), `504` (tiempo de espera agotado en la pasarela o en el proxy). |
+
+## 4. Secuencia de una consulta de extremo a extremo
+
+La coordinación de una consulta sigue el patrón `RequestPerformer` en [`AtenderConsultaPerformer.java`](../../agentes/src/main/java/Comportamientos/AtenderConsultaPerformer.java) del agente orientador.
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Estudiante as Estudiante (Navegador)
+    participant Gestor as Gestor (/api/agents/consulta)
+    participant Pasarela as Pasarela (/consultas)
+    participant Despachador as Despachador FIFO (Entorno)
+    participant Orientador as Agente orientador
+    participant Modelo as Agente modelo-estudiante
+    participant Tutor as Agente tutor
+    participant RAG as Gestor RAG (/api/rag/search)
+    participant vLLM as Motor vLLM
+
+    Estudiante->>Gestor: POST /api/agents/consulta (C3)
+    Gestor->>Pasarela: POST /consultas (C1)
+    Pasarela->>Despachador: Encolar consulta (límite timeout)
+    Despachador->>Orientador: O2A putO2AObject (ASYNC)
+
+    Note over Orientador: Paso 0: AtenderConsultaPerformer inicia
+    Orientador->>Modelo: ACL QUERY_REF (solicita modelo de usuario)
+    Note over Modelo: Paso 1: InformarModeloServer (determinista)
+    Modelo-->>Orientador: ACL INFORM (modeloPrevio + traza)
+
+    Note over Orientador: Paso 2: Solicitar tutoría
+    Orientador->>Tutor: ACL REQUEST (pregunta, modelo, espacio, docs)
+    Note over Tutor: Paso 3: TutoriaServer (MAPE-K)
+    Tutor->>vLLM: Inferencia IDENTIFICAR_CONCEPTO
+    vLLM-->>Tutor: Concepto propuesto
+    Tutor->>RAG: C2: POST /api/rag/search (si hay espacio documental)
+    RAG-->>Tutor: Fragmentos documentales y fuentes
+    Note over Tutor: Resuelve guía condicional contra modelo
+    Tutor->>vLLM: Inferencia respuesta adaptada (answerLlm)
+    vLLM-->>Tutor: Texto de respuesta pedagógica
+    Tutor-->>Orientador: ACL INFORM (respuesta, conceptoId, fuentes, ragUsed, traza)
+
+    Note over Orientador: Paso 4: Informar estudio de concepto
+    Orientador->>Modelo: ACL INFORM (conceptoId, clase de enlace previa)
+    Note over Modelo: Paso 5: RegistrarEstudioServer (MAPE-K)
+    Modelo->>vLLM: Inferencia REGISTRAR_ESTUDIO / REGISTRAR_DUDA
+    vLLM-->>Modelo: Propuesta de registro
+    Note over Modelo: Validación AHA (Alineación BDIS) y mutación de estado
+    Modelo-->>Orientador: ACL INFORM (modeloActual + traza)
+
+    Note over Orientador: Paso 6: Decidir recomendación (MAPE-K)
+    Note over Orientador: Clasifica conceptos con motor AHA
+    Orientador->>vLLM: Inferencia RECOMENDAR_CONCEPTO / SUGERIR_PRERREQUISITO
+    vLLM-->>Orientador: Propuesta de recomendación
+    Note over Orientador: Validación Alineación BDIS y mutación creencias
+    Orientador->>Despachador: Completa el Future de la consulta
+    Despachador-->>Pasarela: Entrega resultado JSON C1
+    Pasarela-->>Gestor: HTTP 200 OK (cuerpo JSON C1)
+    Gestor-->>Estudiante: HTTP 200 OK (retransmisión íntegra)
+```
+
+### Detalle de los pasos internos
+
+1. **Paso 0 (`solicitarModelo`)**: `orientador` percibe la consulta, actualiza sus creencias e intenciones, descubre agentes en el DF y envía `QUERY_REF` a `modelo-estudiante`.
+2. **Paso 1 (`recibirModelo`)**: `modelo-estudiante` procesa la petición de forma determinista (sin LLM) y responde `INFORM` con el estado cognoscitivo actual (`modeloPrevio`).
+3. **Paso 2 (`solicitarTutoria`)**: `orientador` envía `REQUEST` a `tutor` con la pregunta, el identificador de estudiante, los identificadores documentales y los conceptos conocidos y visitados.
+4. **Paso 3 (`recibirTutoria`)**: el agente `tutor` ejecuta su ciclo MAPE-K:
+   - *Analyze/Plan*: identifica el concepto curricular mediante inferencia LLM (`IDENTIFICAR_CONCEPTO|<id>`).
+   - *Execute*: valida el concepto contra el catálogo del curso vía `AlineacionBdis` (con recuperación léxica si el LLM falla). Consulta RAG a C2, resuelve los fragmentos condicionales de la guía curricular contra el modelo del estudiante y genera la respuesta final con `LlmClient.answerLlm`.
+   - Envía `INFORM` de vuelta al `orientador` con la respuesta, el concepto identificado, las fuentes y si se usó RAG.
+5. **Paso 4 (`informarEstudio`)**: `orientador` determina la clase de enlace AHA previa del concepto (`bueno`, `neutral` o `malo`) y envía `INFORM` a `modelo-estudiante`.
+6. **Paso 5 (`recibirRegistro`)**: `modelo-estudiante` ejecuta su ciclo MAPE-K:
+   - *Analyze/Plan*: propone registrar estudio o duda.
+   - *Execute*: `AlineacionBdis` aplica la regla AHA estricta: si el concepto era `malo` (prerrequisitos incumplidos), fuerza `REGISTRAR_DUDA` (se visita pero no genera conocimiento); si era `bueno` o `neutral`, aplica `REGISTRAR_ESTUDIO` (incorpora los conceptos de `genera`). Actualiza el modelo de usuario y devuelve `INFORM` con el nuevo estado (`modeloActual`).
+7. **Paso 6 (`decidirRecomendacion`)**: `orientador` clasifica todos los conceptos del curso con el modelo actualizado. Verifica que la consulta no haya sido cancelada, ejecuta MAPE-K para elegir la recomendación (`RECOMENDAR_CONCEPTO`, `SUGERIR_PRERREQUISITO` o `RESPONDER`) y `AlineacionBdis` ajusta la acción si el plan propuesto contradice las reglas AHA. Confecciona el JSON de salida y completa el `CompletableFuture`.
+
+## 5. Concurrencia y tiempos de espera
+
+SMAE gestiona la concurrencia desacoplando la recepción HTTP del procesamiento en los agentes.
+
+### Despachador FIFO mono-hilo
+
+En [`Entorno.java`](../../agentes/src/main/java/Entorno.java), las peticiones entrantes son atendidas por un ejecutor HTTP de hilos virtuales (`Executors.newVirtualThreadPerTaskExecutor()`). Sin embargo, el procesamiento en JADE se centraliza en:
+```java
+ExecutorService despachador = Executors.newSingleThreadExecutor(r -> new Thread(r, "smae-despachador"));
+```
+- Cada consulta encola una tarea en el despachador FIFO.
+- El despachador entrega la consulta al agente `orientador` mediante O2A (`orientador.putO2AObject(consulta, AgentController.ASYNC)`) y bloquea su hilo esperando la resolución del `CompletableFuture` hasta que la consulta termine o se agote su plazo.
+- Este diseño garantiza ejecución estrictamente secuencial, previniendo condiciones de carrera sobre el modelo de usuario y las creencias de los agentes.
+
+### Tiempos de espera configurados
+
+- `SMAE_CONSULTA_TIMEOUT_MS` (por defecto `120000` ms / 120 s): plazo máximo que la pasarela espera la respuesta de los agentes antes de cancelar la consulta y retornar `504 Gateway Timeout`.
+- `SMAE_AGENTS_TIMEOUT_MS` (por defecto `130000` ms / 130 s): tiempo límite configurado en el cliente del gestor ([`lib/agents/config.ts`](../../lib/agents/config.ts)). El margen adicional de 10 segundos permite que el error 504 generado por la propia pasarela llegue limpiamente al estudiante antes de que el proxy aborte la conexión.
+- **Timeout del cliente LLM**: `Duration.ofSeconds(60)` fijado en [`LlmClient.java`](../../agentes/src/main/java/Agentes/LlmClient.java).
+- **Timeout del cliente RAG**: `Duration.ofSeconds(30)` fijado en [`RagClient.java`](../../agentes/src/main/java/Agentes/RagClient.java).
+
+### Cancelación y descarte de respuestas tardías
+
+Cuando una consulta supera `SMAE_CONSULTA_TIMEOUT_MS`:
+1. El hilo HTTP marca `consulta.cancelar()` y envía HTTP 504.
+2. `AtenderConsultaPerformer` revisa periódicamente `consulta.estaCancelada()` en su método `action()` y antes de las llamadas a inferencia del paso 6. Si detecta cancelación, ejecuta `abandonar()` y finaliza su ejecución para no desperdiciar cómputo.
+3. Si un agente subordinado (como `tutor`) completa su tarea con retraso e intenta enviar un mensaje ACL atrasado, el comportamiento cíclico [`DescartarRespuestasTardias.java`](../../agentes/src/main/java/Comportamientos/DescartarRespuestasTardias.java) del orientador filtra y descarta cualquier mensaje cuyo `conversationId` no coincida con la consulta activa en curso, evitando que respuestas residuales contaminen consultas futuras.
+
+## 6. Comportamiento ante fallos
+
+| Caso de fallo | Capa que falla | Comportamiento en agentes JADE | Respuesta pasarela C1 | Respuesta proxy C3 | Impacto para el estudiante |
+|---|---|---|---|---|---|
+| **vLLM caído o inaccesible** | Motor de inferencia | `LlmClient` captura excepción y retorna `"ERROR"`. Los agentes recurren a `AlineacionBdis`: tutor usa identificación léxica y respuesta determinista de la guía curricular; orientador y modelo aplican reglas deterministas AHA. | `200 OK` con respuesta generada mediante la guía del curso y traza explicativa. | `200 OK` (retransmisión). | Recibe explicación funcional basada en la guía del curso sin lenguaje generativo. |
+| **Gestor / RAG caído o lento** | Gestor web en C2 | `RagClient` agota timeout (30 s) o captura error de conexión y retorna `Resultado.sinRag(...)`. El tutor continúa generando la respuesta adaptativa prescindiendo del contexto documental. | `200 OK` con `ragUsed: false`, `sources: []` y nota en traza. | `200 OK` (retransmisión). | Recibe respuesta adaptada a su nivel, pero sin citas ni fragmentos de documentos PDF. |
+| **Token incorrecto o ausente** | Autenticación en C2 o C3 | - En C3: gestor rechaza directamente con 401.<br/>- En C2: gestor responde 401 a `RagClient`; el tutor degrada grácilmente a `ragUsed: false`. | - En C3: no se alcanza C1.<br/>- En C2: C1 responde `200 OK` sin RAG. | - En C3: `401 Unauthorized`.<br/>- En C2: `200 OK`. | - En C3: el navegador solicita clave de acceso válida.<br/>- En C2: respuesta sin documentos. |
+| **Agentes caídos o no listos** | Pasarela o plataforma JADE | - Si la JVM no corre: conexión rechazada.<br/>- Si corre pero falta algún agente: `agentesListos()` es falso. | `503 Service Unavailable` (`"Los agentes aún no están listos."`). | `503 Service Unavailable` (`"Los agentes no están disponibles. Inícialos con ./comandos.fish agentes."`). | Notificación de servicio no disponible con sugerencia de comando de inicio. |
+| **Timeout de consulta (> 120 s)** | Procesamiento lento en agentes | Se activa `consulta.cancelar()`. El orientador abandona la consulta y `DescartarRespuestasTardias` purga mensajes residuales. | `504 Gateway Timeout` (`"Los agentes no respondieron dentro de 120000 ms."`). | `504 Gateway Timeout`. | Mensaje indicando que los agentes tardaron demasiado en responder. |
+| **Entrada inválida** | Validación de parámetros | - En C3: gestor valida `studentId` y `question`.<br/>- En C1: pasarela valida tamaño (<= 256 KB), JSON y tipos. | `400 Bad Request` con mensaje de campo inválido. | `400 Bad Request` (local o retransmitido de C1). | Mensaje de error detallando la restricción incumplida del parámetro. |
+
+## 7. Límites de seguridad
+
+El diseño de seguridad de SMAE se fundamenta en el aislamiento de interfaces y la delegación de autenticación.
+
+### Autenticación por token
+
+- `APP_TOKEN`: variable de entorno en el gestor web. Si está definida, protege las rutas sensibles (`/api/chat`, `/api/rag/search` y `/api/agents/consulta`) requiriendo la cabecera `Authorization: Bearer <APP_TOKEN>`.
+- `SMAE_APP_TOKEN`: variable consumida por el cliente Java `RagClient`. El script `comandos.fish` exporta automáticamente el valor de `APP_TOKEN` hacia `SMAE_APP_TOKEN` al arrancar los agentes, permitiendo que el tutor se autentique contra `/api/rag/search`.
+
+### Enlace predeterminado a 127.0.0.1 (Loopback)
+
+Todos los servicios y pasarelas de la arquitectura se enlazan de forma predeterminada exclusivamente a la interfaz local `127.0.0.1`:
+- Gestor web: `127.0.0.1:3000`
+- Pasarela HTTP de agentes: `127.0.0.1:8090` (`SMAE_AGENTS_HOST="127.0.0.1"`)
+- Plataforma JADE: `127.0.0.1:1099` (`Profile.LOCAL_HOST="127.0.0.1"`)
+- vLLM en contenedor: puerto publicado `127.0.0.1:8000:8000`
+- Ollama en contenedor: puerto publicado `127.0.0.1:11434:11434`
+
+### Ausencia de autenticación en la pasarela HTTP de agentes
+
+La pasarela incrustada en `Entorno.java` **no cuenta con autenticación propia**: cualquier cliente que alcance la dirección `http://127.0.0.1:8090/consultas` puede enviar consultas y desencadenar computación en los agentes sin presentar ningún token. La seguridad del sistema confía enteramente en:
+1. El aislamiento en la interfaz loopback (`127.0.0.1`), impidiendo el acceso desde fuera de la máquina anfitriona.
+2. El gestor web como único punto de entrada expuesto a los usuarios, encargado de validar la identidad y el token antes de cursar peticiones hacia C1.
+
+### Consecuencias de configurar `SMAE_AGENTS_HOST=0.0.0.0`
+
+Si se modifica la configuración para que la pasarela escuche en todas las interfaces de red (`SMAE_AGENTS_HOST=0.0.0.0`):
+- **Exposición no autenticada**: cualquier nodo de la red local o externa con acceso al puerto 8090 podrá enviar consultas directamente a `/consultas`.
+- **Riesgo de denegación de servicio**: debido al despachador FIFO mono-hilo, un tercero podría monopolizar la pasarela encolando consultas masivas, bloqueando la atención a los estudiantes legítimos.
+- **Consumo no controlado de inferencia**: atacantes podrían usar el motor vLLM anfitrión para inferencia gratuita sin pasar por los controles del gestor.
+- **Acceso y alteración del modelo de estudiante**: se podrían consultar o alterar los historiales y estados cognoscitivos de cualquier identificador de estudiante arbitrario.
+
+Por tanto, `SMAE_AGENTS_HOST` solo debe ser diferente de `127.0.0.1` si se interpone una capa externa de autenticación o un cortafuegos estricto.
+
+## Referencias
+
+- Punto de entrada y pasarela C1: [`Entorno.java`](../../agentes/src/main/java/Entorno.java)
+- Coordinación de consulta en orientador: [`AtenderConsultaPerformer.java`](../../agentes/src/main/java/Comportamientos/AtenderConsultaPerformer.java)
+- Descarte de respuestas tardías: [`DescartarRespuestasTardias.java`](../../agentes/src/main/java/Comportamientos/DescartarRespuestasTardias.java)
+- Servidor de tutoría y RAG: [`TutoriaServer.java`](../../agentes/src/main/java/Comportamientos/TutoriaServer.java)
+- Servidor de modelo de usuario: [`RegistrarEstudioServer.java`](../../agentes/src/main/java/Comportamientos/RegistrarEstudioServer.java) y [`InformarModeloServer.java`](../../agentes/src/main/java/Comportamientos/InformarModeloServer.java)
+- Clientes HTTP en Java: [`LlmClient.java`](../../agentes/src/main/java/Agentes/LlmClient.java) y [`RagClient.java`](../../agentes/src/main/java/Agentes/RagClient.java)
+- Endpoint C2 en el gestor: [`app/api/rag/search/route.ts`](../../app/api/rag/search/route.ts)
+- Proxy C3 en el gestor: [`app/api/agents/consulta/route.ts`](../../app/api/agents/consulta/route.ts)
+- Cliente TypeScript para C1: [`lib/agents/client.ts`](../../lib/agents/client.ts) y [`lib/agents/config.ts`](../../lib/agents/config.ts)
+- Configuración de contenedores: [`docker-compose.yml`](../../docker-compose.yml)
+- Script de operaciones: [`comandos.fish`](../../comandos.fish)
+- Documentación complementaria: [aha.md](aha.md), [bdis-mapek.md](bdis-mapek.md), [operacion.md](../operacion.md), [README.md](../README.md), [KNOWN_LIMITATIONS.md](../KNOWN_LIMITATIONS.md) y [SCALING_MULTI_AGENT.md](../SCALING_MULTI_AGENT.md)

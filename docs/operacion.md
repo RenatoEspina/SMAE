@@ -1,0 +1,263 @@
+# Manual de operación y ejecución de SMAE
+
+Guía técnica para el despliegue, configuración, inspección y diagnóstico operativo del Sistema Multi-Agente de apoyo Estudiantil (SMAE). Describe el ciclo de vida coordinado entre vLLM, Ollama y los agentes JADE, la referencia completa de acciones del script operativo, el mapa de variables de entorno y puertos, la monitorización del estado de salud, la resolución sistemática de fallos y los procedimientos de prueba e integración continua.
+
+## 1. Requisitos del sistema
+
+Para ejecutar la plataforma completa en modo local se requieren los siguientes componentes:
+
+- **GPU y Docker con aceleración:** Tarjeta gráfica NVIDIA con VRAM dimensionada para 8 GB. El perfil operativo conservador en [docker-compose.yml](../docker-compose.yml) fija `VLLM_GPU_MEMORY_UTILIZATION=0.70`, permitiendo operar de forma estable en GPUs móviles de 6 GB a 8 GB sin agotar la memoria de video ante el compositor gráfico. Requiere Docker Engine y NVIDIA Container Toolkit (`runtime: nvidia`).
+- **Node.js:** Versión `>=22.13.0`, según la restricción establecida en el bloque `engines` de [package.json](../package.json).
+- **Java y Maven:** JDK compatible con Java 25 (`<maven.compiler.release>25</maven.compiler.release>` en [agentes/pom.xml](../agentes/pom.xml), validado en entornos con JDK 25 a 27) y Apache Maven 3.x (`mvn`) para construir y ejecutar los agentes JADE.
+- **Shell e utilitarios:** Shell `fish` para ejecutar [comandos.fish](../comandos.fish), junto con utilitarios estándar GNU/Linux: `curl`, `flock`, GNU `timeout`, `ss` y `awk`.
+
+## 2. Ciclo de vida: arranque y parada
+
+El arranque coordinado sigue un orden estricto de dependencias: primero los servicios de inferencia local (vLLM y Ollama), luego el gestor web de Next.js, y finalmente los agentes JADE.
+
+```mermaid
+flowchart TD
+    A["1. ./comandos.fish vllm [modelo]"] --> B["Espera Ollama :11434/api/tags y vLLM :8000/health"]
+    B --> C["Sincroniza LLM_MODEL en .env.local y verifica embeddings"]
+    C --> D["2. npm run dev"]
+    D --> E["Gestor web activo en :3000"]
+    E --> F["3. ./comandos.fish agentes"]
+    F --> G["Compila agentes/ con Maven y lanza JADE en segundo plano"]
+    G --> H["Espera pasarela HTTP en :8090/health"]
+    H --> I["Sistema SMAE completamente operativo"]
+```
+
+### Secuencia de arranque
+
+1. **Inferencia local (vLLM y Ollama):** `./comandos.fish vllm`
+   - Lanza en segundo plano el contenedor `ollama` y espera su disponibilidad en `http://127.0.0.1:11434/api/tags` (tiempo límite: 120 s). Descarga `qwen3-embedding:4b` si no se encuentra en el volumen local.
+   - Inicia el contenedor `vllm` con el modelo configurado (por defecto `Qwen/Qwen3.5-0.8B`) y espera que responda en `http://127.0.0.1:8000/health` (tiempo límite: 900 s para permitir la descarga inicial).
+   - Reescribe la variable `LLM_MODEL` en `.env.local` con permisos seguros (`umask 077`), preservando el archivo si es un enlace simbólico.
+   - Ejecuta la verificación de inferencia vectorial contra `http://127.0.0.1:11434/api/embed` (tiempo límite: 180 s).
+
+2. **Gestor web y API:** `npm run dev`
+   - Inicia el servidor de desarrollo Vite/workerd en `http://127.0.0.1:3000`. Registra eventos de ejecución en `.wrangler/wrangler.log`.
+
+3. **Agentes JADE:** `./comandos.fish agentes`
+   - Compila el proyecto Java: `mvn -q -f agentes/pom.xml -DskipTests package`.
+   - Exporta hacia el entorno del subproceso las variables `SMAE_*`, `LLM_BASE_URL` y `LLM_MODEL` leídas de `.env.local` (asignando `APP_TOKEN` a `SMAE_APP_TOKEN` si corresponde).
+   - Inicia el proceso en segundo plano mediante `nohup mvn -q -f agentes/pom.xml exec:java > .smae/agentes.log 2>&1 &`.
+   - Registra el identificador de proceso en `.smae/agentes.pid`.
+   - Sondea la pasarela HTTP en `http://127.0.0.1:8090/health` (tiempo límite: 180 s) hasta comprobar el registro satisfactorio de los agentes.
+
+### Secuencia de parada
+
+Para detener el sistema sin dejar procesos huérfanos ni puertos bloqueados:
+
+1. **Detener agentes JADE:** `./comandos.fish agentes-stop`  
+   Envía una señal `SIGTERM` al PID registrado en `.smae/agentes.pid` tras validar en `/proc/$pid/cmdline` que corresponde efectivamente a `agentes/pom.xml`. Espera hasta 15 s; si el proceso persiste, fuerza su detención mediante `SIGKILL` y elimina el archivo `.smae/agentes.pid`.
+2. **Detener el gestor web:** Interrumpir el proceso interactivo de `npm run dev` mediante `Ctrl + C`.
+3. **Detener los servicios de inferencia:**
+   - Para pausar los contenedores: `./comandos.fish stop` (ejecuta `docker compose -p smae stop vllm ollama`).
+   - Para desmontar contenedores y red: `./comandos.fish down` (ejecuta `docker compose -p smae down --remove-orphans`). Los modelos descargados se conservan intactos en los volúmenes persistentes `llm-bridge_hf-cache` y `llm-bridge_ollama-data`.
+
+## 3. Referencia de comandos (comandos.fish)
+
+Todas las operaciones locales se gestionan mediante [comandos.fish](../comandos.fish):
+
+| Acción | Descripción y comportamiento | Efectos secundarios | Códigos de salida |
+|--------|------------------------------|---------------------|-------------------|
+| `help` | Imprime el resumen de uso y la lista de acciones aceptadas. | Ninguno. | `0` (o `1` si se invocó sin argumentos). |
+| `vllm [modelo]` | Prepara Ollama para embeddings en CPU, descarga la imagen y pesos de vLLM, inicia la generación y espera sus health checks. | Inicia contenedores Docker `vllm` y `ollama`; descarga modelos si faltan; actualiza `LLM_MODEL` en `.env.local`. | `0` en éxito; `1` si Docker no responde, puerto 11434 está ocupado o vence el tiempo límite. |
+| `ollama [modelo]` | Detiene vLLM e inicia Ollama como motor generativo alternativo (por defecto `llama3.2:1b-instruct-fp16`). | Detiene el servicio `vllm`; levanta el contenedor `ollama`; descarga el modelo si no existe. | `0` en éxito; `1` ante fallos o timeout. |
+| `embeddings [modelo]` | Inicia únicamente el contenedor Ollama y comprueba la inferencia del modelo de embeddings (por defecto `qwen3-embedding:4b`). | Inicia el contenedor `ollama`; descarga el modelo si no existe. | `0` en éxito; `1` ante fallos o timeout. |
+| `agentes` | Compila `agentes/pom.xml`, exporta variables desde `.env.local`, inicia los agentes en segundo plano y espera `GET :8090/health`. | Genera el directorio `.smae/`; crea `.smae/agentes.pid` y `.smae/agentes.log`; inicia proceso Java en segundo plano. | `0` cuando responde 200; `1` si ya están corriendo, falla la compilación o vence el timeout (180 s). |
+| `agentes-stop` | Detiene el proceso Java de agentes registrado en el archivo de estado. | Envía `SIGTERM`, espera hasta 15 s, aplica `SIGKILL` si persiste y remueve `.smae/agentes.pid`. | `0` (incluso si no se encontraban en ejecución). |
+| `agentes-status` | Comprueba si el PID de los agentes sigue activo e imprime la respuesta JSON de `GET :8090/health`. | Ninguno. | `0` si la pasarela responde; `1` si la pasarela no responde o está apagada. |
+| `status` | Muestra el estado de los contenedores (`docker compose ps`), endpoints de inferencia y estado de los agentes. | Ninguno. | `0` (o `1` si Docker no está disponible). |
+| `stop` | Detiene los contenedores de vLLM y Ollama. | Pasa los contenedores a estado detenido. | `0` (o `1` si falla Docker). |
+| `down` | Elimina los contenedores y redes del proyecto Compose. | Destruye contenedores y redes asociadas; preserva volúmenes de modelos. | `0` (o `1` si falla Docker). |
+| `*` (desconocida) | Informa que la acción no es reconocida y muestra la ayuda. | Ninguno. | `1`. |
+
+## 4. Configuración y variables de entorno
+
+La configuración del sistema se distribuye en tres niveles según el consumidor:
+
+1. **Gestor web de desarrollo (`npm run dev`):** El entorno vinext/workerd lee variables exclusivamente desde el archivo `.env.local` y **no** desde la shell padre. La resolución de interfaz y puerto (`HOST` y `PORT`) para Vite se ejecuta mediante `loadEnv` en [build/dev-server-address.ts](../build/dev-server-address.ts).
+2. **Agentes Java (`agentes/`):** La función `export_from_env_file` de [comandos.fish](../comandos.fish) lee `.env.local` y exporta las variables hacia el entorno del proceso hijo antes de ejecutar `mvn exec:java`. Si una variable ya está fijada en la shell interactiva, prevalece sobre el archivo. La clase [Entorno.java](../agentes/src/main/java/Entorno.java) las consume mediante `System.getenv()`.
+3. **Contenedores de inferencia:** Configurados en [docker-compose.yml](../docker-compose.yml), tomando valores del entorno de la shell o sus valores predeterminados.
+
+| Variable | Consumidor | Valor por defecto | Efecto operativo |
+|----------|------------|-------------------|------------------|
+| `LLM_PROVIDER` | Gestor | `vllm` | Motor generativo seleccionado (`vllm` u `ollama`). |
+| `LLM_BASE_URL` | Gestor y agentes | `http://127.0.0.1:8000` | URL base del servicio de inferencia OpenAI-compatible. |
+| `LLM_MODEL` | Gestor y agentes | `Qwen/Qwen3.5-0.8B` | Nombre del modelo servido por vLLM y consumido por el tutor. |
+| `LLM_API_KEY` | Gestor | vacío | Clave de autenticación para el servidor vLLM si está protegido. |
+| `EMBEDDING_ENABLED` | Gestor | `true` | Habilita el cálculo de vectores semánticos en la indexación RAG. |
+| `EMBEDDING_PROVIDER` | Gestor | `ollama` | Proveedor del cálculo de embeddings (`ollama`). |
+| `EMBEDDING_BASE_URL` | Gestor | `http://127.0.0.1:11434` | Endpoint del servicio Ollama para embeddings. |
+| `EMBEDDING_MODEL` | Gestor | `qwen3-embedding:4b` | Modelo para calcular representaciones vectoriales de chunks. |
+| `EMBEDDING_TIMEOUT_MS` | Gestor | `30000` | Tiempo límite en ms para peticiones de embeddings. |
+| `APP_TOKEN` | Gestor | vacío | Clave Bearer del gestor; si se define, protege los endpoints `/api/**`. |
+| `SMAE_AGENTS_URL` | Gestor | `http://127.0.0.1:8090` | Dirección de la pasarela de agentes para `/api/agents/consulta` y salud. |
+| `SMAE_AGENTS_TIMEOUT_MS` | Gestor | `130000` | Tiempo máximo de espera en el gestor antes de emitir error 504. |
+| `SMAE_AGENTS_HOST` | Agentes, `comandos.fish` | `127.0.0.1` | Dirección IP donde escucha la pasarela HTTP del JDK. |
+| `SMAE_AGENTS_PORT` | Agentes, `comandos.fish` | `8090` | Puerto TCP de la pasarela HTTP de agentes (contratos C1 y C3). |
+| `SMAE_JADE_PORT` | Agentes | `1099` | Puerto de escucha de la plataforma de agentes JADE. |
+| `SMAE_MANAGER_URL` | Agentes | `http://127.0.0.1:3000` | URL del gestor utilizada por el tutor para el contrato C2 (`/api/rag/search`). |
+| `SMAE_APP_TOKEN` | Agentes | `APP_TOKEN` en `.env.local` | Clave Bearer que el agente tutor envía al gestor en consultas RAG. |
+| `SMAE_DOMINIO` | Agentes | `dominio/fundamentos-programacion.json` | Ruta al archivo JSON con el modelo conceptual del curso. |
+| `SMAE_CONSULTA_TIMEOUT_MS` | Agentes | `120000` | Tiempo máximo en ms para resolver una consulta en JADE antes de 504. |
+| `SMAE_MAX_HISTORIAL` | Agentes | `8` | Límite acotado de interacciones retenidas en las creencias BDIS. |
+| `SMAE_LLM_MAX_TOKENS_RESPUESTA` | Agentes | `512` | Cantidad máxima de tokens en la respuesta generada por el tutor. |
+| `VLLM_IMAGE` | Compose | `vllm/vllm-openai:v0.29.0` | Imagen de contenedor utilizada para vLLM. |
+| `VLLM_GPU_MEMORY_UTILIZATION` | Compose | `0.70` | Fracción de memoria VRAM reservada para el proceso vLLM. |
+| `VLLM_MAX_MODEL_LEN` | Compose | `4096` | Límite de contexto en tokens admitido por vLLM. |
+| `VLLM_MAX_NUM_SEQS` | Compose | `1` | Concurrencia de secuencias en vLLM (ejecución en serie estricta). |
+| `VLLM_MAX_NUM_BATCHED_TOKENS` | Compose | `2048` | Límite de tokens procesados por lote en vLLM. |
+| `HF_TOKEN` | Compose, `comandos.fish` | vacío | Token de Hugging Face para descargar modelos protegidos. |
+| `LLM_BRIDGE_NONINTERACTIVE` | `comandos.fish` | vacío | Si vale `1`, omite la solicitud interactiva de `HF_TOKEN`. |
+| `HOST` / `PORT` | Gestor | `127.0.0.1` / `3000` | Interfaz y puerto del servidor de desarrollo web. |
+
+## 5. Puertos, procesos y archivos de estado
+
+### Asignación de puertos de red
+
+Por seguridad, ningún puerto debe exponerse públicamente de forma directa. El acceso externo debe canalizarse únicamente hacia el gestor web (puerto 3000) mediante Cloudflare Tunnel (`npm run tunnel`) y protegiendo la sesión con `APP_TOKEN`.
+
+| Puerto | Protocolo | Proceso / Servicio | Variable de reemplazo | Propósito |
+|--------|-----------|--------------------|-----------------------|-----------|
+| `3000` | HTTP | Gestor web Next.js (Vite/workerd) | `PORT` | Interfaz de usuario y endpoints `/api/chat`, `/api/documents`, `/api/rag/search`, `/api/agents/consulta`. |
+| `8000` | HTTP | Inferencia generativa vLLM | Mapeo en [docker-compose.yml](../docker-compose.yml) | Servicio de generación OpenAI-compatible para el chat directo y el agente tutor. |
+| `11434`| HTTP | Ollama en CPU | Mapeo en [docker-compose.yml](../docker-compose.yml) | Generación de vectores para el módulo documental RAG (`/api/embed`). |
+| `8090` | HTTP | Pasarela de agentes (JDK HttpServer) | `SMAE_AGENTS_PORT` | Contratos C1 y C3: `GET /health` y `POST /consultas`. |
+| `1099` | RMI / JADE| Contenedor principal de JADE | `SMAE_JADE_PORT` | Coordinación interna y paso de mensajes ACL entre agentes. |
+
+### Archivos de estado y procesos
+
+El estado local de los agentes se administra en el directorio `.smae/` (ignorado por git):
+
+- `.smae/agentes.pid`: Contiene el PID del subproceso `mvn exec:java`. Antes de enviar cualquier señal de parada, el script inspecciona `/proc/$pid/cmdline` para verificar que la cadena coincida con `agentes/pom.xml`, impidiendo afectar a procesos ajenos si el sistema operativo recicló el identificador.
+- `.smae/agentes.log`: Almacena la salida estándar y de error del proceso Java ejecutado mediante `nohup`.
+- `${java.io.tmpdir}/smae-jade/`: Directorio temporal del sistema donde JADE escribe el archivo `APDescription.txt`, manteniéndolo fuera del árbol de trabajo del repositorio.
+
+## 6. Monitorización y salud
+
+### Endpoint `/api/health` del gestor
+
+El gestor web expone `GET /api/health` en el puerto 3000 ([app/api/health/route.ts](../app/api/health/route.ts)). Su código HTTP principal refleja exclusivamente la disponibilidad del motor generativo (200 si vLLM responde, o 503 si falla). Los servicios auxiliares se reportan en campos independientes para permitir degradación graciosa:
+
+```json
+{
+  "ok": true,
+  "embedding": { "enabled": true, "available": true },
+  "agents": {
+    "ok": true,
+    "agents": [
+      { "name": "orientador", "role": "adaptacion", "ready": true },
+      { "name": "modelo-estudiante", "role": "modelo-usuario", "ready": true },
+      { "name": "tutor", "role": "dominio", "ready": true }
+    ],
+    "domain": { "course": "Fundamentos de Programación", "concepts": 15 }
+  }
+}
+```
+
+- Si los embeddings fallan (`available: false`), el gestor continúa operando con búsqueda léxica BM25/TF-IDF.
+- Si los agentes no responden (`ok: false`), el chat directo continúa funcionando normalmente.
+
+### Pasarela de agentes: `GET :8090/health`
+
+Implementado en [Entorno.java](../agentes/src/main/java/Entorno.java) bajo el contrato C1. Devuelve código `200` cuando los tres agentes (`orientador`, `modelo-estudiante` y `tutor`) están registrados y activos en el contenedor JADE. Si alguno aún no completa su inicialización, responde con código `503` y el cuerpo `{"ok":false}`.
+
+### Diagnóstico y ubicación de registros
+
+- Comandos de comprobación: `./comandos.fish status` (resumen general) y `./comandos.fish agentes-status` (proceso y JSON de salud).
+- **Gestor web:** Consola de ejecución de `npm run dev` y archivo `.wrangler/wrangler.log`.
+- **Agentes JADE:** Archivo `.smae/agentes.log` (salida continua) y reportes JUnit en `agentes/target/surefire-reports/`.
+- **Inferencia:** `docker compose -p smae logs -f vllm` y `docker compose -p smae logs -f ollama`.
+
+## 7. Resolución de problemas
+
+### 1. El servicio Ollama del host retiene el puerto 11434
+- **Síntoma:** Al ejecutar `./comandos.fish vllm`, `ollama` o `embeddings`, la ejecución se interrumpe de inmediato:  
+  `Error: otro Ollama (por ejemplo, el servicio del sistema ollama.service) ocupa el puerto 11434.`  
+  `Para continuar, detenlo con 'sudo systemctl stop ollama' o libera el puerto 11434 de otra manera.`
+- **Causa:** Un servicio de Ollama instalado en el host (`ollama.service` en systemd) retiene el socket `127.0.0.1:11434`.
+- **Solución:** Detener el servicio del sistema mediante `sudo systemctl stop ollama` antes de ejecutar `./comandos.fish`.
+
+### 2. Contenedores residuales del proyecto previo `llm-bridge`
+- **Síntoma:** La consola imprime la siguiente advertencia durante el arranque:  
+  `Aviso: hay contenedores del proyecto anterior 'llm-bridge' en ejecución.`  
+  `Ocupan los puertos de vLLM y Ollama, y este script no los administra.`  
+  `Detenlos con: docker compose -p llm-bridge down`
+- **Causa:** Contenedores activos pertenecientes a la versión anterior del repositorio ocupan los puertos 8000 o 11434.
+- **Solución:** Ejecutar `docker compose -p llm-bridge down` para desmontar dichos contenedores.
+
+### 3. Agentes no disponibles (código 503)
+- **Síntoma:** Peticiones a `/api/agents/consulta` devuelven HTTP 503 con:  
+  `{"error": "Los agentes no están disponibles. Inícialos con ./comandos.fish agentes."}`  
+  O en `/api/health`, el campo `agents` reporta `"El gateway de agentes no responde."` o `"Los agentes aún no están listos."`.
+- **Causa:** El subproceso de Java no ha sido iniciado, terminó de forma inesperada o la pasarela HTTP no puede enlazar el puerto 8090.
+- **Solución:** Ejecutar `./comandos.fish agentes`. Si el fallo persiste, inspeccionar las últimas líneas de `.smae/agentes.log`.
+
+### 4. Tiempo de consulta agotado (código 504)
+- **Síntoma:** Una consulta estudiantil tarda demasiado y responde con HTTP 504:  
+  `{"error": "Los agentes tardaron demasiado en responder."}` (emitido por el gestor)  
+  o `{"error": "Los agentes no respondieron dentro de 120000 ms."}` (emitido por la pasarela Java).
+- **Causa:** vLLM experimentó demoras por saturación de VRAM, el cálculo de inferencia fue prolongado, o una consulta previa en la cola FIFO secuencial no ha terminado.
+- **Solución:** Comprobar la carga de la GPU con `nvidia-smi` y revisar `docker compose -p smae logs --tail=50 vllm`. Incrementar `SMAE_CONSULTA_TIMEOUT_MS` y `SMAE_AGENTS_TIMEOUT_MS` en `.env.local` si se requiere mayor margen.
+
+### 5. RAG no devuelve contexto o clave incorrecta (`ragUsed: false`)
+- **Síntoma:** La respuesta de tutoría indica `ragUsed: false`, `sources` está vacía ("sin RAG"), y la traza interna reporta:  
+  `Sin RAG: el gestor respondió HTTP 401 (...)`  
+  o `Sin RAG: la búsqueda no devolvió contexto (espacio de trabajo sin documentos o sin coincidencias).`
+- **Causa:** El gestor tiene configurado `APP_TOKEN`, pero los agentes no recibieron el valor en `SMAE_APP_TOKEN`; o no hay documentos seleccionados (`documentIds: []`), o la similitud no superó el umbral `RAG_MIN_SEMANTIC_SCORE=0.2`.
+- **Solución:** Reiniciar los agentes (`./comandos.fish agentes-stop && ./comandos.fish agentes`) para que lean el `APP_TOKEN` actualizado desde `.env.local`. En la interfaz, verificar que al menos un PDF esté seleccionado.
+
+### 6. vLLM lento en arrancar o modelo base no servido
+- **Síntoma:**  
+  - En el arranque: `./comandos.fish vllm` finaliza con `Timeout esperando vllm (900 segundos).` o `vllm terminó antes de responder en http://127.0.0.1:8000/health`.  
+  - En peticiones: HTTP 409 con `El gateway espera el modelo base '...', pero vLLM sirve: ... Reinicia o sincroniza el modelo antes de continuar.` o `El modelo '...' está permitido por el gateway pero no está cargado actualmente en vLLM.`, o HTTP 502 con `No fue posible consultar los modelos cargados en vLLM.`.
+- **Causa:** La descarga de pesos desde Hugging Face tardó más de 15 minutos, la VRAM configurada fue insuficiente, o el modelo especificado en `LLM_MODEL` dentro de `.env.local` difiere del modelo con el que arrancó el contenedor.
+- **Solución:** Revisar el registro con `docker compose -p smae logs -f vllm`. Ejecutar `./comandos.fish vllm <modelo>` para sincronizar automáticamente `LLM_MODEL` en `.env.local` y reiniciar el gestor web (`npm run dev`).
+
+### 7. PDF sin texto seleccionable
+- **Síntoma:** Al subir un archivo PDF a la biblioteca, la API rechaza el documento con el error:  
+  `No se encontró texto seleccionable. Los PDF escaneados requieren OCR.`  
+  O si excede los límites: `El PDF supera el límite de 10 MB.` o `El PDF supera el límite de 100 páginas.`.
+- **Causa:** El archivo cargado corresponde a imágenes escaneadas sin capa de texto incrustada (menos de 20 caracteres extraíbles según [lib/documents/pdf.ts](../lib/documents/pdf.ts)).
+- **Solución:** Procesar el documento mediante software OCR externo antes de cargarlo, o emplear documentos PDF con texto digital seleccionable.
+
+### 8. Conflicto en el puerto de JADE (1099)
+- **Síntoma:** `./comandos.fish agentes` termina con error y en `.smae/agentes.log` se registra:  
+  `[Entorno] No se pudo iniciar SMAE: No se pudo crear el contenedor principal de JADE en el puerto 1099`
+- **Causa:** El puerto 1099 está ocupado por una instancia previa de JADE que no finalizó limpiamente o por otro servicio RMI en ejecución.
+- **Solución:** Localizar el proceso con `ss -tulpn | grep 1099` o `lsof -i :1099` y terminarlo con `kill -9 <PID>`. Alternativamente, definir `SMAE_JADE_PORT=1199` en `.env.local` y reiniciar con `./comandos.fish agentes`.
+
+## 8. Pruebas e integración continua
+
+### Verificación local
+
+El proyecto cuenta con dos suites de pruebas independientes para el gestor y los agentes:
+
+```bash
+# Verificación del gestor web (TypeScript y Node.js)
+npm run lint         # Inspección de estilo con ESLint
+npm run typecheck    # Verificación de tipos estáticos con tsc
+npm run build        # Compilación de producción con verificación de artefactos
+npm run test:node    # Suite de pruebas unitarias e integración en Node.js
+npm run verify       # Ejecuta en secuencia: lint, typecheck y test (build + test:node)
+
+# Verificación de los agentes JADE (Java)
+mvn -f agentes/pom.xml test  # Pruebas unitarias y end-to-end con JUnit 5
+```
+
+### Alcance de la integración continua (CI)
+
+Definido en [.github/workflows/ci.yml](../.github/workflows/ci.yml): se ejecuta en cada `push` hacia `main` y en todos los `pull_request` sobre `ubuntu-latest` con Node.js 26 (`actions/setup-node@v7`), ejecutando `npm ci` y `npm run verify`.
+
+> [!IMPORTANT]
+> **Ejecución de pruebas de Maven en CI:**
+> El flujo de trabajo en [.github/workflows/ci.yml](../.github/workflows/ci.yml) ejecuta **únicamente** la verificación del gestor en Node.js (`npm run verify`). Actualmente **no** instala un JDK ni ejecuta `mvn -f agentes/pom.xml test`. Por consiguiente, la verificación de los agentes JADE debe ejecutarse y comprobarse obligatoriamente en el entorno local antes de proponer cambios al repositorio.
+
+## 9. Referencias
+
+- **Control y ejecución:** [comandos.fish](../comandos.fish), [docker-compose.yml](../docker-compose.yml), [build/dev-server-address.ts](../build/dev-server-address.ts), [package.json](../package.json) y [.github/workflows/ci.yml](../.github/workflows/ci.yml).
+- **Módulo de agentes Java:** [agentes/pom.xml](../agentes/pom.xml), [Entorno.java](../agentes/src/main/java/Entorno.java), [RagClient.java](../agentes/src/main/java/Agentes/RagClient.java), [TutoriaServer.java](../agentes/src/main/java/Comportamientos/TutoriaServer.java) y [agentes/README.md](../agentes/README.md).
+- **Gestor web y APIs:** [app/api/health/route.ts](../app/api/health/route.ts), [lib/agents/client.ts](../lib/agents/client.ts), [lib/llm/runtime.ts](../lib/llm/runtime.ts), [lib/documents/pdf.ts](../lib/documents/pdf.ts), [docs/KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) y [README.md](../README.md).
