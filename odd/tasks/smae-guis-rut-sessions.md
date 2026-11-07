@@ -106,7 +106,7 @@ S8. User L9 ("aplicalas las 3 me suenan bien") approves D1-D3 as proposed.
 | T2 | S3, S4, S5 (C2, manager side), S6 | Orca Gemini Argon high, unit M (manager backend, its tests and docs) | done | see L7 |
 | T3 | S1, S2, S6 | Orca Gemini Argon high, unit U (the 3 GUIs, theme, docs/interfaz.md) | done | see L6 |
 | T4 | all | Claude review and correction (Risk items 2 and 4), subagent Opus | done | see L8 |
-| T5 | S8 | inline (parent), test first; independent verifier Gemini 3.8 Flash high (Risk item 2) | in progress | see L9-L10 |
+| T5 | S8 | inline (parent), test first; independent verifier Gemini 3.8 Flash high (Risk item 2) | done | see L9-L11 |
 
 Route evidence: J, M and U are independent units with disjoint edit surfaces, each several hundred lines, launched together. That is Writer trigger (a). The contract file decouples them.
 
@@ -173,3 +173,11 @@ L10 (T5 evidence):
   - After the fix, live: local `/api/config` returns the full config and `/api/admin/students` returns 200; with `cf-connecting-ip: 203.0.113.7`, `/api/admin/students` returns 401 and `/api/config` returns `{"authRequired":true}`.
 - Updated assertions: the session token has 4 parts (session.test.mjs), and the admin DELETE now returns `progressReset` (admin-api.test.mjs, with the agents pointed at an unused URL).
 - Checks: lint 0, tsc 0, build 0, test:node 156/156, grep 0.
+
+L11 (S8 verifier + correction):
+- Gemini verifier (report /tmp/tmp.E4hHJSKaQu/verification_report.md): D2, D3 and regressions PASS.
+- D1 BLOCKER: `cf-connecting-ip: 127.0.0.1, 203.0.113.7` gave 200, because `isLoopbackIp` used `startsWith("127.")` and never split the value.
+  - It is not reachable through the real tunnel, since Cloudflare overwrites the header and the Host is the public domain. It was fixed anyway.
+- Correction batch, test first. RED: the new test "cf-connecting-ip solo cuenta como local si es una única IP de loopback válida" failed. GREEN: `isLoopbackIp` now requires exactly one valid 127.0.0.0/8, ::1 or ::ffff:127.x address.
+- Recheck limited to the blocker, on a live dev server: "127.0.0.1, 203.0.113.7" gives 401, "127.evil.example" gives 401, a remote IP gives 401, plain local gives 200.
+- Checks: lint 0, tsc 0, test:node 157/157.

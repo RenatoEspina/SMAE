@@ -115,6 +115,31 @@ test("D1: el servidor de desarrollo (Miniflare) marca las peticiones locales con
   })), false, "any non-loopback hop makes the request remote");
 });
 
+test("D1: cf-connecting-ip solo cuenta como local si es una única IP de loopback válida", async () => {
+  const { isAuthorized } = await load("/lib/http/request.ts");
+  const withConnectingIp = (value) => isAuthorized(new Request("http://127.0.0.1:3000/api/health", {
+    headers: { "cf-connecting-ip": value },
+  }));
+  for (const spoofed of [
+    "127.0.0.1, 203.0.113.7",
+    "127.0.0.1,203.0.113.7",
+    "127.evil.example",
+    "127.0.0.1.attacker.example",
+    "127.0.0.256",
+    "127.0.0",
+    "::ffff:127.0.0.1, 203.0.113.7",
+    "",
+  ]) {
+    assert.equal(withConnectingIp(spoofed), false, `"${spoofed}" must count as remote`);
+  }
+  for (const loopback of ["127.0.0.1", "127.1.2.3", "::1", "::ffff:127.0.0.1", " 127.0.0.1 "]) {
+    assert.equal(withConnectingIp(loopback), true, `"${loopback}" is loopback`);
+  }
+  assert.equal(isAuthorized(new Request("http://127.0.0.1:3000/api/health", {
+    headers: { "x-forwarded-for": "127.0.0.1, 127.evil.example" },
+  })), false, "every x-forwarded-for hop must be a valid loopback address");
+});
+
 test("D1: con APP_TOKEN se mantiene la verificación por clave en cualquier origen", async () => {
   process.env.APP_TOKEN = "clave-larga-de-pruebas";
   const { isAuthorized } = await load("/lib/http/request.ts");

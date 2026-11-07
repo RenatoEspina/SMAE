@@ -12,9 +12,21 @@ function suppliedAppToken(request: Request): string {
 
 const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
 
+const IPV4_PATTERN = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/;
+
+function isLoopbackIpv4(value: string): boolean {
+  const match = IPV4_PATTERN.exec(value);
+  if (!match) return false;
+  const octets = match.slice(1).map(Number);
+  return octets[0] === 127 && octets.every((octet) => octet <= 255);
+}
+
+/** Exactly one loopback address: 127.0.0.0/8, ::1 or its IPv4-mapped form. */
 function isLoopbackIp(value: string): boolean {
   const ip = value.trim().toLowerCase();
-  return ip === "::1" || ip.startsWith("127.") || ip.startsWith("::ffff:127.");
+  if (ip === "::1") return true;
+  if (ip.startsWith("::ffff:")) return isLoopbackIpv4(ip.slice("::ffff:".length));
+  return isLoopbackIpv4(ip);
 }
 
 /**
