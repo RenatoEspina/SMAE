@@ -1,0 +1,110 @@
+# smae-guis-rut-sessions
+Objective: split SMAE into three GUIs (student chat, LLM/agents administration, student administration), add student sessions keyed by RUT, move document management (RAG/CAG) into the administration, and make retrieval follow the course parts.
+Branch: feat/smae-guis-rut-sessions, stacked on feat/smae-student-support-agents at 5dae7db. Delivery: single-pr on top of the previous branch. Test runners: node:test (`node --test tests/<file>`, `npm run test:node`) and JUnit 5 (`mvn -f agentes/pom.xml test`).
+
+## Specs
+
+S1. "la gui del chat cambiala, colores blanco con azul, elimina la opcion de chat libre y la referencia a los agentes"
+- The student chat at `/` uses a white and blue palette. The administration GUIs share the same palette, for consistency.
+- The chat has no "Chat directo" mode, no mode selector, no model selector, and no agent names, agent status, actions or MAPE-K trace.
+- The chat keeps the answer, the sources (document name and page), the recommendation as "what to study next", and the student's progress per course part.
+- AHA classes are shown in student language: `bueno` as "Recomendado", `neutral` as "Estudiado", `malo` as "Bloqueado" with "Requiere: …".
+
+S2. "ahora tendremos 3 gui, una gui debe ser para manejar los llm y los agentes otra, para el chat y una nueva gui va a ser para gestionar a los estudiantes, desde los cuales podamos manejar todo lo correspondiente a ellos"
+- `/`: the student chat (S1), behind the RUT session (S3).
+- `/admin`: LLM and agents administration. It shows:
+  - the status of vLLM (served model), embeddings, the agents gateway and its 3 agents, and the course summary;
+  - the operating commands (`./comandos.fish …`). The manager runs inside workerd, so it cannot start processes.
+  - an LLM test box that uses `POST /api/chat`;
+  - an agents test consultation that uses `POST /api/agents/consulta`, with the full MAPE-K trace.
+- `/admin/estudiantes`: student administration. It covers:
+  - list, create, edit, activate or deactivate, and delete students;
+  - view each student's progress per part, and reset it;
+  - course documents (S4).
+- Both `/admin*` pages require `APP_TOKEN`, using the existing token dialog pattern. Navigation links between the two admin pages are allowed; the student chat links to neither.
+
+S3. "tambien vamos a implementar sesiones mediante el rut como clave, por ahora crea unos cuantos estudiantes de prueba simplemente"
+- RUT validation: accept `12.345.678-5`, `12345678-5` or `123456785`, with a check digit 0-9 or K (case-insensitive). Validate the check digit with modulo 11.
+  - The canonical form is digits plus `-` plus the uppercase check digit (`12345678-5`).
+  - The display form has dots (`12.345.678-5`).
+- Login: `POST /api/session {rut}`.
+  - 200 sets the HttpOnly cookie `smae_session` (SameSite=Lax, Path=/, Max-Age from `SMAE_SESSION_TTL_SECONDS`, default 28800; `Secure` when the request is https, including `x-forwarded-proto: https`).
+  - 400 "El RUT no es válido." for a bad format or check digit.
+  - 401 "No fue posible iniciar sesión con ese RUT." for an unknown or inactive student. The same message for both avoids enumeration.
+- The cookie is HMAC-SHA-256 signed (Web Crypto) with `SMAE_SESSION_SECRET`. When the secret is unset, a random per-process secret is used and a warning is logged.
+- `GET /api/session` returns 200 or 401. `DELETE /api/session` returns 200 and clears the cookie.
+- Student routes require the session and never `APP_TOKEN`. Admin routes require `APP_TOKEN` and never the session.
+- Test students (in-memory store, seeded at startup, fictional people):
+  - 11111111-1 "Estudiante Demo"
+  - 20456789-1 "Camila Rojas Soto"
+  - 19876543-0 "Matías González Pérez"
+  - 21345678-4 "Valentina Muñoz Díaz"
+  - 18765432-7 "Benjamín Silva Torres"
+  - 22333444-K "Inactivo Prueba", with `active:false`
+- Assumption: the store is in memory for now, so students created in the GUI disappear on restart and the seed remains. Persistence is a later step.
+
+S4. "elimina el cargar archivos para los estudiantes y agrega el rag y cag a esta nueva gui asi podemos gestionarlo desde aqui"
+- The student chat has no upload.
+- `POST /api/documents` and its workspace UI are removed. Course documents live in one store (`COURSE_WORKSPACE_ID`) and are managed only from `/admin/estudiantes`:
+  - upload a PDF assigned to a course part;
+  - list documents per part;
+  - delete a document;
+  - choose the course knowledge strategy, RAG or CAG (`GET`/`PUT /api/admin/knowledge`, default `rag`).
+- The existing `lib/documents` indexing and retrieval functions are reused; documents gain a `partId`.
+
+S5. "como es un curso igual la materia esta gestionada por partes entonces puedes hacer que busque primero en la parte del curso correspondiente y luego en los archivos de esa parte o como tu estimes conveniente"
+- The course JSON gains `partes: [{id, nombre, conceptos: [ids]}]`. Every concept belongs to exactly one part; unknown or duplicate ids are load-time errors. Default:
+  - `unidad-1` "Unidad 1: Fundamentos" (algoritmos, variables, operadores)
+  - `unidad-2` "Unidad 2: Control de flujo" (condicionales, ciclos)
+  - `unidad-3` "Unidad 3: Modularidad y estructuras" (funciones, arreglos, recursion)
+- Retrieval order:
+  1. The tutor identifies the concept and therefore its part.
+  2. It sends `partId` to `POST /api/rag/search`.
+  3. The manager searches only that part's documents with the configured strategy (RAG or CAG).
+  4. If the part has no documents, it searches all course documents with RAG.
+  5. Without a concept, it searches all course documents with RAG.
+- The C2 response adds `"strategy":"rag"|"cag"`, `"scope":"part"|"course"|"none"` and `"partId":string|null`; the existing fields are kept.
+- C1 additions (agents gateway):
+  - `GET /dominio` returns 200 `CourseDomain` (`lib/smae/contracts.ts`).
+  - `GET /estudiantes/{studentId}/modelo` returns 200 `StudentModel`. An unknown student gets the initial model. An invalid id gets 400.
+  - `DELETE /estudiantes/{studentId}/modelo` returns 200 `{"studentId","reset":true}` and is applied by the modelo-estudiante agent itself.
+  - `POST /consultas` adds `partId` to `concept` and to each `concepts[]` item.
+  - No data races: HTTP threads never touch the agent's mutable maps. Use an immutable snapshot for reads and agent-side processing for mutations.
+- The full API and type contract is in `lib/smae/contracts.ts`. The parent owns it.
+
+S6. Checks.
+- `npm run lint`, `npm run typecheck`, `npm run build` and `npm run test:node` pass.
+- `mvn -q -f agentes/pom.xml test` passes.
+- The forbidden grep finds nothing: `grep -rIn -i -E "fine-?tun|lora|axolotl|terraria|trainer/" --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=odd --exclude-dir=dist --exclude-dir=target --exclude-dir=.sites-runtime .`
+- New tests cover RUT validation, the session lifecycle and signature tampering, auth separation (a student session cannot call admin routes, `APP_TOKEN` cannot call student routes), every new route, part-scoped retrieval with its fallback, and the new gateway endpoints.
+
+S7. "lanza agentes de gemini argon en alto para programarlo y luego levanta un agente claude para revisarlo y corregirlo"
+- The writers are Orca workers with `--agent antigravity --model gemini-4-argon-high`.
+- Then one Claude agent reviews the whole change and fixes what it finds.
+- Docs are updated by the unit that owns each area: README, docs/arquitectura/sistema.md, docs/dominios/*, docs/operacion.md, agentes/README.md, and a new docs/interfaz.md.
+
+## Tasks
+
+| ID | Specs | Route | Status | Commit |
+|----|-------|-------|--------|--------|
+| T0 | S5 | inline (parent): contract `lib/smae/contracts.ts` and this document | done | see L3 |
+| T1 | S5 (C1, domain parts), S6 | Orca Gemini Argon high, unit J (`agentes/**`, agent docs) | pending | |
+| T2 | S3, S4, S5 (C2, manager side), S6 | Orca Gemini Argon high, unit M (manager backend, its tests and docs) | pending | |
+| T3 | S1, S2, S6 | Orca Gemini Argon high, unit U (the 3 GUIs, theme, docs/interfaz.md) | pending | |
+| T4 | all | Claude review and correction (Risk items 2 and 4) | pending | |
+
+Route evidence: J, M and U are independent units with disjoint edit surfaces, each several hundred lines, launched together. That is Writer trigger (a). The contract file decouples them.
+
+## Log
+
+L1 (2026-11-07, user): "nono, por ahora te dare unas cuantas tareas igual, primero que todo, la gui del chat cambiala, colores blanco con azul, elimina la opcion de chat libre y la referencia a los agentes, segundo ahora tendremos 3 gui, una gui debe ser para manejar los llm y los agentes otra, para el chat y una nueva gui va a ser para gestionar a los estudiantes, desde los cuales podamos manejar todo lo correspondiente a ellos, tambien vamos a implementar sesiones mediante el rut como clave, por ahora crea unos cuantos estudiantes de prueba simplemente,tambien elimina el cargar archivos para los estudiantes y agrega el rag y cag a esta nueva gui asi podemos gestionarlo desde aqui, como es un curso igual la materia esta gestionada por partes entonces puedes hacer que busque primero en la parte del curso correspondiente y luego en los archivos de esa parte o como tu estimes conveniente, lanza agentes de gemini argon en alto para programarlo y luego levanta un agente claude para revisarlo y corregirlo"
+
+L2 (decisions and assumptions):
+- RUT alone is the credential, as requested. It is weak, because RUTs are not secret. This is flagged in the docs; a password or OTP is a later step.
+- The manager runs in workerd (Cloudflare vite plugin), which has no child processes. So `/admin` shows status and commands instead of start/stop buttons.
+- The admin GUIs reuse the chat palette.
+- The MAPE-K trace moves to `/admin`.
+- `/api/chat` stays as an admin-only LLM test.
+- `/api/agents/consulta` stays as an admin-only agents test.
+
+L3 (T0): contract written in lib/smae/contracts.ts on a new branch from 5dae7db.
