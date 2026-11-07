@@ -2,8 +2,10 @@ import { errorResponse } from "@/lib/http/request";
 import {
   buildClearSessionCookie,
   buildSessionCookie,
+  extractSessionCookie,
   getSessionTtlSeconds,
   readSessionFromRequest,
+  revokeSessionToken,
   signSessionToken,
 } from "@/lib/session";
 import type { SessionLoginRequest, SessionResponse } from "@/lib/smae/contracts";
@@ -65,6 +67,7 @@ export async function GET(request: Request) {
 }
 
 export async function DELETE(request: Request) {
+  await revokeSessionToken(extractSessionCookie(request));
   return Response.json(
     { ok: true },
     {

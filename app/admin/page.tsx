@@ -92,7 +92,7 @@ export default function AdminLlmAgentsPage() {
 
   async function loadSystemStatus(currentToken: string) {
     try {
-      const configResponse = await fetch("/api/config", { cache: "no-store" });
+      const configResponse = await fetch("/api/config", { headers: authHeaders(currentToken), cache: "no-store" });
       const configData = await readJsonRecord(configResponse);
 
       if (
@@ -125,6 +125,14 @@ export default function AdminLlmAgentsPage() {
         adminToken.setAuthRequired(nextConfig.authRequired);
 
         if (nextConfig.authRequired && !currentToken) {
+          setStatus("locked");
+          adminToken.setShowTokenDialog(true);
+          return;
+        }
+      } else if (configResponse.ok && configData.authRequired === true) {
+        // Without a valid key /api/config only says that one is required.
+        adminToken.setAuthRequired(true);
+        if (!currentToken) {
           setStatus("locked");
           adminToken.setShowTokenDialog(true);
           return;

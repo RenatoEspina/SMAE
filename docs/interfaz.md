@@ -92,7 +92,7 @@ flowchart LR
 | `/` | `DELETE /api/session` | Cerrar la sesión actual y limpiar la cookie `smae_session` |
 | `/` | `GET /api/student/progress` | Obtener el estado inicial del panel "Tu progreso" por parte |
 | `/` | `POST /api/student/consulta` | Enviar una pregunta académica y recibir respuesta, recomendación, fuentes y progreso actualizado |
-| `/admin` | `GET /api/config` | Leer configuración pública de proveedor LLM, modelo, embeddings y requisito de token |
+| `/admin` | `GET /api/config` (con la clave) | Saber si se requiere clave y, con autorización, leer proveedor LLM, modelo y embeddings |
 | `/admin` | `GET /api/health` | Sondear disponibilidad de vLLM, embeddings y pasarela de agentes |
 | `/admin` | `GET /api/admin/course` | Obtener estructura de partes, conceptos y conteo de documentos del curso |
 | `/admin` | `POST /api/chat` | Probar generación directa del modelo con `mode: "none"` |

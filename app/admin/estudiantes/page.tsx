@@ -109,7 +109,7 @@ export default function AdminStudentsPage() {
 
   async function loadAll(currentToken: string) {
     try {
-      const configRes = await fetch("/api/config", { cache: "no-store" });
+      const configRes = await fetch("/api/config", { headers: authHeaders(currentToken), cache: "no-store" });
       const configData = await readJsonRecord(configRes);
       const requiresAuth = configData.authRequired === true;
       adminToken.setAuthRequired(requiresAuth);

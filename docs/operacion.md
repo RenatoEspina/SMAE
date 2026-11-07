@@ -93,7 +93,7 @@ La configuración del sistema se distribuye en tres niveles según el consumidor
 | `EMBEDDING_BASE_URL` | Gestor | `http://127.0.0.1:11434` | Endpoint del servicio Ollama para embeddings. |
 | `EMBEDDING_MODEL` | Gestor | `qwen3-embedding:4b` | Modelo para calcular representaciones vectoriales de chunks. |
 | `EMBEDDING_TIMEOUT_MS` | Gestor | `30000` | Tiempo límite en ms para peticiones de embeddings. |
-| `APP_TOKEN` | Gestor | vacío | Clave Bearer de administración del gestor (`/admin*`, `/api/admin/**`, `/api/chat`, `/api/agents/consulta`, `/api/health` y `/api/rag/search`). |
+| `APP_TOKEN` | Gestor | vacío | Clave Bearer de administración del gestor (`/admin*`, `/api/admin/**`, `/api/chat`, `/api/agents/consulta`, `/api/health` y `/api/rag/search`). Vacía, esas rutas solo aceptan peticiones locales; por el túnel responden `401`. |
 | `SMAE_SESSION_SECRET` | Gestor | aleatorio por proceso (con aviso en consola) | Secreto HMAC-SHA-256 usado para firmar la cookie `smae_session` de sesión estudiantil. |
 | `SMAE_SESSION_TTL_SECONDS` | Gestor | `28800` | Duración en segundos de la sesión estudiantil por RUT (8 horas por defecto). |
 | `SMAE_AGENTS_URL` | Gestor | `http://127.0.0.1:8090` | Dirección de la pasarela de agentes para consultas, dominio, modelos y salud. |

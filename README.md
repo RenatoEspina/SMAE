@@ -109,7 +109,7 @@ Estudiantes de prueba precargados en memoria al iniciar el gestor:
 | Admin | `GET /api/admin/course` | Dominio del curso desde el gateway más el conteo de documentos indexados por parte. |
 | Admin | `GET / POST /api/admin/documents`, `DELETE /api/admin/documents/{id}` | Gestión de PDF del curso por parte (`partId` validado contra el dominio del gateway) en `smae-curso-principal`. |
 | Admin | `GET / PUT /api/admin/knowledge` | Lee o cambia la estrategia de conocimiento del curso (`rag` por defecto, o `cag`). |
-| Admin | `GET /api/health`, `GET /api/config`, `POST /api/chat` | Salud del sistema, configuración pública y prueba directa del modelo generativo. |
+| Admin | `GET /api/health`, `GET /api/config`, `POST /api/chat` | Salud del sistema, configuración y prueba directa del modelo generativo. Sin autorización, `GET /api/config` solo responde `{"authRequired":true}`. |
 
 ## Variables de entorno
 
@@ -129,7 +129,7 @@ Bajo Vite y Cloudflare workerd (`npm run dev`), el servidor de desarrollo del ge
 | `SMAE_MAX_HISTORIAL` | Agentes | `8` | Entradas del historial de interacciones que conserva cada agente en sus creencias. |
 | `SMAE_LLM_MAX_TOKENS_RESPUESTA` | Agentes | `512` | Tokens máximos de la respuesta del tutor. |
 | `LLM_BASE_URL`, `LLM_MODEL` | Gestor y agentes | `http://127.0.0.1:8000`, `Qwen/Qwen3.5-0.8B` | vLLM y modelo compartidos por el chat y los agentes. |
-| `APP_TOKEN` | Gestor | vacío | Clave de administración del gestor (`/admin*`, `/api/admin/**`, `/api/chat`, `/api/agents/consulta`, `/api/health`, `/api/rag/search`). **Vacía, esas rutas quedan abiertas a cualquiera que alcance el gestor, incluidos los estudiantes con sesión**: defínela siempre fuera de una máquina de desarrollo. |
+| `APP_TOKEN` | Gestor | vacío | Clave de administración del gestor (`/admin*`, `/api/admin/**`, `/api/chat`, `/api/agents/consulta`, `/api/health`, `/api/rag/search`). **Vacía, esas rutas solo responden a peticiones locales** (host `127.0.0.1`, `localhost` o `::1`, sin las cabeceras `cf-connecting-ip` ni `x-forwarded-for`); por el túnel de Cloudflare responden `401`. Defínela igual antes de exponer el gestor. |
 | `SMAE_SESSION_SECRET` | Gestor | secreto efímero por proceso (con aviso en consola) | Secreto HMAC-SHA-256 para firmar la cookie `smae_session` de los estudiantes. Define un valor largo y aleatorio en `.env.local`. |
 | `SMAE_SESSION_TTL_SECONDS` | Gestor | `28800` (8 h) | Tiempo de vida en segundos de la sesión estudiantil (`Max-Age` y expiración firmada). |
 | `ALLOWED_HOSTS` | Gestor (servidor de desarrollo) | vacío | Hostnames extra que acepta `npm run dev`, separados por coma (por ejemplo, el dominio de un túnel Cloudflare). Defínelo en `.env.local`; se suman a `terminal.local`. |

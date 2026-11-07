@@ -53,9 +53,10 @@ test("ciclo de sesión: POST inicia sesión y fija cookie firmada, GET devuelve 
 
     const token = extractCookieValue(setCookie);
     const parts = token.split(".");
-    assert.equal(parts.length, 3);
+    assert.equal(parts.length, 4);
     assert.equal(Buffer.from(parts[0], "base64url").toString("utf8"), "20456789-1");
     assert.match(parts[1], /^\d+$/);
+    assert.match(parts[2], /^[A-Za-z0-9_-]{22}$/, "random session id registered server-side");
 
     const loginBody = await loginRes.json();
     assert.deepEqual(loginBody.student, {

@@ -199,7 +199,7 @@ Todas las rutas del gestor se ejecutan en modo dinámico forzado (`dynamic = "fo
 
 | Ruta | Método | Validaciones principales | Dominios utilizados | Códigos HTTP |
 |---|---|---|---|---|
-| `/api/session` | POST, GET, DELETE | POST valida RUT módulo 11 y estudiante activo; GET verifica firma HMAC-SHA-256 y expiración de `smae_session`; DELETE limpia la cookie. Nunca usa `APP_TOKEN`. | `lib/session`, `lib/students`, `lib/http` | 200, 400, 401 |
+| `/api/session` | POST, GET, DELETE | POST valida RUT módulo 11 y estudiante activo; GET verifica firma HMAC-SHA-256, expiración y que la sesión siga registrada; DELETE revoca la sesión en el servidor y limpia la cookie. Nunca usa `APP_TOKEN`. | `lib/session`, `lib/students`, `lib/http` | 200, 400, 401 |
 | `/api/student/consulta` | POST | Exige sesión `smae_session` (nunca `APP_TOKEN`). Pregunta 1..4.000 chars. Usa `COURSE_WORKSPACE_ID` y omite traza, acción y nombres de agentes. Los errores del gateway llegan como mensajes neutros (503, 504 y, para todo lo demás, 502). | `lib/session`, `lib/agents`, `lib/course` | 200, 400, 401, 502, 503, 504 |
 | `/api/student/progress` | GET | Exige sesión `smae_session`. Construye `StudentProgressResponse` desde `/dominio` y `/estudiantes/{rut}/modelo`. | `lib/session`, `lib/agents`, `lib/course` | 200, 401, 502, 503, 504 |
 | `/api/admin/students` | GET, POST | Exige `APP_TOKEN`. POST valida RUT, nombre (1..120 chars), correo opcional y unicidad. | `lib/students`, `lib/http` | 200, 201, 400, 401, 409 |
@@ -211,7 +211,7 @@ Todas las rutas del gestor se ejecutan en modo dinámico forzado (`dynamic = "fo
 | `/api/admin/knowledge` | GET, PUT | Exige `APP_TOKEN`. Consulta o actualiza la estrategia documental del curso (`"rag"` \| `"cag"`). | `lib/course`, `lib/http` | 200, 400, 401 |
 | `/api/chat` | POST | Autenticación `APP_TOKEN`. Mensaje 1..12.000 chars. Historial $\le$ 20 ítems. Modo `"none" \| "rag" \| "cag"`. | `lib/llm`, `lib/documents`, `lib/http` | 200, 400, 401, 409, 413, 500, 502, 504 |
 | `/api/health` | GET | Autenticación `APP_TOKEN`. Sondeo paralelo con límite de 5 s hacia LLM, embeddings y agentes. | `lib/llm`, `lib/embeddings`, `lib/agents`, `lib/http` | 200, 401, 503 |
-| `/api/config` | GET | Sin restricciones. Consulta configuración pública activa de LLM y embeddings. | `lib/llm`, `lib/embeddings` | 200, 500 |
+| `/api/config` | GET | Pública solo para `{"authRequired"}`; con autorización (`APP_TOKEN`, o petición local si está vacío) entrega proveedor, modelo y embeddings. | `lib/llm`, `lib/embeddings`, `lib/http` | 200, 500 |
 | `/api/rag/search` (C2) | POST | Autenticación `APP_TOKEN`. Encabezado `x-workspace-id`. Cuerpo con `query` (1..4.000 chars), `partId` opcional (`^[a-z0-9-]{1,40}$`) y `documentIds`. Devuelve `strategy`, `scope` y `partId`. | `lib/documents`, `lib/course`, `lib/http` | 200, 400, 401, 500 |
 | `/api/agents/consulta` (C3) | POST | Autenticación `APP_TOKEN` (uso administrativo). `studentId` (3..80 chars). `question` (1..4.000 chars). Retransmite respuesta íntegra con traza MAPE-K. | `lib/agents`, `lib/http` | 200, 400, 401, 502, 503, 504 |
 

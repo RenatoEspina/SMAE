@@ -87,47 +87,115 @@ async function computeHmacSha256(secret: string, message: string): Promise<Uint8
   return new Uint8Array(signature);
 }
 
+// ---------------------------------------------------------------------------
+// Server-side session registry (D2): a signed cookie is only valid while its
+// session id is registered, so logout, deactivation and deletion revoke it.
+// The registry lives in memory, like the student store: a restart signs
+// everyone out.
+// ---------------------------------------------------------------------------
+
+const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{22}$/;
+const MAX_ACTIVE_SESSIONS = 10_000;
+
+interface ActiveSession {
+  rut: string;
+  expiresAtSeconds: number;
+}
+
+const activeSessions = new Map<string, ActiveSession>();
+
+function newSessionId(): string {
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return toBase64Url(bytes);
+}
+
+function registerSession(sessionId: string, rut: string, expiresAtSeconds: number): void {
+  const nowSeconds = Math.floor(Date.now() / 1000);
+  for (const [id, session] of activeSessions) {
+    if (session.expiresAtSeconds <= nowSeconds) activeSessions.delete(id);
+  }
+  while (activeSessions.size >= MAX_ACTIVE_SESSIONS) {
+    const oldest = activeSessions.keys().next().value;
+    if (oldest === undefined) break;
+    activeSessions.delete(oldest);
+  }
+  activeSessions.set(sessionId, { rut, expiresAtSeconds });
+}
+
+/** Revokes every session of a student (deactivation or deletion). */
+export function revokeStudentSessions(canonicalRut: string): number {
+  let revoked = 0;
+  for (const [id, session] of activeSessions) {
+    if (session.rut === canonicalRut) {
+      activeSessions.delete(id);
+      revoked += 1;
+    }
+  }
+  return revoked;
+}
+
+export function resetSessionsForTests(): void {
+  activeSessions.clear();
+}
+
+interface ParsedToken {
+  rutEncoded: string;
+  expiresAtSeconds: number;
+  sessionId: string;
+}
+
+async function parseSignedToken(token: string): Promise<ParsedToken | null> {
+  if (!token || typeof token !== "string") return null;
+  const parts = token.split(".");
+  if (parts.length !== 4) return null;
+
+  const [rutEncoded, expiresPart, sessionId, signatureEncoded] = parts;
+  if (!/^\d+$/.test(expiresPart) || !SESSION_ID_PATTERN.test(sessionId)) return null;
+
+  const suppliedSignature = fromBase64Url(signatureEncoded);
+  if (!suppliedSignature) return null;
+
+  const payload = `${rutEncoded}.${expiresPart}.${sessionId}`;
+  const expectedSignature = await computeHmacSha256(getSessionSecret(), payload);
+  if (!constantTimeEqual(suppliedSignature, expectedSignature)) return null;
+
+  const expiresAtSeconds = Number(expiresPart);
+  if (!Number.isSafeInteger(expiresAtSeconds)) return null;
+  return { rutEncoded, expiresAtSeconds, sessionId };
+}
+
 /**
- * Signs a student session token in the form `base64url(rut).expiresAtSeconds.base64url(sig)`.
+ * Signs a student session token in the form
+ * `base64url(rut).expiresAtSeconds.sessionId.base64url(sig)` and registers
+ * the session id so it can be revoked.
  */
 export async function signSessionToken(
   canonicalRut: string,
   expiresAtSeconds = Math.floor(Date.now() / 1000) + getSessionTtlSeconds(),
 ): Promise<string> {
   const rutEncoded = toBase64Url(encoder.encode(canonicalRut));
-  const payload = `${rutEncoded}.${Math.floor(expiresAtSeconds)}`;
+  const expires = Math.floor(expiresAtSeconds);
+  const sessionId = newSessionId();
+  const payload = `${rutEncoded}.${expires}.${sessionId}`;
   const signature = await computeHmacSha256(getSessionSecret(), payload);
+  registerSession(sessionId, canonicalRut, expires);
   return `${payload}.${toBase64Url(signature)}`;
 }
 
 /**
- * Verifies a signed session token in constant time, checks expiration, and
- * confirms that the student exists and is active.
+ * Verifies a signed session token in constant time, checks expiration and
+ * that the session is still registered, and confirms that the student exists
+ * and is active.
  */
 export async function verifySessionToken(
   token: string,
   nowSeconds = Math.floor(Date.now() / 1000),
 ): Promise<SessionResponse | null> {
-  if (!token || typeof token !== "string") return null;
-  const parts = token.split(".");
-  if (parts.length !== 3) return null;
+  const parsed = await parseSignedToken(token);
+  if (!parsed || parsed.expiresAtSeconds <= nowSeconds) return null;
 
-  const [rutEncoded, expiresPart, signatureEncoded] = parts;
-  if (!/^\d+$/.test(expiresPart)) return null;
-
-  const suppliedSignature = fromBase64Url(signatureEncoded);
-  if (!suppliedSignature) return null;
-
-  const payload = `${rutEncoded}.${expiresPart}`;
-  const expectedSignature = await computeHmacSha256(getSessionSecret(), payload);
-  if (!constantTimeEqual(suppliedSignature, expectedSignature)) return null;
-
-  const expiresAtSeconds = Number(expiresPart);
-  if (!Number.isSafeInteger(expiresAtSeconds) || expiresAtSeconds <= nowSeconds) {
-    return null;
-  }
-
-  const rutBytes = fromBase64Url(rutEncoded);
+  const rutBytes = fromBase64Url(parsed.rutEncoded);
   if (!rutBytes) return null;
 
   let decodedRut: string;
@@ -140,6 +208,11 @@ export async function verifySessionToken(
   const canonicalRut = normalizeRut(decodedRut);
   if (!canonicalRut || canonicalRut !== decodedRut) return null;
 
+  const session = activeSessions.get(parsed.sessionId);
+  if (!session || session.rut !== canonicalRut || session.expiresAtSeconds !== parsed.expiresAtSeconds) {
+    return null;
+  }
+
   const student = getStudent(canonicalRut);
   if (!student || !student.active) return null;
 
@@ -149,8 +222,16 @@ export async function verifySessionToken(
       rutDisplay: formatRut(student.rut),
       name: student.name,
     },
-    expiresAt: expiresAtSeconds * 1_000,
+    expiresAt: parsed.expiresAtSeconds * 1_000,
   };
+}
+
+/** Revokes the session carried by a signed token (logout). Unsigned input is ignored. */
+export async function revokeSessionToken(token: string | null): Promise<boolean> {
+  if (!token) return false;
+  const parsed = await parseSignedToken(token);
+  if (!parsed) return false;
+  return activeSessions.delete(parsed.sessionId);
 }
 
 export function extractSessionCookie(request: Request): string | null {

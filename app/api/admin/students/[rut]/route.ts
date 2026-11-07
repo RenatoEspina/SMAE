@@ -1,4 +1,6 @@
+import { resetStudentModel } from "@/lib/agents/client";
 import { errorResponse, isAuthorized } from "@/lib/http/request";
+import { revokeStudentSessions } from "@/lib/session";
 import {
   deleteStudent,
   normalizeRut,
@@ -50,6 +52,9 @@ export async function PATCH(request: Request, context: RouteContext) {
 
   try {
     const student = updateStudent(rutParam, body);
+    // A deactivated student loses every open session, so reactivating them
+    // later does not bring old cookies back.
+    if (!student.active) revokeStudentSessions(student.rut);
     return Response.json({ ...student, student }, { status: 200 });
   } catch (error) {
     if (error instanceof StudentStoreError) {
@@ -67,11 +72,21 @@ export async function DELETE(request: Request, context: RouteContext) {
   const rutParam = await resolveRutParam(context);
 
   try {
+    const canonicalRut = normalizeRut(rutParam);
     const removed = deleteStudent(rutParam);
-    if (!removed) {
+    if (!removed || !canonicalRut) {
       return errorResponse("El estudiante no existe.", 404);
     }
-    return Response.json({ ok: true }, { status: 200 });
+    revokeStudentSessions(canonicalRut);
+    // Best effort: a student re-created with the same RUT must start with a
+    // fresh model. When the agents are down the deletion still applies.
+    let progressReset = false;
+    try {
+      progressReset = (await resetStudentModel(canonicalRut)).reset === true;
+    } catch (error) {
+      console.warn("[smae] No fue posible reiniciar el progreso del estudiante eliminado", error);
+    }
+    return Response.json({ ok: true, progressReset }, { status: 200 });
   } catch (error) {
     if (error instanceof StudentStoreError) {
       return errorResponse(error.message, error.status);

@@ -10,9 +10,56 @@ function suppliedAppToken(request: Request): string {
   return request.headers.get("x-app-token")?.trim() ?? "";
 }
 
+const LOOPBACK_HOSTNAMES = new Set(["127.0.0.1", "localhost", "[::1]", "::1"]);
+
+function isLoopbackIp(value: string): boolean {
+  const ip = value.trim().toLowerCase();
+  return ip === "::1" || ip.startsWith("127.") || ip.startsWith("::ffff:127.");
+}
+
+/**
+ * True only for requests that reach the dev server directly from this
+ * computer. The local dev server (Miniflare) adds `cf-connecting-ip` with the
+ * loopback address to every request and keeps a value that is already
+ * present; a request through the Cloudflare Tunnel carries the real client
+ * address there, set by Cloudflare. So a non-loopback `cf-connecting-ip` or
+ * `x-forwarded-for` hop, or a non-loopback host, counts as remote.
+ */
+export function isLocalRequest(request: Request): boolean {
+  const connectingIp = request.headers.get("cf-connecting-ip");
+  if (connectingIp !== null && !isLoopbackIp(connectingIp)) return false;
+  const forwardedFor = request.headers.get("x-forwarded-for");
+  if (forwardedFor !== null && !forwardedFor.split(",").every(isLoopbackIp)) return false;
+  let hostname: string;
+  try {
+    hostname = new URL(request.url).hostname;
+  } catch {
+    return false;
+  }
+  const hostHeader = request.headers.get("host");
+  if (hostHeader) {
+    const headerHostname = hostHeader.startsWith("[")
+      ? hostHeader.slice(0, hostHeader.indexOf("]") + 1)
+      : hostHeader.split(":")[0];
+    if (!LOOPBACK_HOSTNAMES.has(headerHostname.toLowerCase())) return false;
+  }
+  return LOOPBACK_HOSTNAMES.has(hostname.toLowerCase());
+}
+
+/**
+ * Admin and integration routes require APP_TOKEN when it is configured. When
+ * it is empty they stay open only for local requests, so forgetting the token
+ * never exposes them through a tunnel.
+ */
 export function isAuthorized(request: Request): boolean {
   const appToken = getAppToken();
-  return !appToken || suppliedAppToken(request) === appToken;
+  if (!appToken) return isLocalRequest(request);
+  return suppliedAppToken(request) === appToken;
+}
+
+/** Whether a caller must present APP_TOKEN (shown to the admin token dialog). */
+export function authRequiredFor(request: Request): boolean {
+  return Boolean(getAppToken()) || !isLocalRequest(request);
 }
 
 export function workspaceIdFrom(request: Request): string | null {

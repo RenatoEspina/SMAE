@@ -188,13 +188,14 @@ test("GET/POST /api/admin/students y PATCH/DELETE /api/admin/students/[rut] admi
   assert.equal(patched.name, "Nombre Editado");
   assert.equal(patched.active, false);
 
-  // DELETE with Promise params
+  // DELETE with Promise params (agents down: the deletion still applies)
+  process.env.SMAE_AGENTS_URL = await unusedUrl();
   const deleteRes = await DELETE(
     new Request("http://localhost/api/admin/students/12345678-5", { method: "DELETE" }),
     { params: Promise.resolve({ rut: "12345678-5" }) },
   );
   assert.equal(deleteRes.status, 200);
-  assert.deepEqual(await deleteRes.json(), { ok: true });
+  assert.deepEqual(await deleteRes.json(), { ok: true, progressReset: false });
 
   // Deleting again -> 404
   const missingDelete = await DELETE(
