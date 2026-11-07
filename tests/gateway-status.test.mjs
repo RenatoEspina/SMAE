@@ -267,10 +267,9 @@ test("las pistas de modo existentes se conservan con documentos seleccionados", 
   assert.equal(knowledgeHint("none", 0), "El chat responderá sin consultar los PDF.");
 });
 
-test("page.tsx usa la etiqueta y la pista centralizadas", async () => {
+test("el estado de /admin usa la etiqueta centralizada de embeddings", async () => {
   const { readFile } = await import("node:fs/promises");
-  const page = await readFile(path.join(root, "app/page.tsx"), "utf8");
-  assert.match(page, /embeddingStatusLabel\(/);
-  assert.match(page, /knowledgeHint\(knowledgeMode, selectedDocumentIds\.length\)/);
-  assert.doesNotMatch(page, /embeddings \{config\?\.embedding\.enabled \? "activos"/);
+  const cards = await readFile(path.join(root, "components/admin/status-cards.tsx"), "utf8");
+  assert.match(cards, /embeddingStatusLabel\(/);
+  assert.doesNotMatch(cards, /embeddings \{config\?\.embedding\.enabled \? "activos"/);
 });

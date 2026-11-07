@@ -40,9 +40,3 @@ export function missingPrerequisitesLabel(concept: ConceptLink, concepts: Concep
   const names = concept.missing.map((id) => concepts.find((candidate) => candidate.id === id)?.name ?? id);
   return `requiere: ${names.join(", ")}`;
 }
-
-export function agentsKnowledgeHint(selectedCount: number): string {
-  return selectedCount > 0
-    ? "El agente tutor consultará con RAG los PDF seleccionados."
-    : "Los agentes responderán sin consultar los PDF. Selecciona documentos para que el tutor use RAG.";
-}

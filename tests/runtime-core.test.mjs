@@ -19,7 +19,7 @@ const source = (path) => readFile(new URL(`../${path}`, import.meta.url), "utf8"
 const commands = await source("comandos.fish");
 const compose = await source("docker-compose.yml");
 const chatRoute = await source("app/api/chat/route.ts");
-const page = await source("app/page.tsx");
+const adminPage = await source("app/admin/page.tsx");
 const runtimeSource = await source("lib/llm/runtime.ts");
 const llmTypes = await source("lib/llm/types.ts");
 const llmIndex = await source("lib/llm/index.ts");
@@ -125,12 +125,12 @@ test("el gateway conserva la telemetría de inferencia del chat", () => {
   assert.match(chatRoute, /finishReason: completion\.finishReason/);
 });
 
-test("el frontend hace visibles tokens, latencia, throughput y motivo de fin", () => {
-  assert.match(page, /Métricas de inferencia/);
-  assert.match(page, /completionTokens/);
-  assert.match(page, /tokensPerSecond/);
-  assert.match(page, /finishReason/);
-  assert.match(page, /latencia/);
+test("la prueba de modelo de /admin hace visibles tokens, latencia, throughput y motivo de fin", () => {
+  assert.match(adminPage, /Métricas de inferencia/);
+  assert.match(adminPage, /completionTokens/);
+  assert.match(adminPage, /tokensPerSecond/);
+  assert.match(adminPage, /finishReason/);
+  assert.match(adminPage, /latencia/);
 });
 
 test("withMasterPrompt antepone el prompt de SMAE como mensaje system", async () => {

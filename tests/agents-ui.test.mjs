@@ -93,56 +93,6 @@ test("el estado de los agentes distingue comprobando, listos y no disponibles", 
   assert.equal(agentsStatusTone({ ok: false, error: "x" }), "offline");
 });
 
-test("el identificador de estudiante se reutiliza o se genera y se guarda", async () => {
-  const { STUDENT_STORAGE_KEY, generateStudentId, resolveStudentId } = await load("/lib/agents/student.ts");
-  const storage = (initial) => {
-    const values = new Map(initial === undefined ? [] : [[STUDENT_STORAGE_KEY, initial]]);
-    return { values, getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value) };
-  };
-
-  const existing = storage("ana_perez-01");
-  assert.equal(resolveStudentId(existing), "ana_perez-01");
-
-  for (const initial of [undefined, "no válido", "ab"]) {
-    const store = storage(initial);
-    const id = resolveStudentId(store);
-    assert.match(id, /^estudiante-[A-Za-z0-9]{8}$/);
-    assert.equal(store.values.get(STUDENT_STORAGE_KEY), id);
-  }
-  assert.match(generateStudentId(), /^[A-Za-z0-9_-]{3,80}$/);
-});
-
-test("resolveStudentId no falla si el almacenamiento lanza excepciones y devuelve un id generado", async () => {
-  const { resolveStudentId, isValidStudentId } = await load("/lib/agents/student.ts");
-  const throwingStorage = {
-    getItem() {
-      const err = new Error("SecurityError: access denied");
-      err.name = "SecurityError";
-      throw err;
-    },
-    setItem() {
-      const err = new Error("QuotaExceededError: quota exceeded");
-      err.name = "QuotaExceededError";
-      throw err;
-    },
-  };
-  const id = resolveStudentId(throwingStorage);
-  assert.match(id, /^estudiante-[A-Za-z0-9]{8}$/);
-  assert.equal(isValidStudentId(id), true);
-
-  const writeFailingStorage = {
-    getItem() { return null; },
-    setItem() {
-      const err = new Error("QuotaExceededError: quota exceeded");
-      err.name = "QuotaExceededError";
-      throw err;
-    },
-  };
-  const id2 = resolveStudentId(writeFailingStorage);
-  assert.match(id2, /^estudiante-[A-Za-z0-9]{8}$/);
-  assert.equal(isValidStudentId(id2), true);
-});
-
 test("el mapa AHA usa las clases de enlace y lista los prerrequisitos faltantes", async () => {
   const { ConceptMap } = await load("/components/smae/concept-map.tsx");
   const html = render(ConceptMap, { concepts: CONCEPTS, currentId: "funciones" });
@@ -202,14 +152,15 @@ test("las fuentes del chat directo conservan su formato", async () => {
   assert.equal(render(SourcePills, { sources: [] }), "");
 });
 
-test("page.tsx ofrece el modo Agentes SMAE por defecto y conserva el chat directo", async () => {
-  const page = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
-  assert.match(page, /useState<AttentionMode>\("agents"\)/);
-  assert.match(page, /Agentes SMAE/);
-  assert.match(page, /Chat directo/);
-  assert.match(page, /fetch\("\/api\/agents\/consulta"/);
-  assert.match(page, /fetch\("\/api\/chat"/);
-  assert.match(page, /resolveStudentId\(window\.localStorage\)/);
-  assert.match(page, /<AgentsStatusPill health=\{agentsHealth\} \/>/);
-  assert.match(page, /<AgentResult result=\{message\.agent\} \/>/);
+test("la administración en /admin conserva la prueba de agentes con AgentResult y la prueba de modelo", async () => {
+  const adminPage = await readFile(new URL("../app/admin/page.tsx", import.meta.url), "utf8");
+  const studentPage = await readFile(new URL("../app/page.tsx", import.meta.url), "utf8");
+
+  assert.match(adminPage, /fetch\("\/api\/agents\/consulta"/);
+  assert.match(adminPage, /studentId:\s*"admin-prueba"/);
+  assert.match(adminPage, /fetch\("\/api\/chat"/);
+  assert.match(adminPage, /<AgentResult\b/);
+  assert.match(studentPage, /fetch\("\/api\/student\/consulta"/);
+  assert.doesNotMatch(studentPage, /Chat directo/);
+  assert.doesNotMatch(studentPage, /<AgentResult\b/);
 });
