@@ -92,7 +92,7 @@ En `/api/rag/search`, `documentIds` omitido o `null` usa todos los documentos de
 
 ## Variables de entorno
 
-Bajo Vite y Cloudflare workerd (`npm run dev`), el servidor de desarrollo del gestor lee `SMAE_AGENTS_URL`, `SMAE_AGENTS_TIMEOUT_MS`, `APP_TOKEN` y `LLM_*` exclusivamente desde `.env.local`, y **no** desde la shell padre. Los agentes leen las del proceso que inicia `./comandos.fish agentes`; ese comando exporta las variables `SMAE_*`, `LLM_BASE_URL` y `LLM_MODEL` desde `.env.local` cuando no vienen ya definidas en el entorno, y usa `APP_TOKEN` como `SMAE_APP_TOKEN`. `.env.example` todavía no lista las variables `SMAE_*`: esta tabla es la referencia.
+Bajo Vite y Cloudflare workerd (`npm run dev`), el servidor de desarrollo del gestor lee `SMAE_AGENTS_URL`, `SMAE_AGENTS_TIMEOUT_MS`, `APP_TOKEN` y `LLM_*` exclusivamente desde `.env.local`, y **no** desde la shell padre. Los agentes leen las del proceso que inicia `./comandos.fish agentes`; ese comando exporta las variables `SMAE_*`, `LLM_BASE_URL` y `LLM_MODEL` desde `.env.local` cuando no vienen ya definidas en el entorno, y usa `APP_TOKEN` como `SMAE_APP_TOKEN`. `.env.example` no lista las variables `SMAE_*`: esta tabla es la referencia.
 
 | Variable | La usa | Valor por defecto | Para qué sirve |
 |----------|--------|-------------------|----------------|
@@ -109,6 +109,7 @@ Bajo Vite y Cloudflare workerd (`npm run dev`), el servidor de desarrollo del ge
 | `SMAE_LLM_MAX_TOKENS_RESPUESTA` | Agentes | `512` | Tokens máximos de la respuesta del tutor. |
 | `LLM_BASE_URL`, `LLM_MODEL` | Gestor y agentes | `http://127.0.0.1:8000`, `Qwen/Qwen3.5-0.8B` | vLLM y modelo compartidos por el chat y los agentes. |
 | `APP_TOKEN` | Gestor | vacío | Clave del gestor; vacía solo si la aplicación queda estrictamente local. |
+| `ALLOWED_HOSTS` | Gestor (servidor de desarrollo) | vacío | Hostnames extra que acepta `npm run dev`, separados por coma (por ejemplo, el dominio de un túnel Cloudflare). Defínelo en `.env.local`; se suman a `terminal.local`. |
 
 La configuración principal del gestor es:
 

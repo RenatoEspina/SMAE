@@ -113,6 +113,7 @@ La configuración del sistema se distribuye en tres niveles según el consumidor
 | `HF_TOKEN` | Compose, `comandos.fish` | vacío | Token de Hugging Face para descargar modelos protegidos. |
 | `LLM_BRIDGE_NONINTERACTIVE` | `comandos.fish` | vacío | Si vale `1`, omite la solicitud interactiva de `HF_TOKEN`. |
 | `HOST` / `PORT` | Gestor | `127.0.0.1` / `3000` | Interfaz y puerto del servidor de desarrollo web. |
+| `ALLOWED_HOSTS` | Gestor | vacío | Hostnames extra aceptados por el servidor de desarrollo, separados por coma (por ejemplo, el dominio del túnel Cloudflare). Se leen con `loadEnv` en [build/dev-server-address.ts](../build/dev-server-address.ts) y se suman a `terminal.local` en [vite.config.ts](../vite.config.ts). Defínelo en `.env.local`. |
 
 ## 5. Puertos, procesos y archivos de estado
 

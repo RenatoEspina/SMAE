@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
@@ -20,6 +20,7 @@ after(async () => vite.close());
 const MANAGED_ENV = [
   "HOST",
   "PORT",
+  "ALLOWED_HOSTS",
   "APP_TOKEN",
   "LLM_PROVIDER",
   "LLM_BASE_URL",
@@ -89,6 +90,39 @@ test("sin configuración el servidor de desarrollo conserva 127.0.0.1:3000", asy
   await withEnv({}, async () => {
     assert.deepEqual(resolveDevServerAddress("development", dir), { host: "127.0.0.1", port: 3000 });
   });
+});
+
+test("ALLOWED_HOSTS de .env.local llega como lista sin espacios, vacíos ni duplicados", async () => {
+  const { resolveAllowedHosts } = await vite.ssrLoadModule("/build/dev-server-address.ts");
+  const dir = await envDir("ALLOWED_HOSTS= llmtest.example.org , otro.example.org,,llmtest.example.org\n");
+  await withEnv({}, async () => {
+    assert.deepEqual(resolveAllowedHosts("development", dir), ["llmtest.example.org", "otro.example.org"]);
+  });
+});
+
+test("ALLOWED_HOSTS del proceso tiene prioridad sobre .env.local", async () => {
+  const { resolveAllowedHosts } = await vite.ssrLoadModule("/build/dev-server-address.ts");
+  const dir = await envDir("ALLOWED_HOSTS=desde-archivo.example.org\n");
+  await withEnv({ ALLOWED_HOSTS: "desde-proceso.example.org" }, async () => {
+    assert.deepEqual(resolveAllowedHosts("development", dir), ["desde-proceso.example.org"]);
+  });
+});
+
+test("sin ALLOWED_HOSTS o con el valor vacío no se agregan hostnames", async () => {
+  const { resolveAllowedHosts } = await vite.ssrLoadModule("/build/dev-server-address.ts");
+  const empty = await envDir("ALLOWED_HOSTS=\n");
+  const missing = await mkdtemp(path.join(tmpdir(), "llm-bridge-env-"));
+  await withEnv({}, async () => {
+    assert.deepEqual(resolveAllowedHosts("development", empty), []);
+    assert.deepEqual(resolveAllowedHosts("development", missing), []);
+  });
+});
+
+test("vite.config.ts toma los hostnames del entorno y no fija dominios públicos", async () => {
+  const config = await readFile(new URL("../vite.config.ts", import.meta.url), "utf8");
+  assert.match(config, /resolveAllowedHosts\(mode, process\.cwd\(\)\)/);
+  assert.match(config, /allowedHosts: \["terminal\.local", \.\.\.allowedHosts\]/);
+  assert.doesNotMatch(config, /kokorosoft/);
 });
 
 test("HOST= y PORT= vacíos en .env.local conservan 127.0.0.1:3000", async () => {
