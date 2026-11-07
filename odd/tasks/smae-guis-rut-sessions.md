@@ -88,10 +88,10 @@ S7. "lanza agentes de gemini argon en alto para programarlo y luego levanta un a
 | ID | Specs | Route | Status | Commit |
 |----|-------|-------|--------|--------|
 | T0 | S5 | inline (parent): contract `lib/smae/contracts.ts` and this document | done | see L3 |
-| T1 | S5 (C1, domain parts), S6 | Orca Gemini Argon high, unit J (`agentes/**`, agent docs) | pending | |
-| T2 | S3, S4, S5 (C2, manager side), S6 | Orca Gemini Argon high, unit M (manager backend, its tests and docs) | pending | |
-| T3 | S1, S2, S6 | Orca Gemini Argon high, unit U (the 3 GUIs, theme, docs/interfaz.md) | pending | |
-| T4 | all | Claude review and correction (Risk items 2 and 4) | pending | |
+| T1 | S5 (C1, domain parts), S6 | Orca Gemini Argon high, unit J (`agentes/**`, agent docs) | done | see L5 |
+| T2 | S3, S4, S5 (C2, manager side), S6 | Orca Gemini Argon high, unit M (manager backend, its tests and docs) | done | see L7 |
+| T3 | S1, S2, S6 | Orca Gemini Argon high, unit U (the 3 GUIs, theme, docs/interfaz.md) | done | see L6 |
+| T4 | all | Claude review and correction (Risk items 2 and 4), subagent Opus | in progress | |
 
 Route evidence: J, M and U are independent units with disjoint edit surfaces, each several hundred lines, launched together. That is Writer trigger (a). The contract file decouples them.
 
@@ -108,3 +108,21 @@ L2 (decisions and assumptions):
 - `/api/agents/consulta` stays as an admin-only agents test.
 
 L3 (T0): contract written in lib/smae/contracts.ts on a new branch from 5dae7db.
+
+L4 (launch): debc6c6 committed (contract + plan). Units J, M and U were started as Orca workers (`antigravity`, `gemini-4-argon-high`) in the same tree with disjoint surfaces. Builds are serialized with `flock /tmp/smae-build.lock`. The parent reconciles tests/runtime-core.test.mjs and tests/gateway-status.test.mjs (page.tsx assertions) at integration. Unit specs are in the session scratchpad under guis/.
+
+L5 (T1 evidence): unit J reported 86/86 JUnit tests in 11 classes, a successful package and a clean grep (report at /tmp/smae-unit-j-uCyEim/report.md, Risk: item 4). The parent spot check `mvn -q test` gave 86 pass. Committed as the agents unit.
+
+L6 (T3 evidence):
+- Unit U reported 28/28 of its tests passing, tsc and eslint exit 0, a successful build and a clean grep (report at /tmp/smae-unit-u-bv3rJt/unit-u-report.md, Risk: none).
+- The parent reconciled tests/runtime-core.test.mjs and tests/gateway-status.test.mjs:
+  - The telemetry assertions now read app/admin/page.tsx.
+  - The embedding label assertion now reads components/admin/status-cards.tsx.
+  - The knowledgeHint page assertion was dropped, because the mode selector was removed by S1/S4.
+  - Both files then pass, 36/36.
+- Note for the reviewer: U added lib/ui/rut.ts (client-side RUT feedback), which may duplicate M's lib/students/rut.ts. lib/ui/knowledge-status.ts `knowledgeHint` may now be unused.
+
+L7 (T2 evidence and integration):
+- Unit M reported 67 passing tests in 12 suites, tsc and eslint clean, a locked build and a clean grep (report at /tmp/smae-unit-m-hkyVMU/unit-m-report.md).
+- Parent integration after the 3 units: `npm run lint` exit 0, `npx tsc --noEmit` exit 0, `npm run build` complete, `npm run test:node` 138/138, `mvn test` 86/86 (spot check after J), forbidden grep 0.
+- Commits: ae18a5d (J), 5384b05 (U), d3e6bc1 (M).
