@@ -93,6 +93,43 @@ test("la validación cliente de RUT acepta formatos chilenos con módulo 11 y fo
   assert.equal(formatRutDisplay("9876543-2"), "9.876.543-2");
 });
 
+test("la validación cliente de RUT coincide con la del servidor (lib/students/rut.ts)", async () => {
+  const { validateRutInput, formatRutDisplay } = await load("/lib/ui/rut.ts");
+  const { normalizeRut, formatRut } = await load("/lib/students/rut.ts");
+
+  for (const input of [
+    "12.345.678-5", "12345678-5", "123456785", "22.333.444-k", "999.999-K", "999999-K",
+    "12.345.678-9", "12345678-K", "00000000-0", "12.34.5678-5", "123-4", "abc", "12.345.678--5",
+  ]) {
+    const result = validateRutInput(input);
+    const canonical = normalizeRut(input);
+    assert.equal(result.valid, canonical !== null, `Validez distinta para ${input}`);
+    assert.equal(result.canonical, canonical, `Forma canónica distinta para ${input}`);
+    if (canonical) assert.equal(result.display, formatRut(canonical));
+  }
+  assert.equal(formatRutDisplay("999999-K"), "999.999-K");
+});
+
+test("el panel Tu progreso muestra un aviso en vez de quedarse cargando cuando el progreso no está disponible", async () => {
+  const { StudentProgressPanel } = await load("/components/student/progress-panel.tsx");
+
+  const loadingHtml = render(StudentProgressPanel, { progress: null });
+  assert.match(loadingHtml, /Cargando el estado de avance/);
+
+  const errorHtml = render(StudentProgressPanel, {
+    progress: null,
+    error: "No fue posible obtener tu progreso en este momento.",
+  });
+  assert.match(errorHtml, /No fue posible obtener tu progreso en este momento\./);
+  assert.doesNotMatch(errorHtml, /Cargando el estado de avance/);
+});
+
+test("app/page.tsx guarda el error de GET /api/student/progress para el panel Tu progreso", async () => {
+  const page = await readFile(path.join(root, "app/page.tsx"), "utf8");
+  assert.match(page, /<StudentProgressPanel progress=\{progress\} error=\{progressError\} \/>/);
+  assert.match(page, /setProgressError\(/);
+});
+
 test("el formulario de ingreso por RUT muestra la pista 12.345.678-5, retroalimentación de formato y errores del servidor", async () => {
   const { StudentLoginForm } = await load("/components/student/login-form.tsx");
 

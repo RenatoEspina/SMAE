@@ -91,7 +91,7 @@ S7. "lanza agentes de gemini argon en alto para programarlo y luego levanta un a
 | T1 | S5 (C1, domain parts), S6 | Orca Gemini Argon high, unit J (`agentes/**`, agent docs) | done | see L5 |
 | T2 | S3, S4, S5 (C2, manager side), S6 | Orca Gemini Argon high, unit M (manager backend, its tests and docs) | done | see L7 |
 | T3 | S1, S2, S6 | Orca Gemini Argon high, unit U (the 3 GUIs, theme, docs/interfaz.md) | done | see L6 |
-| T4 | all | Claude review and correction (Risk items 2 and 4), subagent Opus | in progress | |
+| T4 | all | Claude review and correction (Risk items 2 and 4), subagent Opus | done (D1-D3 need decision) | see L8 |
 
 Route evidence: J, M and U are independent units with disjoint edit surfaces, each several hundred lines, launched together. That is Writer trigger (a). The contract file decouples them.
 
@@ -126,3 +126,24 @@ L7 (T2 evidence and integration):
 - Unit M reported 67 passing tests in 12 suites, tsc and eslint clean, a locked build and a clean grep (report at /tmp/smae-unit-m-hkyVMU/unit-m-report.md).
 - Parent integration after the 3 units: `npm run lint` exit 0, `npx tsc --noEmit` exit 0, `npm run build` complete, `npm run test:node` 138/138, `mvn test` 86/86 (spot check after J), forbidden grep 0.
 - Commits: ae18a5d (J), 5384b05 (U), d3e6bc1 (M).
+
+L8 (T4, Claude Opus review and correction): one correction batch, each fix test first, RED to GREEN.
+- Blockers fixed:
+  - F1: the recommendation reason reached the student in AHA jargon.
+  - F2: the tab title and description named the agents. The root title is now "SMAE — Apoyo al aprendizaje del curso", and app/admin/layout.tsx carries the admin title.
+  - F3: C2 dropped explicit documentIds inside a part.
+- Warnings fixed:
+  - F4: a PATCH with a different RUT now returns 400.
+  - F5: gateway 4xx messages leaked to the student; they now map to 502.
+  - F6: the progress panel spun forever on error.
+  - F7: the RUT logic was duplicated. It now has a single source in lib/students/rut.ts.
+- Also: F8 removed the dead knowledgeHint, F9 fixed the docs, and F10 shared parseAdminCourse.
+- Not fixed:
+  - W1: a stale study registration can land after a reset in a low-likelihood JADE ordering case.
+  - W2: a reset that times out after dispatch can still apply. It is idempotent.
+- Needs decision:
+  - D1: with an empty APP_TOKEN, every admin route is open, students included.
+  - D2: sessions are stateless, so logout does not revoke a cookie, and a re-created RUT inherits the old cookies and progress.
+  - D3: /api/config is public.
+- Smoke check in /tmp/tmp.UrxcLOt8Dp, all passing: login, consultation with partId unidad-1, progress, inactive / unknown / bad check digit, upload to a part, scope part / course, reset, and auth separation in both directions.
+- Verification: lint 0, tsc 0, build OK, test:node 142/142, mvn 86/86, grep 0. The parent spot check test:node gave 142/142.

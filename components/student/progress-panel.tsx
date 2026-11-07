@@ -3,16 +3,22 @@ import { STUDENT_PROGRESS_LABELS, studentMissingPrerequisitesLabel } from "@/lib
 
 export interface StudentProgressPanelProps {
   progress: StudentProgressResponse | null;
+  /** Shown instead of the loading text when the progress could not be loaded. */
+  error?: string;
 }
 
-export function StudentProgressPanel({ progress }: StudentProgressPanelProps) {
+export function StudentProgressPanel({ progress, error = "" }: StudentProgressPanelProps) {
   if (!progress) {
     return (
       <aside className="student-progress-panel" aria-label="Tu progreso">
         <div className="student-progress-header">
           <h2>Tu progreso</h2>
         </div>
-        <p className="student-progress-empty">Cargando el estado de avance del curso…</p>
+        {error ? (
+          <p className="student-progress-empty" role="status">{error}</p>
+        ) : (
+          <p className="student-progress-empty">Cargando el estado de avance del curso…</p>
+        )}
       </aside>
     );
   }

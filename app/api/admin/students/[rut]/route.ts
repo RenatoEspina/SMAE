@@ -1,6 +1,7 @@
 import { errorResponse, isAuthorized } from "@/lib/http/request";
 import {
   deleteStudent,
+  normalizeRut,
   StudentStoreError,
   updateStudent,
   type StudentPatch,
@@ -37,6 +38,14 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
   if (!body || typeof body !== "object" || Array.isArray(body)) {
     return errorResponse("El cuerpo de la petición no es JSON válido.", 400);
+  }
+  // The RUT is the student's key: a different one in the body is refused
+  // instead of being silently ignored.
+  if ("rut" in body) {
+    const pathRut = normalizeRut(rutParam);
+    if (pathRut && normalizeRut((body as { rut?: unknown }).rut) !== pathRut) {
+      return errorResponse("El RUT de un estudiante no se puede modificar.", 400);
+    }
   }
 
   try {

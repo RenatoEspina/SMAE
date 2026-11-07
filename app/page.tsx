@@ -43,6 +43,7 @@ export default function StudentHomePage() {
   const [loggingOut, setLoggingOut] = useState(false);
 
   const [progress, setProgress] = useState<StudentProgressResponse | null>(null);
+  const [progressError, setProgressError] = useState("");
   const [messages, setMessages] = useState<StudentMessage[]>([]);
   const [questionInput, setQuestionInput] = useState("");
   const [sending, setSending] = useState(false);
@@ -52,6 +53,7 @@ export default function StudentHomePage() {
   const formRef = useRef<HTMLFormElement>(null);
 
   async function loadProgress() {
+    setProgressError("");
     try {
       const response = await fetch("/api/student/progress", { cache: "no-store" });
       if (response.status === 401) {
@@ -60,11 +62,20 @@ export default function StudentHomePage() {
         return;
       }
       const data = await readJsonRecord(response);
-      if (!response.ok) return;
-      const parsed = parseStudentProgressResponse(data);
-      if (parsed) setProgress(parsed);
+      const parsed = response.ok ? parseStudentProgressResponse(data) : null;
+      if (parsed) {
+        setProgress(parsed);
+        return;
+      }
+      // Without this the panel would keep saying it is loading. The next
+      // consultation refreshes the progress anyway.
+      setProgressError(
+        typeof data.error === "string"
+          ? data.error
+          : "No fue posible obtener tu progreso en este momento.",
+      );
     } catch {
-      // Progress will refresh on the next consultation if temporarily unreachable.
+      setProgressError("No fue posible obtener tu progreso en este momento.");
     }
   }
 
@@ -147,6 +158,7 @@ export default function StudentHomePage() {
     } finally {
       setStudent(null);
       setProgress(null);
+      setProgressError("");
       setMessages([]);
       setQuestionInput("");
       setChatError("");
@@ -211,6 +223,7 @@ export default function StudentHomePage() {
         { role: "assistant", content: parsed.answer, response: parsed },
       ]);
       setProgress(parsed.progress);
+      setProgressError("");
     } catch {
       setMessages(previousMessages);
       setQuestionInput(question);
@@ -362,7 +375,7 @@ export default function StudentHomePage() {
             </form>
           </div>
 
-          <StudentProgressPanel progress={progress} />
+          <StudentProgressPanel progress={progress} error={progressError} />
         </div>
       </section>
     </main>

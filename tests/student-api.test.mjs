@@ -251,6 +251,37 @@ test("POST /api/student/consulta transforma errores 503 y 504 en mensajes al est
   }
 });
 
+test("POST /api/student/consulta no reenvía al estudiante los mensajes 4xx del gateway", async () => {
+  const replies = [
+    [400, { error: "studentId debe ser un texto que coincida con ^[A-Za-z0-9_-]{3,80}$." }],
+    [404, "Ruta no encontrada"],
+  ];
+  let callIndex = 0;
+  const stub = await startStub((req, res) => {
+    const [status, payload] = replies[callIndex++];
+    sendJson(res, status, payload);
+  });
+
+  try {
+    process.env.SMAE_AGENTS_URL = stub.url;
+    const { signSessionToken } = await vite.ssrLoadModule("/lib/session/index.ts");
+    const { POST } = await vite.ssrLoadModule("/app/api/student/consulta/route.ts");
+    const cookie = `smae_session=${await signSessionToken("11111111-1")}`;
+
+    for (let index = 0; index < replies.length; index += 1) {
+      const res = await POST(new Request("http://localhost/api/student/consulta", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Cookie: cookie },
+        body: JSON.stringify({ question: "Hola" }),
+      }));
+      assert.equal(res.status, 502);
+      assert.deepEqual(await res.json(), { error: "El asistente no pudo procesar tu consulta en este momento." });
+    }
+  } finally {
+    await stub.close();
+  }
+});
+
 test("GET /api/student/progress construye el progreso por parte desde /dominio y /estudiantes/{rut}/modelo", async () => {
   const stub = await startStub((req, res) => {
     if (req.url === "/dominio" && req.method === "GET") {

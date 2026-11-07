@@ -115,7 +115,9 @@ class EntornoE2ETest {
         assertEquals("RECOMENDAR_CONCEPTO", c1.path("action").asText());
         assertEquals("variables", c1.path("recommendation").path("conceptId").asText());
         assertEquals("Variables y tipos de datos", c1.path("recommendation").path("name").asText());
-        assertFalse(c1.path("recommendation").path("reason").asText().isBlank());
+        // La razón llega al estudiante: lenguaje de estudio, sin la jerga de AHA (bueno/azul)
+        assertEquals("'Variables y tipos de datos' es el siguiente tema recomendado: ya cumples sus prerrequisitos y aún no lo estudias.",
+                c1.path("recommendation").path("reason").asText());
         assertTrue(c1.path("ragUsed").asBoolean());
         assertEquals(MAPPER.readTree("[{\"documentId\":\"doc-1\",\"documentName\":\"Apuntes.pdf\",\"page\":3,\"chunkId\":\"c-7\","
                 + "\"snippet\":\"Un algoritmo es una secuencia finita de pasos.\",\"score\":0.91}]"), c1.path("sources"));
@@ -193,6 +195,8 @@ class EntornoE2ETest {
         assertTrue(hayTraza(c, "modelo-estudiante", "execute", "REGISTRAR_DUDA|variables"), c.path("trace").toString());
         assertEquals("SUGERIR_PRERREQUISITO", c.path("action").asText());
         assertEquals("algoritmos", c.path("recommendation").path("conceptId").asText());
+        assertEquals("Para entender 'Variables y tipos de datos' te conviene estudiar antes 'Algoritmos': ya cumples lo necesario para abordarlo.",
+                c.path("recommendation").path("reason").asText());
     }
 
     @Test

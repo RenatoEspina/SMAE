@@ -10,6 +10,7 @@ SMAE (Sistema Multi-Agente de apoyo Estudiantil) es un gestor de vLLM con RAG y 
 | Entender cómo encajan las piezas | [Arquitectura del sistema](arquitectura/sistema.md) |
 | Entender la adaptación al estudiante | [Arquitectura AHA](arquitectura/aha.md) |
 | Entender cómo razona cada agente | [BDIS y MAPE-K](arquitectura/bdis-mapek.md) |
+| Entender las tres interfaces web (chat, `/admin`, `/admin/estudiantes`) | [Interfaces gráficas](interfaz.md) |
 | Modificar el gestor (Next.js) | [Dominios del gestor](dominios/gestor.md) |
 | Modificar los agentes (Java/JADE) | [Dominios de los agentes](dominios/agentes.md) y [agentes/README.md](../agentes/README.md) |
 
@@ -24,6 +25,10 @@ SMAE (Sistema Multi-Agente de apoyo Estudiantil) es un gestor de vLLM con RAG y 
 - [dominios/gestor.md](dominios/gestor.md): los módulos del gestor (`lib/documents`, `lib/embeddings`, `lib/llm`, `lib/agents`, `lib/http`, rutas `app/api/*`, interfaz y pruebas).
 - [dominios/agentes.md](dominios/agentes.md): los paquetes `Aha`, `Agentes` y `Comportamientos`, la clase `Entorno`, el formato del curso en JSON, las pruebas y cómo extender el sistema.
 
+## Interfaces
+
+- [interfaz.md](interfaz.md): las tres interfaces web (chat del estudiante con sesión por RUT, administración del modelo y los agentes, y administración de estudiantes y documentos), las rutas HTTP que usa cada una y la paleta blanca y azul.
+
 ## Operación
 
 - [operacion.md](operacion.md): requisitos, arranque y detención, referencia de `comandos.fish`, variables de entorno, puertos, monitoreo, solución de problemas, pruebas y CI.
@@ -33,6 +38,7 @@ SMAE (Sistema Multi-Agente de apoyo Estudiantil) es un gestor de vLLM con RAG y 
 - [KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md): limitaciones conocidas del gestor.
 - [SCALING_MULTI_AGENT.md](SCALING_MULTI_AGENT.md): propuesta para escalar a más agentes.
 - [Historial de la implementación](../odd/tasks/smae-student-support-agents.md): requisitos (S1–S7), contrato y bitácora de decisiones.
+- [Historial de las tres interfaces y las sesiones por RUT](../odd/tasks/smae-guis-rut-sessions.md): requisitos (S1–S7), decisiones y evidencia.
 
 ## Glosario
 

@@ -142,6 +142,45 @@ test("C2 hace fallback a todo el curso con RAG cuando la parte no tiene document
   assert.equal(noPartBody.sources[0].documentId, docU1);
 });
 
+test("C2 con partId respeta los documentIds explícitos dentro de la parte", async () => {
+  const { addDocument } = await vite.ssrLoadModule("/lib/documents/index.ts");
+  const { POST } = await vite.ssrLoadModule("/app/api/rag/search/route.ts");
+
+  const workspaceId = `ws-${crypto.randomUUID()}`;
+  const docA = crypto.randomUUID();
+  const docB = crypto.randomUUID();
+  const docOther = crypto.randomUUID();
+  addDocument(workspaceId, makeDoc(docA, "a.pdf", "unidad-1", "Una variable almacena datos en memoria."));
+  addDocument(workspaceId, makeDoc(docB, "b.pdf", "unidad-1", "Una variable tiene un nombre y un tipo."));
+  addDocument(workspaceId, makeDoc(docOther, "c.pdf", "unidad-2", "Una variable controla un ciclo."));
+  const search = async (body) => {
+    const res = await POST(new Request("http://localhost/api/rag/search", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "x-workspace-id": workspaceId },
+      body: JSON.stringify(body),
+    }));
+    assert.equal(res.status, 200);
+    return res.json();
+  };
+
+  const selected = await search({ query: "variable", partId: "unidad-1", documentIds: [docA] });
+  assert.equal(selected.scope, "part");
+  assert.deepEqual(selected.sources.map((source) => source.documentId), [docA]);
+
+  // A selection outside the part falls back to the course search over that selection.
+  const outside = await search({ query: "variable", partId: "unidad-1", documentIds: [docOther] });
+  assert.equal(outside.scope, "course");
+  assert.equal(outside.strategy, "rag");
+  assert.deepEqual(outside.sources.map((source) => source.documentId), [docOther]);
+
+  // Omitted or null documentIds keep searching the whole part.
+  for (const body of [{ query: "variable", partId: "unidad-1" }, { query: "variable", partId: "unidad-1", documentIds: null }]) {
+    const whole = await search(body);
+    assert.equal(whole.scope, "part");
+    assert.deepEqual(whole.sources.map((source) => source.documentId).sort(), [docA, docB].sort());
+  }
+});
+
 test("C2 devuelve scope none cuando no hay documentos indexados en el curso", async () => {
   const { POST } = await vite.ssrLoadModule("/app/api/rag/search/route.ts");
   const emptyWorkspace = "smae-curso-principal";

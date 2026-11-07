@@ -146,12 +146,12 @@ export async function POST(request: Request) {
 
     return Response.json(responseBody, { status: 200 });
   } catch (error) {
+    // Gateway messages name the agents and their internal rules, so the
+    // student only ever sees these neutral messages. The question was already
+    // validated above, so a gateway 4xx is a manager-side fault (502).
     if (error instanceof AgentsGatewayError) {
       if (error.status === 503) return errorResponse(STUDENT_UNAVAILABLE_MESSAGE, 503);
       if (error.status === 504) return errorResponse(STUDENT_TIMEOUT_MESSAGE, 504);
-      if (error.status >= 400 && error.status < 500) {
-        return errorResponse(scrubAgentNames(error.message), error.status);
-      }
     }
     return errorResponse(STUDENT_GENERIC_ERROR_MESSAGE, 502);
   }

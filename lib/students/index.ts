@@ -1,4 +1,4 @@
-export { computeRutCheckDigit, formatRut, isValidRut, normalizeRut } from "./rut";
+export { computeRutCheckDigit, formatRut, isValidRut, normalizeRut, parseRutParts } from "./rut";
 export {
   createStudent,
   deleteStudent,

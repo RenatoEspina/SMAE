@@ -100,7 +100,7 @@ Estudiantes de prueba precargados en memoria al iniciar el gestor:
 | C1 | `GET :8090/estudiantes/{studentId}/modelo` (agentes) | `200` con el modelo AHA del estudiante (`concepts` con `partId`, `known`, `visited`, `log`); `400` si el id no es válido, `503` si los agentes no están listos. |
 | C1 | `DELETE :8090/estudiantes/{studentId}/modelo` (agentes) | `200` con `{studentId, reset: true}` tras reiniciar el modelo del estudiante de forma serializada en el agente. |
 | C1 | `POST :8090/consultas` (agentes) | `{studentId, question, workspaceId, documentIds}` → respuesta, concepto (con `partId`), acción, recomendación, mapa de conceptos (con `partId`), fuentes, `ragUsed`, traza y número de consulta. |
-| C2 | `POST /api/rag/search` (gestor) | Requiere `x-workspace-id` y, con `APP_TOKEN`, `Authorization: Bearer`. `{query, partId?, documentIds?}` → `{context, sources, embeddingUsed, truncated, strategy, scope, partId}`. Si `partId` tiene documentos en esa parte, consulta solo esos documentos con la estrategia configurada (`rag` o `cag`, `scope: "part"`); si la parte no tiene documentos o no se envía `partId`, hace fallback a todo el curso con `rag` (`scope: "course"`, o `"none"` si no hay documentos indexados). |
+| C2 | `POST /api/rag/search` (gestor) | Requiere `x-workspace-id` y, con `APP_TOKEN`, `Authorization: Bearer`. `{query, partId?, documentIds?}` → `{context, sources, embeddingUsed, truncated, strategy, scope, partId}`. Si `partId` tiene documentos en esa parte, consulta solo esos documentos con la estrategia configurada (`rag` o `cag`, `scope: "part"`); si la parte no tiene documentos o no se envía `partId`, hace fallback a todo el curso con `rag` (`scope: "course"`, o `"none"` si no hay documentos indexados). Un `documentIds` explícito restringe ambas búsquedas. |
 | C3 | `POST /api/agents/consulta` (gestor, admin) | Protegido con `APP_TOKEN`. Reenvía a `POST /consultas` y devuelve el `200` íntegro con la traza MAPE-K para pruebas en `/admin`. |
 | Sesión | `POST / GET / DELETE /api/session` | Inicio, verificación y cierre de sesión estudiantil mediante cookie `smae_session` firmada con HMAC-SHA-256. Nunca exige `APP_TOKEN`. |
 | Estudiante | `POST /api/student/consulta` | Exige sesión estudiantil (y nunca `APP_TOKEN`). Consulta a los agentes con el RUT canónico y el espacio `smae-curso-principal`, y devuelve `{answer, concept, recommendation, sources, progress}` omitiendo trazas, acciones y nombres de agentes. |
@@ -129,7 +129,7 @@ Bajo Vite y Cloudflare workerd (`npm run dev`), el servidor de desarrollo del ge
 | `SMAE_MAX_HISTORIAL` | Agentes | `8` | Entradas del historial de interacciones que conserva cada agente en sus creencias. |
 | `SMAE_LLM_MAX_TOKENS_RESPUESTA` | Agentes | `512` | Tokens máximos de la respuesta del tutor. |
 | `LLM_BASE_URL`, `LLM_MODEL` | Gestor y agentes | `http://127.0.0.1:8000`, `Qwen/Qwen3.5-0.8B` | vLLM y modelo compartidos por el chat y los agentes. |
-| `APP_TOKEN` | Gestor | vacío | Clave de administración del gestor (`/admin*`, `/api/admin/**`, `/api/chat`, `/api/agents/consulta`, `/api/health`, `/api/rag/search`). |
+| `APP_TOKEN` | Gestor | vacío | Clave de administración del gestor (`/admin*`, `/api/admin/**`, `/api/chat`, `/api/agents/consulta`, `/api/health`, `/api/rag/search`). **Vacía, esas rutas quedan abiertas a cualquiera que alcance el gestor, incluidos los estudiantes con sesión**: defínela siempre fuera de una máquina de desarrollo. |
 | `SMAE_SESSION_SECRET` | Gestor | secreto efímero por proceso (con aviso en consola) | Secreto HMAC-SHA-256 para firmar la cookie `smae_session` de los estudiantes. Define un valor largo y aleatorio en `.env.local`. |
 | `SMAE_SESSION_TTL_SECONDS` | Gestor | `28800` (8 h) | Tiempo de vida en segundos de la sesión estudiantil (`Max-Age` y expiración firmada). |
 | `ALLOWED_HOSTS` | Gestor (servidor de desarrollo) | vacío | Hostnames extra que acepta `npm run dev`, separados por coma (por ejemplo, el dominio de un túnel Cloudflare). Defínelo en `.env.local`; se suman a `terminal.local`. |
@@ -220,7 +220,7 @@ Las consultas a workspaces inexistentes no crean espacios vacíos. Solo una escr
 
 ## CAG
 
-CAG mantiene un contexto documental estable en orden de documento y lo reutiliza entre preguntas del chat directo.
+CAG mantiene un contexto documental estable en orden de documento y lo reutiliza entre preguntas. Para el curso, la estrategia (`rag` o `cag`) se elige en `/admin/estudiantes` y se aplica a la búsqueda por parte de `/api/rag/search`.
 
 Con vLLM el Compose habilita:
 

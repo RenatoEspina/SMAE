@@ -35,7 +35,7 @@ Gestiona la normalización y validación módulo 11 de RUT chilenos, el almacén
 
 ### Archivos principales y exportaciones públicas
 - [`lib/smae/contracts.ts`](../../lib/smae/contracts.ts): Tipos y constantes compartidas entre backend y frontend (`COURSE_WORKSPACE_ID`, `SESSION_COOKIE_NAME`, `DEFAULT_SESSION_TTL_SECONDS`, `Student`, `SessionResponse`, `CourseDomain`, `StudentModel`, `StudentProgressResponse`, `StudentConsultaResponse`, `CourseDocument`, `AdminCourseResponse`, `KnowledgeSettings`).
-- [`lib/students/rut.ts`](../../lib/students/rut.ts): `computeRutCheckDigit`, `normalizeRut`, `isValidRut`, `formatRut`.
+- [`lib/students/rut.ts`](../../lib/students/rut.ts): `computeRutCheckDigit`, `parseRutParts`, `normalizeRut`, `isValidRut`, `formatRut`. No importa nada, así que también la usa el navegador: [`lib/ui/rut.ts`](../../lib/ui/rut.ts) solo traduce su resultado a mensajes del formulario de ingreso.
 - [`lib/students/store.ts`](../../lib/students/store.ts): Almacén en memoria precargado con los seis estudiantes de prueba de S3 (`listStudents`, `getStudent`, `createStudent`, `updateStudent`, `deleteStudent`, `StudentStoreError`).
 - [`lib/session/index.ts`](../../lib/session/index.ts): Firma y verificación de la cookie `smae_session` (`signSessionToken`, `verifySessionToken`, `readSessionFromRequest`, `buildSessionCookie`, `buildClearSessionCookie`, `getSessionTtlSeconds`, `isSecureRequest`).
 - [`lib/course/knowledge.ts`](../../lib/course/knowledge.ts): Estado en memoria de la estrategia documental del curso (`getKnowledgeStrategy`, `getKnowledgeSettings`, `setKnowledgeStrategy`, con valor inicial `"rag"`).
@@ -200,10 +200,10 @@ Todas las rutas del gestor se ejecutan en modo dinámico forzado (`dynamic = "fo
 | Ruta | Método | Validaciones principales | Dominios utilizados | Códigos HTTP |
 |---|---|---|---|---|
 | `/api/session` | POST, GET, DELETE | POST valida RUT módulo 11 y estudiante activo; GET verifica firma HMAC-SHA-256 y expiración de `smae_session`; DELETE limpia la cookie. Nunca usa `APP_TOKEN`. | `lib/session`, `lib/students`, `lib/http` | 200, 400, 401 |
-| `/api/student/consulta` | POST | Exige sesión `smae_session` (nunca `APP_TOKEN`). Pregunta 1..4.000 chars. Usa `COURSE_WORKSPACE_ID` y omite traza, acción y nombres de agentes. | `lib/session`, `lib/agents`, `lib/course` | 200, 400, 401, 502, 503, 504 |
+| `/api/student/consulta` | POST | Exige sesión `smae_session` (nunca `APP_TOKEN`). Pregunta 1..4.000 chars. Usa `COURSE_WORKSPACE_ID` y omite traza, acción y nombres de agentes. Los errores del gateway llegan como mensajes neutros (503, 504 y, para todo lo demás, 502). | `lib/session`, `lib/agents`, `lib/course` | 200, 400, 401, 502, 503, 504 |
 | `/api/student/progress` | GET | Exige sesión `smae_session`. Construye `StudentProgressResponse` desde `/dominio` y `/estudiantes/{rut}/modelo`. | `lib/session`, `lib/agents`, `lib/course` | 200, 401, 502, 503, 504 |
 | `/api/admin/students` | GET, POST | Exige `APP_TOKEN`. POST valida RUT, nombre (1..120 chars), correo opcional y unicidad. | `lib/students`, `lib/http` | 200, 201, 400, 401, 409 |
-| `/api/admin/students/[rut]` | PATCH, DELETE | Exige `APP_TOKEN`. Actualiza o elimina estudiante por RUT. | `lib/students`, `lib/http` | 200, 400, 401, 404 |
+| `/api/admin/students/[rut]` | PATCH, DELETE | Exige `APP_TOKEN`. Actualiza o elimina estudiante por RUT. PATCH responde `400` «El RUT de un estudiante no se puede modificar.» si el cuerpo trae un `rut` distinto. | `lib/students`, `lib/http` | 200, 400, 401, 404 |
 | `/api/admin/students/[rut]/progress` | GET, DELETE | Exige `APP_TOKEN`. Consulta o reinicia el progreso del estudiante en el gateway. | `lib/students`, `lib/agents`, `lib/course`, `lib/http` | 200, 400, 401, 404, 502, 503, 504 |
 | `/api/admin/course` | GET | Exige `APP_TOKEN`. Devuelve el dominio del gateway más la cantidad de documentos por parte. | `lib/agents`, `lib/documents`, `lib/http` | 200, 401, 502, 503, 504 |
 | `/api/admin/documents` | GET, POST | Exige `APP_TOKEN`. POST recibe `file` (PDF $\le$ 10 MB) y `partId` validado contra `/dominio`, e indexa en `COURSE_WORKSPACE_ID`. | `lib/documents`, `lib/agents`, `lib/course`, `lib/http` | 200, 201, 400, 401, 409, 413, 415, 422, 503 |

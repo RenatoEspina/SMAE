@@ -13,7 +13,7 @@ export type RetrievalScope = "part" | "course" | "none";
  * RAG/CAG retrieval for the JADE tutor agent (contract C2). It searches first
  * in the identified course part using the configured knowledge strategy, and
  * falls back to all course documents with RAG when the part has no documents
- * or no part is provided.
+ * or no part is provided. Explicit `documentIds` restrict both searches.
  */
 export async function POST(request: Request) {
   if (!isAuthorized(request)) return errorResponse("Se requiere una clave de acceso.", 401);
@@ -43,7 +43,9 @@ export async function POST(request: Request) {
   }
 
   const explicitIds = body.documentIds === null ? undefined : documentIdsFrom(body.documentIds);
-  const partIds = partId ? listDocumentIdsByPart(workspaceId, partId) : [];
+  // An explicit document selection narrows the part instead of being ignored.
+  const partIds = (partId ? listDocumentIdsByPart(workspaceId, partId) : [])
+    .filter((id) => explicitIds === undefined || explicitIds.includes(id));
 
   const usePartScope = partId !== null && partIds.length > 0;
   const strategy: KnowledgeStrategy = usePartScope ? getKnowledgeStrategy() : "rag";

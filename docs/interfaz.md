@@ -40,18 +40,18 @@ flowchart LR
 - **Audiencia**: estudiantes inscritos y activos en el curso.
 - **Autenticación**:
   - Al cargar la página se consulta `GET /api/session`.
-  - Si no existe sesión activa, se presenta `StudentLoginForm` con ejemplo de formato (`12.345.678-5`), verificación preventiva de formato y dígito verificador en [`lib/ui/rut.ts`](../lib/ui/rut.ts), y envío a `POST /api/session` (el servidor mantiene la autoridad final y sus mensajes de error se muestran íntegramente).
+  - Si no existe sesión activa, se presenta `StudentLoginForm` con ejemplo de formato (`12.345.678-5`), verificación preventiva de formato y dígito verificador en [`lib/ui/rut.ts`](../lib/ui/rut.ts) (que reutiliza las reglas del servidor de [`lib/students/rut.ts`](../lib/students/rut.ts)), y envío a `POST /api/session` (el servidor mantiene la autoridad final y sus mensajes de error se muestran íntegramente).
 - **Secciones con sesión iniciada**:
   1. **Encabezado (`StudentHeader`)**: identifica la plataforma `SMAE`, el nombre completo del estudiante, su RUT formateado con puntos (`rutDisplay`) y el botón **Cerrar sesión** (`DELETE /api/session`).
   2. **Área de consultas académicas**: envía las preguntas del estudiante a `POST /api/student/consulta`. Por cada respuesta (`StudentChatAnswer`) despliega:
      - El texto pedagógico adaptado.
      - La tarjeta de recomendación (`"Te recomendamos estudiar: <nombre>"` junto con su justificación).
      - Las fuentes documentales consultadas (nombre del archivo PDF y páginas).
-  3. **Panel "Tu progreso" (`StudentProgressPanel`)**: obtiene el avance inicial desde `GET /api/student/progress` y lo actualiza automáticamente con el campo `progress` de cada consulta. Agrupa los conceptos por parte del curso y traduce las clases AHA! a lenguaje estudiantil mediante [`lib/ui/student-view.ts`](../lib/ui/student-view.ts):
+  3. **Panel "Tu progreso" (`StudentProgressPanel`)**: obtiene el avance inicial desde `GET /api/student/progress` y lo actualiza automáticamente con el campo `progress` de cada consulta. Si el avance no se puede obtener (por ejemplo, con los agentes detenidos), muestra el mensaje del servidor en vez de quedarse cargando. Agrupa los conceptos por parte del curso y traduce las clases AHA! a lenguaje estudiantil mediante [`lib/ui/student-view.ts`](../lib/ui/student-view.ts):
      - `bueno` → **Recomendado**
      - `neutral` → **Estudiado**
      - `malo` → **Bloqueado** (indicando `Requiere: …` con los nombres de los prerrequisitos pendientes)
-- **Aislamiento de la vista**: la interfaz estudiantil omite selectores de modo o de modelo, carga de archivos, diálogos de token, nombres internos de agentes, trazas MAPE-K y enlaces hacia `/admin`.
+- **Aislamiento de la vista**: la interfaz estudiantil omite selectores de modo o de modelo, carga de archivos, diálogos de token, nombres internos de agentes, trazas MAPE-K y enlaces hacia `/admin`. El título de la pestaña y la descripción ([`app/layout.tsx`](../app/layout.tsx)) tampoco nombran a los agentes ni al LLM; las páginas `/admin*` usan su propio título desde [`app/admin/layout.tsx`](../app/admin/layout.tsx).
 
 ### 3.2. `/admin` — Administración de LLM y agentes
 

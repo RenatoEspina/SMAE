@@ -204,6 +204,29 @@ test("GET/POST /api/admin/students y PATCH/DELETE /api/admin/students/[rut] admi
   assert.equal(missingDelete.status, 404);
 });
 
+test("PATCH /api/admin/students/[rut] rechaza un cambio de RUT en el cuerpo en vez de ignorarlo", async () => {
+  const { PATCH } = await vite.ssrLoadModule("/app/api/admin/students/[rut]/route.ts");
+  const { getStudent } = await vite.ssrLoadModule("/lib/students/store.ts");
+  const patch = (body) => PATCH(
+    new Request("http://localhost/api/admin/students/20456789-1", {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    }),
+    { params: Promise.resolve({ rut: "20456789-1" }) },
+  );
+
+  const changed = await patch({ rut: "11111111-1", name: "Otro Nombre" });
+  assert.equal(changed.status, 400);
+  assert.deepEqual(await changed.json(), { error: "El RUT de un estudiante no se puede modificar." });
+  assert.equal(getStudent("20456789-1")?.name, "Camila Rojas Soto");
+
+  // The same RUT, in any accepted format, is not a change.
+  const same = await patch({ rut: "20.456.789-1", name: "Camila Rojas" });
+  assert.equal(same.status, 200);
+  assert.equal((await same.json()).name, "Camila Rojas");
+});
+
 test("GET y DELETE /api/admin/students/[rut]/progress obtienen y reinician el progreso de un estudiante", async () => {
   const stub = await startStub((req, res) => {
     if (req.url === "/dominio" && req.method === "GET") {

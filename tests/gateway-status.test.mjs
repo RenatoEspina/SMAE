@@ -242,31 +242,6 @@ test("la etiqueta distingue embeddings habilitados de disponibles", async () => 
   assert.equal(embeddingStatusLabel(true, false), "embeddings no disponibles");
 });
 
-test("RAG o CAG sin documentos seleccionados piden seleccionar uno", async () => {
-  const { knowledgeHint } = await vite.ssrLoadModule("/lib/ui/knowledge-status.ts");
-  assert.equal(
-    knowledgeHint("rag", 0),
-    "Selecciona al menos un documento para usar RAG. Mientras tanto, el chat responderá sin consultar los PDF.",
-  );
-  assert.equal(
-    knowledgeHint("cag", 0),
-    "Selecciona al menos un documento para usar CAG. Mientras tanto, el chat responderá sin consultar los PDF.",
-  );
-});
-
-test("las pistas de modo existentes se conservan con documentos seleccionados", async () => {
-  const { knowledgeHint } = await vite.ssrLoadModule("/lib/ui/knowledge-status.ts");
-  assert.equal(
-    knowledgeHint("rag", 1),
-    "RAG combina embeddings semánticos y coincidencia léxica para recuperar los fragmentos más relacionados.",
-  );
-  assert.equal(
-    knowledgeHint("cag", 2),
-    "CAG reutiliza el contexto documental en orden y lo trunca si supera el límite configurado.",
-  );
-  assert.equal(knowledgeHint("none", 0), "El chat responderá sin consultar los PDF.");
-});
-
 test("el estado de /admin usa la etiqueta centralizada de embeddings", async () => {
   const { readFile } = await import("node:fs/promises");
   const cards = await readFile(path.join(root, "components/admin/status-cards.tsx"), "utf8");

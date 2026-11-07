@@ -162,7 +162,7 @@ El gestor web expone `GET /api/health` en el puerto 3000 ([app/api/health/route.
 ```
 
 - Si los embeddings fallan (`available: false`), el gestor continúa operando con búsqueda léxica BM25/TF-IDF.
-- Si los agentes no responden (`ok: false`), el chat directo continúa funcionando normalmente.
+- Si los agentes no responden (`ok: false`), la prueba del modelo de `/admin` (`POST /api/chat`) sigue funcionando, pero el chat del estudiante responde «El asistente no está disponible en este momento.» y el panel «Tu progreso» muestra un aviso.
 
 ### Pasarela de agentes: `GET :8090/health`
 

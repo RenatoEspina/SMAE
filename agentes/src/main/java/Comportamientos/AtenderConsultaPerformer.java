@@ -317,12 +317,16 @@ public class AtenderConsultaPerformer extends Behaviour {
         return r;
     }
 
+    /**
+     * Razón de la recomendación. Llega tal cual al chat del estudiante, así que usa lenguaje de estudio
+     * y no la jerga de AHA (clases bueno/neutral/malo, colores de enlace).
+     */
     private static String razon(AlineacionBdis.Decision decision, Concepto recomendado, ConceptoClasificado pregunta) {
         if (AlineacionBdis.SUGERIR_PRERREQUISITO.equals(decision.skill()) && pregunta != null) {
-            return "Para entender '" + pregunta.concepto().nombre() + "' te falta '" + recomendado.nombre()
-                    + "', un prerrequisito que ya puedes estudiar (concepto bueno).";
+            return "Para entender '" + pregunta.concepto().nombre() + "' te conviene estudiar antes '" + recomendado.nombre()
+                    + "': ya cumples lo necesario para abordarlo.";
         }
-        return "'" + recomendado.nombre() + "' es un concepto bueno (azul en AHA): cumples sus prerrequisitos y aún no lo estudias.";
+        return "'" + recomendado.nombre() + "' es el siguiente tema recomendado: ya cumples sus prerrequisitos y aún no lo estudias.";
     }
 
     private void abandonar() {

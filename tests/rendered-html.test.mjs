@@ -36,4 +36,6 @@ test("renders development preview metadata", async () => {
   assert.doesNotMatch(html, /Chat directo/i);
   assert.doesNotMatch(html, /MAPE-K/i);
   assert.doesNotMatch(html, /\/admin\b/);
+  // S1: the student chat (title and description included) does not refer to the agents.
+  assert.doesNotMatch(html, /\bagentes?\b|multi-?agente|vLLM/i);
 });
