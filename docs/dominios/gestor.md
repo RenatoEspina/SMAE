@@ -4,23 +4,42 @@ Este documento describe la arquitectura modular del gestor web de SMAE ubicado e
 
 ## Diagrama de dependencias entre dominios
 
-El gestor está estructurado en módulos desacoplados bajo `lib/`, expuestos mediante rutas en `app/api/` y consumidos por la interfaz en `app/page.tsx`:
+El gestor está estructurado en módulos desacoplados bajo `lib/`, expuestos mediante rutas en `app/api/` y consumidos por las tres interfaces web (`/`, `/admin`, `/admin/estudiantes`):
 
 ```mermaid
 flowchart TD
-    UI["Interfaz de Usuario<br/>(app/page.tsx, components/*)"] --> API["Rutas HTTP<br/>(app/api/*)"]
+    UI["Interfaces Web<br/>(app/page.tsx, app/admin/**, components/**)"] --> API["Rutas HTTP<br/>(app/api/**)"]
+    API --> CONTRACTS["Contratos compartidos<br/>(lib/smae/contracts.ts)"]
     API --> HTTP["Seguridad y Request<br/>(lib/http)"]
+    API --> STUDENTS["Estudiantes y RUT<br/>(lib/students)"]
+    API --> SESSION["Sesiones HMAC<br/>(lib/session)"]
+    API --> COURSE["Curso, estrategia y progreso<br/>(lib/course)"]
     API --> DOCS["Documentos RAG/CAG<br/>(lib/documents)"]
     API --> EMBED["Embeddings<br/>(lib/embeddings)"]
     API --> LLM["Modelos e Inferencia<br/>(lib/llm)"]
     API --> AGENTS["Cliente Agentes JADE<br/>(lib/agents)"]
+    SESSION --> STUDENTS
+    COURSE --> CONTRACTS
     DOCS --> EMBED
     DOCS --> LLM
     AGENTS --> DOCS
     LLM --> EXT_VLLM["Servicio vLLM / Ollama<br/>(/v1/chat/completions)"]
     EMBED --> EXT_EMBED["Servicio Embeddings<br/>(/v1/embeddings, /api/embed)"]
-    AGENTS --> EXT_JADE["Gateway Agentes C1<br/>(:8090/consultas, :8090/health)"]
+    AGENTS --> EXT_JADE["Gateway Agentes C1<br/>(:8090/consultas, /dominio, /estudiantes, /health)"]
 ```
+
+## Dominio de estudiantes y sesiones (`lib/students`, `lib/session`, `lib/course`)
+
+### Responsabilidad
+Gestiona la normalización y validación módulo 11 de RUT chilenos, el almacén en memoria de estudiantes, la emisión y verificación en tiempo constante de cookies de sesión firmadas con Web Crypto (`crypto.subtle`), la estrategia documental del curso (`rag` o `cag`) y el armado del progreso por parte del curso.
+
+### Archivos principales y exportaciones públicas
+- [`lib/smae/contracts.ts`](../../lib/smae/contracts.ts): Tipos y constantes compartidas entre backend y frontend (`COURSE_WORKSPACE_ID`, `SESSION_COOKIE_NAME`, `DEFAULT_SESSION_TTL_SECONDS`, `Student`, `SessionResponse`, `CourseDomain`, `StudentModel`, `StudentProgressResponse`, `StudentConsultaResponse`, `CourseDocument`, `AdminCourseResponse`, `KnowledgeSettings`).
+- [`lib/students/rut.ts`](../../lib/students/rut.ts): `computeRutCheckDigit`, `normalizeRut`, `isValidRut`, `formatRut`.
+- [`lib/students/store.ts`](../../lib/students/store.ts): Almacén en memoria precargado con los seis estudiantes de prueba de S3 (`listStudents`, `getStudent`, `createStudent`, `updateStudent`, `deleteStudent`, `StudentStoreError`).
+- [`lib/session/index.ts`](../../lib/session/index.ts): Firma y verificación de la cookie `smae_session` (`signSessionToken`, `verifySessionToken`, `readSessionFromRequest`, `buildSessionCookie`, `buildClearSessionCookie`, `getSessionTtlSeconds`, `isSecureRequest`).
+- [`lib/course/knowledge.ts`](../../lib/course/knowledge.ts): Estado en memoria de la estrategia documental del curso (`getKnowledgeStrategy`, `getKnowledgeSettings`, `setKnowledgeStrategy`, con valor inicial `"rag"`).
+- [`lib/course/progress.ts`](../../lib/course/progress.ts): Construcción de `StudentProgressResponse` a partir de `CourseDomain` y el listado de conceptos clasificados (`buildStudentProgress`, `fallbackDomainFromConcepts`, `resolveConceptPartId`).
 
 ## Dominio de documentos y recuperación (`lib/documents`)
 
@@ -31,10 +50,10 @@ Gestiona la extracción, partición en fragmentos (chunking), almacenamiento en 
 - [`config.ts`](../../lib/documents/config.ts): Configuración y lectura de variables de entorno mediante `getDocumentConfig()` y saneamiento de nombres con `safeDocumentName()`.
 - [`pdf.ts`](../../lib/documents/pdf.ts): Extracción de texto con `unpdf` y vectorización inicial mediante `indexPdf(data, originalName, sizeBytes)`.
 - [`chunking.ts`](../../lib/documents/chunking.ts): Partición de texto en fragmentos continuos con `createChunks()` y normalización con `normalizeExtractedPages()`.
-- [`store.ts`](../../lib/documents/store.ts): Almacén de documentos en memoria por espacio de trabajo con desalojo LRU y caché CAG (`addDocument`, `getDocuments`, `listDocuments`, `removeDocument`, `getCachedCagContext`, `setCachedCagContext`, `clearCagCache`).
+- [`store.ts`](../../lib/documents/store.ts): Almacén de documentos en memoria por espacio de trabajo con desalojo LRU, filtrado de identificadores por parte del curso (`listDocumentIdsByPart`) y caché CAG (`addDocument`, `getDocuments`, `listDocuments`, `listDocumentIdsByPart`, `removeDocument`, `getCachedCagContext`, `setCachedCagContext`, `clearCagCache`).
 - [`retrieval.ts`](../../lib/documents/retrieval.ts): Motor de búsqueda y generación de contexto mediante `buildKnowledgeContext(workspaceId, mode, query, ids)`.
 - [`prompt.ts`](../../lib/documents/prompt.ts): Inyección controlada de contexto documental en el historial de mensajes mediante `withKnowledge()`.
-- [`types.ts`](../../lib/documents/types.ts): Definiciones de `IndexedDocument`, `DocumentChunk`, `KnowledgeContext` y `KnowledgeSource`.
+- [`types.ts`](../../lib/documents/types.ts): Definiciones de `IndexedDocument` y `DocumentSummary` (ambos con `partId` opcional), `DocumentChunk`, `KnowledgeContext` y `KnowledgeSource`.
 
 ### Extracción de PDF y partición en fragmentos
 La extracción en [`pdf.ts`](../../lib/documents/pdf.ts) procesa el archivo binario utilizando `unpdf`. Si el texto extraído suma menos de 20 caracteres, se rechaza indicando la necesidad de OCR. El texto resultante se limpia y se fragmenta en [`chunking.ts`](../../lib/documents/chunking.ts):
@@ -151,21 +170,17 @@ Implementar el cliente de comunicación con el gateway HTTP de los agentes JADE 
 
 ### Archivos y exportaciones
 - [`config.ts`](../../lib/agents/config.ts): `getAgentsConfig()` (`baseUrl`, `timeoutMs`).
-- [`client.ts`](../../lib/agents/client.ts): Cliente HTTP (`sendConsulta`, `checkAgents`, `AgentsGatewayError`).
-- [`types.ts`](../../lib/agents/types.ts): Tipos del contrato C1 (`ConsultaRequest`, `ConsultaResponse`, `ConceptLink`, `AgentAction`, `AgentTraceStep`, `AgentsHealth`).
+- [`client.ts`](../../lib/agents/client.ts): Cliente HTTP (`sendConsulta`, `checkAgents`, `getDomain`, `getStudentModel`, `resetStudentModel`, `clearDomainCache`, `AgentsGatewayError`).
+- [`types.ts`](../../lib/agents/types.ts): Tipos del contrato C1 (`ConsultaRequest`, `ConsultaResponse`, `ConceptLink` con `partId` opcional, `AgentAction`, `AgentTraceStep`, `AgentsHealth`).
 - [`parse.ts`](../../lib/agents/parse.ts): Decodificación defensiva sin excepciones (`parseAgentsHealth`, `parseAgentsHealthField`, `parseConsultaResponse`, `groupTraceByAgent`).
-- [`student.ts`](../../lib/agents/student.ts): Gestión del identificador de estudiante (`resolveStudentId`, `generateStudentId`, `isValidStudentId`).
 
 ### Configuración e integración C1
 - URL base: `SMAE_AGENTS_URL` (predeterminado `http://127.0.0.1:8090`).
 - Tiempo de espera: `SMAE_AGENTS_TIMEOUT_MS` (predeterminado 130.000 ms, rango 100 – 600.000 ms). Este margen supera los 120 segundos del temporizador interno del gateway JADE (`SMAE_CONSULTA_TIMEOUT_MS`), garantizando que sea el propio gateway quien emita el error 504 si se agota el tiempo.
-- `sendConsulta(consulta)`: Transmite la consulta en formato JSON a `POST /consultas`. Si la llamada es exitosa, entrega la respuesta sin alterar para que la ruta proxy la retransmita directamente. Mapea fallas de conexión a 503 y demoras a 504.
+- `sendConsulta(consulta)`: Transmite la consulta en formato JSON a `POST /consultas`. Mapea fallas de conexión a 503 y demoras a 504.
+- `getDomain()`: Consulta `GET /dominio` en el gateway y conserva en caché la estructura de partes y conceptos por 60 segundos por `baseUrl`.
+- `getStudentModel(studentId)` y `resetStudentModel(studentId)`: Consultan (`GET`) o reinician (`DELETE`) el modelo de usuario en `/estudiantes/{studentId}/modelo`.
 - `checkAgents(signal)`: Consulta `GET /health` en el gateway para conocer el estado de los agentes (`orientador`, `modelo-estudiante`, `tutor`) y el curso activo.
-
-### Identificador de estudiante y límites
-- Patrón del identificador: `^[A-Za-z0-9_-]{3,80}$` (`STUDENT_ID_PATTERN`).
-- Longitud máxima de pregunta: 4.000 caracteres (`MAX_QUESTION_CHARS`).
-- `resolveStudentId`: Recupera el identificador persistido en el almacenamiento local del navegador (`smae.student-id`). Si no existe o contiene caracteres indebidos, genera uno nuevo con prefijo legible (`estudiante-` seguido de 8 caracteres hexadecimales) y lo almacena tolerando posibles restricciones de almacenamiento.
 
 ## Dominio de utilidades HTTP y seguridad (`lib/http`)
 
@@ -184,55 +199,43 @@ Todas las rutas del gestor se ejecutan en modo dinámico forzado (`dynamic = "fo
 
 | Ruta | Método | Validaciones principales | Dominios utilizados | Códigos HTTP |
 |---|---|---|---|---|
-| `/api/chat` | POST | Autenticación `APP_TOKEN`. Mensaje 1..12.000 chars. Historial $\le$ 20 ítems y $\le$ 8.000 chars (4.000 con RAG/CAG). Modo `"none" \| "rag" \| "cag"`. Workspace requerido si modo $\ne$ `"none"`. | `lib/llm`, `lib/documents`, `lib/http` | 200, 400, 401, 409, 413, 500, 502, 504 |
-| `/api/documents` | GET | Autenticación `APP_TOKEN`. Encabezado `x-workspace-id` válido. | `lib/documents`, `lib/http` | 200, 400, 401 |
-| `/api/documents` | POST | Autenticación. Encabezado `x-workspace-id`. Formulario multipart/form-data con archivo PDF no vacío $\le$ 10 MB. Límite de 10 docs por espacio. | `lib/documents`, `lib/http` | 201, 400, 401, 409, 413, 415, 422 |
-| `/api/documents` | DELETE | Autenticación. Encabezado `x-workspace-id`. Parámetro `?id=` con patrón de 16..100 chars. Existencia del documento. | `lib/documents`, `lib/http` | 200, 400, 401, 404 |
+| `/api/session` | POST, GET, DELETE | POST valida RUT módulo 11 y estudiante activo; GET verifica firma HMAC-SHA-256 y expiración de `smae_session`; DELETE limpia la cookie. Nunca usa `APP_TOKEN`. | `lib/session`, `lib/students`, `lib/http` | 200, 400, 401 |
+| `/api/student/consulta` | POST | Exige sesión `smae_session` (nunca `APP_TOKEN`). Pregunta 1..4.000 chars. Usa `COURSE_WORKSPACE_ID` y omite traza, acción y nombres de agentes. | `lib/session`, `lib/agents`, `lib/course` | 200, 400, 401, 502, 503, 504 |
+| `/api/student/progress` | GET | Exige sesión `smae_session`. Construye `StudentProgressResponse` desde `/dominio` y `/estudiantes/{rut}/modelo`. | `lib/session`, `lib/agents`, `lib/course` | 200, 401, 502, 503, 504 |
+| `/api/admin/students` | GET, POST | Exige `APP_TOKEN`. POST valida RUT, nombre (1..120 chars), correo opcional y unicidad. | `lib/students`, `lib/http` | 200, 201, 400, 401, 409 |
+| `/api/admin/students/[rut]` | PATCH, DELETE | Exige `APP_TOKEN`. Actualiza o elimina estudiante por RUT. | `lib/students`, `lib/http` | 200, 400, 401, 404 |
+| `/api/admin/students/[rut]/progress` | GET, DELETE | Exige `APP_TOKEN`. Consulta o reinicia el progreso del estudiante en el gateway. | `lib/students`, `lib/agents`, `lib/course`, `lib/http` | 200, 400, 401, 404, 502, 503, 504 |
+| `/api/admin/course` | GET | Exige `APP_TOKEN`. Devuelve el dominio del gateway más la cantidad de documentos por parte. | `lib/agents`, `lib/documents`, `lib/http` | 200, 401, 502, 503, 504 |
+| `/api/admin/documents` | GET, POST | Exige `APP_TOKEN`. POST recibe `file` (PDF $\le$ 10 MB) y `partId` validado contra `/dominio`, e indexa en `COURSE_WORKSPACE_ID`. | `lib/documents`, `lib/agents`, `lib/course`, `lib/http` | 200, 201, 400, 401, 409, 413, 415, 422, 503 |
+| `/api/admin/documents/[id]` | DELETE | Exige `APP_TOKEN`. Elimina un documento del curso en `COURSE_WORKSPACE_ID`. | `lib/documents`, `lib/http` | 200, 400, 401, 404 |
+| `/api/admin/knowledge` | GET, PUT | Exige `APP_TOKEN`. Consulta o actualiza la estrategia documental del curso (`"rag"` \| `"cag"`). | `lib/course`, `lib/http` | 200, 400, 401 |
+| `/api/chat` | POST | Autenticación `APP_TOKEN`. Mensaje 1..12.000 chars. Historial $\le$ 20 ítems. Modo `"none" \| "rag" \| "cag"`. | `lib/llm`, `lib/documents`, `lib/http` | 200, 400, 401, 409, 413, 500, 502, 504 |
 | `/api/health` | GET | Autenticación `APP_TOKEN`. Sondeo paralelo con límite de 5 s hacia LLM, embeddings y agentes. | `lib/llm`, `lib/embeddings`, `lib/agents`, `lib/http` | 200, 401, 503 |
 | `/api/config` | GET | Sin restricciones. Consulta configuración pública activa de LLM y embeddings. | `lib/llm`, `lib/embeddings` | 200, 500 |
-| `/api/rag/search` (C2) | POST | Autenticación. Encabezado `x-workspace-id`. Cuerpo con `query` de 1..4.000 chars y lista opcional `documentIds`. | `lib/documents`, `lib/http` | 200, 400, 401, 500 |
-| `/api/agents/consulta` (C3) | POST | Autenticación. `studentId` (3..80 chars). `question` (1..4.000 chars). `x-workspace-id` opcional (si falta, no aplica RAG). | `lib/agents`, `lib/http` | 200, 400, 401, 502, 503, 504 |
+| `/api/rag/search` (C2) | POST | Autenticación `APP_TOKEN`. Encabezado `x-workspace-id`. Cuerpo con `query` (1..4.000 chars), `partId` opcional (`^[a-z0-9-]{1,40}$`) y `documentIds`. Devuelve `strategy`, `scope` y `partId`. | `lib/documents`, `lib/course`, `lib/http` | 200, 400, 401, 500 |
+| `/api/agents/consulta` (C3) | POST | Autenticación `APP_TOKEN` (uso administrativo). `studentId` (3..80 chars). `question` (1..4.000 chars). Retransmite respuesta íntegra con traza MAPE-K. | `lib/agents`, `lib/http` | 200, 400, 401, 502, 503, 504 |
 
-### Detalle de los contratos C2 y C3
-- **Contrato C2 (`POST /api/rag/search`)**: Invocado por el agente `tutor` de JADE. Reutiliza directamente la función `buildKnowledgeContext` del gestor. Devuelve el contexto textual y las citas recuperadas sin ejecutar inferencia generativa. Si no hay documentos o la búsqueda no arroja coincidencias, responde 200 con `context: ""` y `sources: []`.
-- **Contrato C3 (`POST /api/agents/consulta`)**: Actúa como proxy inverso seguro desde la interfaz hacia el gateway JADE. Retransmite la carga útil exacta y mapea excepciones de conectividad hacia respuestas explicativas para el estudiante.
+### Detalle de los contratos C2, C3 y rutas estudiantiles
+- **Contrato C2 (`POST /api/rag/search`)**: Invocado por el agente `tutor` de JADE. Si se recibe `partId` y existen documentos en esa parte, ejecuta `buildKnowledgeContext` con la estrategia configurada (`rag` o `cag`) y responde con `scope: "part"`. Si la parte no tiene documentos o no se indica `partId`, consulta todo el curso con `"rag"` (`scope: "course"`), o devuelve `scope: "none"` cuando el curso no tiene documentos.
+- **Consulta estudiantil (`POST /api/student/consulta`)**: Autenticada por sesión RUT (`smae_session`), invoca `sendConsulta` con `COURSE_WORKSPACE_ID` y devuelve `StudentConsultaResponse` sin trazas ni nombres de agentes.
+- **Contrato C3 (`POST /api/agents/consulta`)**: Reservado para pruebas administrativas en `/admin` bajo `APP_TOKEN`, conserva la respuesta completa de C1 incluyendo la traza MAPE-K.
 
-## Interfaz de usuario (UI)
+## Interfaces de usuario (UI)
 
-La interfaz es una aplicación React de página única construida sobre Next.js App Router:
-
-### Contenedor principal: [`app/page.tsx`](../../app/page.tsx)
-Actúa como controlador principal y gestor de estado. Administra:
-- Persistencia de tokens en `localStorage` (`llm-bridge.app-token`) y espacios de trabajo (`llm-bridge.workspace-id`).
-- Selector de modo de atención (`attentionMode`), alternando entre las modalidades sin mezclar historiales.
-- Carga de archivos PDF y diálogo de configuración de credenciales.
-- Sondeo periódico del estado de conexión a través de `/api/health`.
-
-### Los dos modos de atención
-1. **Agentes SMAE**: Modalidad por defecto orientada a la tutoría adaptativa. Utiliza el identificador del estudiante para consultar `POST /api/agents/consulta`. Muestra recomendaciones conceptuales personalizadas, estado del modelo pedagógico y trazas de razonamiento.
-2. **Chat directo**: Modalidad de conversación directa con el modelo de lenguaje configurado (`POST /api/chat`). Permite seleccionar estrategias de conocimiento (`rag`, `cag`, o `none`) y despliega métricas de inferencia (latencia y tokens por segundo).
-
-### Componentes de presentación (`components/smae/*`)
-- [`agent-result.tsx`](../../components/smae/agent-result.tsx): Renderiza el resultado emitido por los agentes, integrando la acción decidida, el concepto abordado, la recomendación y los componentes subordinados.
-- [`agents-status-pill.tsx`](../../components/smae/agents-status-pill.tsx): Insignia visual que reporta la disponibilidad del gateway de agentes y la cantidad de conceptos del curso.
-- [`concept-map.tsx`](../../components/smae/concept-map.tsx): Lista de conceptos del curso con anotación visual según el estándar AHA!:
-  - Azul (`bueno`): concepto recomendado cuyos prerrequisitos están satisfechos.
-  - Morado (`neutral`): concepto ya estudiado o visitado.
-  - Negro (`malo`): concepto no recomendado por prerrequisitos pendientes.
-- [`mapek-trace.tsx`](../../components/smae/mapek-trace.tsx): Elemento colapsable `<details>` que expone la secuencia de fases MAPE-K (Monitorear, Analizar, Planificar, Ejecutar) agrupadas por agente (`orientador`, `modelo-estudiante`, `tutor`).
-- [`source-pills.tsx`](../../components/smae/source-pills.tsx): Etiquetas interactivas con el nombre del documento y rango de páginas consultadas.
-
-### Primitivas visuales y helpers de vista
-- `components/ui/*`: Primitivas de interfaz basadas en componentes de Base UI y Radix UI con estilos Tailwind CSS (`Button`, `Dialog`, `Select`, `Textarea`, `Card`).
-- [`lib/ui/agents-view.ts`](../../lib/ui/agents-view.ts): Funciones de formateo textual para estados de agentes, etiquetas de acciones (`RECOMENDAR_CONCEPTO`, `SUGERIR_PRERREQUISITO`, `RESPONDER`) y fases MAPE-K.
-- [`lib/ui/knowledge-status.ts`](../../lib/ui/knowledge-status.ts): Generación de textos explicativos y mensajes de ayuda para las opciones RAG y CAG.
+Las tres interfaces web (`/`, `/admin`, `/admin/estudiantes`), su paleta blanca y azul y sus componentes en `components/student/*`, `components/admin/*` y `components/smae/*` se documentan en detalle en [`docs/interfaz.md`](../interfaz.md).
 
 ## Pruebas automatizadas y entorno Vite (`tests/`)
 
 ### Archivos de pruebas agrupados por dominio
 El conjunto de pruebas automatizadas está escrito en JavaScript estándar con el ejecutor nativo `node:test`:
 
-- **Documentos y RAG**:
+- **Estudiantes, Sesiones y Rutas de Gestión**:
+  - [`students.test.mjs`](../../tests/students.test.mjs): Normalización, validación módulo 11 y formato de RUT, junto con el almacén de estudiantes en memoria.
+  - [`session.test.mjs`](../../tests/session.test.mjs): Ciclo de sesión (`POST`/`GET`/`DELETE /api/session`), firma HMAC-SHA-256, rechazo de firmas adulteradas, expiración, estudiantes inactivos y bandera `Secure`.
+  - [`student-api.test.mjs`](../../tests/student-api.test.mjs): Separación de autenticación estudiantil, `/api/student/consulta` (sin traza ni nombres de agentes), `/api/student/progress` y cliente de dominio/modelo.
+  - [`admin-api.test.mjs`](../../tests/admin-api.test.mjs): Separación de autenticación administrativa y cobertura de todas las rutas `/api/admin/**`.
+- **Documentos y Recuperación por Partes del Curso**:
+  - [`course-retrieval.test.mjs`](../../tests/course-retrieval.test.mjs): Asociación de documentos a `partId` y recuperación C2 por parte (`scope: "part"`), fallback al curso (`scope: "course"`) y curso vacío (`scope: "none"`).
   - [`documents.test.mjs`](../../tests/documents.test.mjs): Comprueba la extracción de PDF, partición en fragmentos y el almacén con desalojo LRU.
   - [`retrieval-quality.test.mjs`](../../tests/retrieval-quality.test.mjs): Evalúa la precisión del ranking híbrido y la fusión RRF frente a consultas directas y distractores.
   - [`rag-no-results.test.mjs`](../../tests/rag-no-results.test.mjs): Comprueba el comportamiento cuando una consulta documental no arroja coincidencias.

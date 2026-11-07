@@ -93,8 +93,10 @@ La configuración del sistema se distribuye en tres niveles según el consumidor
 | `EMBEDDING_BASE_URL` | Gestor | `http://127.0.0.1:11434` | Endpoint del servicio Ollama para embeddings. |
 | `EMBEDDING_MODEL` | Gestor | `qwen3-embedding:4b` | Modelo para calcular representaciones vectoriales de chunks. |
 | `EMBEDDING_TIMEOUT_MS` | Gestor | `30000` | Tiempo límite en ms para peticiones de embeddings. |
-| `APP_TOKEN` | Gestor | vacío | Clave Bearer del gestor; si se define, protege los endpoints `/api/**`. |
-| `SMAE_AGENTS_URL` | Gestor | `http://127.0.0.1:8090` | Dirección de la pasarela de agentes para `/api/agents/consulta` y salud. |
+| `APP_TOKEN` | Gestor | vacío | Clave Bearer de administración del gestor (`/admin*`, `/api/admin/**`, `/api/chat`, `/api/agents/consulta`, `/api/health` y `/api/rag/search`). |
+| `SMAE_SESSION_SECRET` | Gestor | aleatorio por proceso (con aviso en consola) | Secreto HMAC-SHA-256 usado para firmar la cookie `smae_session` de sesión estudiantil. |
+| `SMAE_SESSION_TTL_SECONDS` | Gestor | `28800` | Duración en segundos de la sesión estudiantil por RUT (8 horas por defecto). |
+| `SMAE_AGENTS_URL` | Gestor | `http://127.0.0.1:8090` | Dirección de la pasarela de agentes para consultas, dominio, modelos y salud. |
 | `SMAE_AGENTS_TIMEOUT_MS` | Gestor | `130000` | Tiempo máximo de espera en el gestor antes de emitir error 504. |
 | `SMAE_AGENTS_HOST` | Agentes, `comandos.fish` | `127.0.0.1` | Dirección IP donde escucha la pasarela HTTP del JDK. |
 | `SMAE_AGENTS_PORT` | Agentes, `comandos.fish` | `8090` | Puerto TCP de la pasarela HTTP de agentes (contratos C1 y C3). |
@@ -123,10 +125,10 @@ Por seguridad, ningún puerto debe exponerse públicamente de forma directa. El 
 
 | Puerto | Protocolo | Proceso / Servicio | Variable de reemplazo | Propósito |
 |--------|-----------|--------------------|-----------------------|-----------|
-| `3000` | HTTP | Gestor web Next.js (Vite/workerd) | `PORT` | Interfaz de usuario y endpoints `/api/chat`, `/api/documents`, `/api/rag/search`, `/api/agents/consulta`. |
-| `8000` | HTTP | Inferencia generativa vLLM | Mapeo en [docker-compose.yml](../docker-compose.yml) | Servicio de generación OpenAI-compatible para el chat directo y el agente tutor. |
+| `3000` | HTTP | Gestor web Next.js (Vite/workerd) | `PORT` | Interfaces (`/`, `/admin`, `/admin/estudiantes`) y endpoints `/api/session`, `/api/student/*`, `/api/admin/*`, `/api/chat`, `/api/rag/search`, `/api/agents/consulta`. |
+| `8000` | HTTP | Inferencia generativa vLLM | Mapeo en [docker-compose.yml](../docker-compose.yml) | Servicio de generación OpenAI-compatible para el chat de prueba y los agentes. |
 | `11434`| HTTP | Ollama en CPU | Mapeo en [docker-compose.yml](../docker-compose.yml) | Generación de vectores para el módulo documental RAG (`/api/embed`). |
-| `8090` | HTTP | Pasarela de agentes (JDK HttpServer) | `SMAE_AGENTS_PORT` | Contratos C1 y C3: `GET /health` y `POST /consultas`. |
+| `8090` | HTTP | Pasarela de agentes (JDK HttpServer) | `SMAE_AGENTS_PORT` | Contratos C1 y C3: `GET /health`, `GET /dominio`, `GET/DELETE /estudiantes/{id}/modelo` y `POST /consultas`. |
 | `1099` | RMI / JADE| Contenedor principal de JADE | `SMAE_JADE_PORT` | Coordinación interna y paso de mensajes ACL entre agentes. |
 
 ### Archivos de estado y procesos

@@ -1,0 +1,158 @@
+import { AgentsGatewayError, getDomain, sendConsulta } from "@/lib/agents/client";
+import { MAX_QUESTION_CHARS, type AgentRecommendation, type ConceptLink, type LinkClass } from "@/lib/agents/types";
+import { buildStudentProgress, fallbackDomainFromConcepts, resolveConceptPartId } from "@/lib/course";
+import { errorResponse } from "@/lib/http/request";
+import { readSessionFromRequest } from "@/lib/session";
+import {
+  COURSE_WORKSPACE_ID,
+  type CourseDomain,
+  type StudentConsultaRequest,
+  type StudentConsultaResponse,
+  type StudentSource,
+} from "@/lib/smae/contracts";
+
+export const dynamic = "force-dynamic";
+
+const NO_SESSION_MESSAGE = "Inicia sesión con tu RUT.";
+const STUDENT_UNAVAILABLE_MESSAGE = "El asistente no está disponible en este momento.";
+const STUDENT_TIMEOUT_MESSAGE = "El asistente tardó demasiado en responder.";
+const STUDENT_GENERIC_ERROR_MESSAGE = "El asistente no pudo procesar tu consulta en este momento.";
+
+const LINK_CLASSES: readonly LinkClass[] = ["bueno", "neutral", "malo"];
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object" && !Array.isArray(value);
+}
+
+function scrubAgentNames(text: string): string {
+  return text
+    .replace(/\bmodelo-estudiante\b/giu, "asistente")
+    .replace(/\borientador\b/giu, "asistente")
+    .replace(/\btutor\b/giu, "asistente");
+}
+
+function parseConcepts(value: unknown): ConceptLink[] {
+  if (!Array.isArray(value)) return [];
+  const list: ConceptLink[] = [];
+  for (const item of value) {
+    if (!isRecord(item) || typeof item.id !== "string" || typeof item.name !== "string") continue;
+    if (typeof item.linkClass !== "string" || !(LINK_CLASSES as readonly string[]).includes(item.linkClass)) continue;
+    const missing = Array.isArray(item.missing)
+      ? item.missing.filter((id): id is string => typeof id === "string")
+      : [];
+    list.push({
+      id: item.id,
+      name: item.name,
+      ...(typeof item.partId === "string" ? { partId: item.partId } : {}),
+      linkClass: item.linkClass as LinkClass,
+      known: item.known === true,
+      missing,
+    });
+  }
+  return list;
+}
+
+function parseSources(value: unknown): StudentSource[] {
+  if (!Array.isArray(value)) return [];
+  const sources: StudentSource[] = [];
+  for (const item of value) {
+    if (
+      !isRecord(item) ||
+      typeof item.documentName !== "string" ||
+      typeof item.page !== "number" ||
+      typeof item.snippet !== "string"
+    ) {
+      continue;
+    }
+    sources.push({
+      documentName: item.documentName,
+      page: item.page,
+      ...(typeof item.pageEnd === "number" ? { pageEnd: item.pageEnd } : {}),
+      snippet: scrubAgentNames(item.snippet),
+    });
+  }
+  return sources;
+}
+
+function parseRecommendation(value: unknown): AgentRecommendation | null {
+  if (!isRecord(value)) return null;
+  if (typeof value.conceptId !== "string" || typeof value.name !== "string") return null;
+  return {
+    conceptId: value.conceptId,
+    name: value.name,
+    reason: typeof value.reason === "string" ? scrubAgentNames(value.reason) : "",
+  };
+}
+
+export async function POST(request: Request) {
+  const session = await readSessionFromRequest(request);
+  if (!session) {
+    return errorResponse(NO_SESSION_MESSAGE, 401);
+  }
+
+  let body: Partial<StudentConsultaRequest>;
+  try {
+    body = (await request.json()) as Partial<StudentConsultaRequest>;
+  } catch {
+    return errorResponse("El cuerpo de la petición no es JSON válido.", 400);
+  }
+  if (!body || typeof body !== "object") {
+    return errorResponse("El cuerpo de la petición no es JSON válido.", 400);
+  }
+
+  if (typeof body.question !== "string" || body.question.length > MAX_QUESTION_CHARS || !body.question.trim()) {
+    return errorResponse(`Escribe una pregunta de 1 a ${MAX_QUESTION_CHARS} caracteres.`, 400);
+  }
+  const question = body.question.trim();
+
+  try {
+    const raw = await sendConsulta({
+      studentId: session.student.rut,
+      question,
+      workspaceId: COURSE_WORKSPACE_ID,
+      documentIds: null,
+    });
+
+    const parsed: unknown = JSON.parse(raw);
+    if (!isRecord(parsed) || typeof parsed.answer !== "string") {
+      return errorResponse(STUDENT_GENERIC_ERROR_MESSAGE, 502);
+    }
+
+    const concepts = parseConcepts(parsed.concepts);
+    let domain: CourseDomain;
+    try {
+      domain = await getDomain();
+    } catch {
+      domain = fallbackDomainFromConcepts(concepts);
+    }
+
+    let concept: StudentConsultaResponse["concept"] = null;
+    if (isRecord(parsed.concept) && typeof parsed.concept.id === "string" && typeof parsed.concept.name === "string") {
+      const explicitPartId = typeof parsed.concept.partId === "string" ? parsed.concept.partId : null;
+      concept = {
+        id: parsed.concept.id,
+        name: parsed.concept.name,
+        partId: explicitPartId ?? resolveConceptPartId(parsed.concept.id, domain, concepts),
+      };
+    }
+
+    const responseBody: StudentConsultaResponse = {
+      answer: scrubAgentNames(parsed.answer),
+      concept,
+      recommendation: parseRecommendation(parsed.recommendation),
+      sources: parseSources(parsed.sources),
+      progress: buildStudentProgress(domain, concepts),
+    };
+
+    return Response.json(responseBody, { status: 200 });
+  } catch (error) {
+    if (error instanceof AgentsGatewayError) {
+      if (error.status === 503) return errorResponse(STUDENT_UNAVAILABLE_MESSAGE, 503);
+      if (error.status === 504) return errorResponse(STUDENT_TIMEOUT_MESSAGE, 504);
+      if (error.status >= 400 && error.status < 500) {
+        return errorResponse(scrubAgentNames(error.message), error.status);
+      }
+    }
+    return errorResponse(STUDENT_GENERIC_ERROR_MESSAGE, 502);
+  }
+}

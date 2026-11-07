@@ -47,6 +47,7 @@ function summaryFor(document: IndexedDocument): DocumentSummary {
   return {
     id: document.id,
     name: document.name,
+    ...(document.partId ? { partId: document.partId } : {}),
     sizeBytes: document.sizeBytes,
     pages: document.pages,
     characters: document.characters,
@@ -65,6 +66,15 @@ export function listDocuments(workspaceId: string): DocumentSummary[] {
   return [...workspace.values()]
     .sort((left, right) => right.createdAt - left.createdAt)
     .map(summaryFor);
+}
+
+export function listDocumentIdsByPart(workspaceId: string, partId: string): string[] {
+  const workspace = existingWorkspace(workspaceId);
+  if (!workspace) return [];
+
+  return [...workspace.values()]
+    .filter((document) => document.partId === partId)
+    .map((document) => document.id);
 }
 
 export function addDocument(workspaceId: string, document: IndexedDocument): DocumentSummary {

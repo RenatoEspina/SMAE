@@ -128,7 +128,15 @@ const consultaPost = (body, headers = {}) => new Request("http://localhost/api/a
   body: typeof body === "string" ? body : JSON.stringify(body),
 });
 
-const EMPTY_RAG = { context: "", sources: [], embeddingUsed: false, truncated: false };
+const EMPTY_RAG = {
+  context: "",
+  sources: [],
+  embeddingUsed: false,
+  truncated: false,
+  strategy: "rag",
+  scope: "none",
+  partId: null,
+};
 
 // ---------------------------------------------------------------------------
 // Shared request helper extracted from the chat route.
@@ -249,7 +257,13 @@ test("C2 devuelve el contexto y las fuentes de buildKnowledgeContext", async () 
     const response = await POST(ragPost({ query, documentIds: [documentId] }, headers));
     assert.equal(response.status, 200);
     const body = await response.json();
-    assert.deepEqual(Object.keys(body).sort(), ["context", "embeddingUsed", "sources", "truncated"]);
+    assert.deepEqual(
+      Object.keys(body).sort(),
+      ["context", "embeddingUsed", "partId", "scope", "sources", "strategy", "truncated"],
+    );
+    assert.equal(body.strategy, "rag");
+    assert.equal(body.scope, "course");
+    assert.equal(body.partId, null);
     assert.equal(body.context, expected.text);
     assert.match(body.context, /secuencia finita de pasos/);
     assert.deepEqual(body.sources, JSON.parse(JSON.stringify(expected.sources)));

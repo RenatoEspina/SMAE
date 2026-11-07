@@ -30,6 +30,7 @@ export type AgentsHealth =
 export interface ConceptLink {
   id: string;
   name: string;
+  partId?: string;
   linkClass: LinkClass;
   known: boolean;
   missing: string[];
@@ -56,7 +57,7 @@ export interface ConsultaRequest {
 
 export interface ConsultaResponse {
   answer: string;
-  concept: { id: string; name: string } | null;
+  concept: { id: string; name: string; partId?: string | null } | null;
   action: AgentAction;
   recommendation: AgentRecommendation | null;
   concepts: ConceptLink[];

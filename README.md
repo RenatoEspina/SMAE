@@ -31,7 +31,7 @@ npm run dev                # gestor en http://127.0.0.1:3000
 > **Conflicto de puerto en Ollama (puerto 11434):**
 > Si el sistema host ya ejecuta un servicio Ollama (por ejemplo, el servicio systemd `ollama.service`), este mantiene ocupado `127.0.0.1:11434`, impidiendo que el contenedor Ollama de Docker compose pueda enlazar el puerto. `./comandos.fish` (`vllm`, `ollama` y `embeddings`) detecta esta colisión y se detiene con error. La solución consiste en detener el servicio host con `sudo systemctl stop ollama` o liberar el puerto 11434 de otra manera antes de ejecutar `./comandos.fish`.
 
-Abre `http://127.0.0.1:3000`. El modo **Agentes SMAE** viene seleccionado: agrega un PDF del curso, selecciónalo y escribe una pregunta.
+Abre `http://127.0.0.1:3000` para ingresar al chat estudiantil iniciando sesión con un RUT de prueba (por ejemplo `11.111.111-1`), o abre `http://127.0.0.1:3000/admin` y `http://127.0.0.1:3000/admin/estudiantes` para administrar el modelo, los agentes, los estudiantes y los PDF de cada parte del curso.
 
 Para comprobar que todo responde:
 
@@ -45,18 +45,18 @@ Para comprobar que todo responde:
 ```text
 Navegador
    │
-   ▼
-Gestor web :3000
-   ├── /api/chat ──────────────────────────────► vLLM :8000      (chat directo)
-   ├── /api/documents ── embeddings ───────────► Ollama :11434
-   ├── /api/rag/search  ◄─────────────┐                          (C2)
-   └── /api/agents/consulta ──► Gateway de agentes :8090         (C3 → C1)
-                                      │ O2A, una consulta a la vez
-                                      ▼
-                                orientador ◄──► modelo-estudiante
-                                      ▲
-                                      └──► tutor ──► vLLM :8000
-                                             └─────► /api/rag/search
+   ├── / (estudiante, cookie smae_session)
+   │     ├── /api/session
+   │     ├── /api/student/consulta ───────────► Gateway de agentes :8090 (C1)
+   │     └── /api/student/progress ───────────► GET /dominio + /estudiantes/{rut}/modelo
+   │
+   └── /admin y /admin/estudiantes (administración, Bearer APP_TOKEN)
+         ├── /api/chat ───────────────────────► vLLM :8000
+         ├── /api/agents/consulta ────────────► POST :8090/consultas (C3 → C1)
+         ├── /api/admin/students, /course, /knowledge
+         └── /api/admin/documents ────────────► Ollama :11434 (embeddings)
+                                                  ▲
+   tutor (JADE) ──► POST /api/rag/search (C2) ────┘
 ```
 
 Cada agente corresponde a un modelo de AHA! y conserva la estructura de creencias BDIS y el ciclo MAPE-K (monitorear, analizar, planificar, ejecutar):
@@ -65,30 +65,51 @@ Cada agente corresponde a un modelo de AHA! y conserva la estructura de creencia
 |--------|-------------|----------|
 | `orientador` | Motor de adaptación | Recibe la consulta, coordina a los otros dos, clasifica cada concepto (`bueno`, `neutral`, `malo`) y decide la recomendación. |
 | `modelo-estudiante` | Modelo de usuario | Guarda por estudiante qué conceptos conoce y cuáles estudió, y registra cada estudio o duda. |
-| `tutor` | Modelo de dominio + RAG | Identifica el concepto, recupera fragmentos de los PDF con `/api/rag/search` y redacta la respuesta adaptada. |
+| `tutor` | Modelo de dominio + RAG | Identifica el concepto y su parte del curso, recupera fragmentos de los PDF con `/api/rag/search` y redacta la respuesta adaptada. |
 
 El detalle del mapeo AHA!, del dominio del curso y de las creencias BDIS está en [`agentes/README.md`](agentes/README.md).
 
-## Modos de la interfaz
+## Interfaces web (GUIs)
 
-| Modo | Qué envía | Qué muestra |
-|------|-----------|-------------|
-| **Agentes SMAE** (por defecto) | La pregunta, el identificador de estudiante y los PDF seleccionados a `/api/agents/consulta` | La respuesta, la acción y la recomendación, el mapa de conceptos con los colores AHA! (azul: recomendado; morado: ya estudiado; negro: aún no recomendado, con sus prerrequisitos), las fuentes y la traza MAPE-K por agente |
-| **Chat directo** | La conversación a `/api/chat`, sin agentes, con RAG, CAG o sin documentos | La respuesta del modelo, las fuentes y las métricas de inferencia |
+La aplicación se divide en tres interfaces con paleta blanca y azul. El detalle de pantallas, componentes y navegación se documenta en [`docs/interfaz.md`](docs/interfaz.md):
 
-El identificador de estudiante se guarda en el navegador (`localStorage`) y se genera uno por defecto. Los agentes guardan el modelo de usuario con ese identificador. La cabecera muestra el estado de los agentes junto al estado de la conexión.
+| Ruta | Audiencia | Autenticación | Qué ofrece |
+|------|-----------|---------------|------------|
+| `/` | Estudiante | Sesión por RUT (cookie `HttpOnly` `smae_session`) | Chat de estudio con respuesta adaptada, fuentes documentales, siguiente tema recomendado y panel «Tu progreso» por parte del curso (`Recomendado`, `Estudiado`, `Bloqueado`). No incluye chat libre ni expone nombres de agentes, acciones internas ni trazas MAPE-K. |
+| `/admin` | Administración técnica | `APP_TOKEN` (`Authorization: Bearer`) | Estado de vLLM, embeddings, gateway de agentes y estructura del curso; comandos operativos (`./comandos.fish …`); cuadro para probar el modelo (`/api/chat`) y cuadro para probar consultas a los agentes (`/api/agents/consulta`) con su traza MAPE-K completa. |
+| `/admin/estudiantes` | Administración académica | `APP_TOKEN` (`Authorization: Bearer`) | Gestión de estudiantes (listar, crear, editar, activar/desactivar y eliminar), consulta y reinicio del progreso por parte, carga y eliminación de PDF asignados a partes del curso (`smae-curso-principal`) y selector de estrategia documental (`rag` o `cag`). |
+
+Estudiantes de prueba precargados en memoria al iniciar el gestor:
+- `11.111.111-1` — Estudiante Demo (activo)
+- `20.456.789-1` — Camila Rojas Soto (activo)
+- `19.876.543-0` — Matías González Pérez (activo)
+- `21.345.678-4` — Valentina Muñoz Díaz (activo)
+- `18.765.432-7` — Benjamín Silva Torres (activo)
+- `22.333.444-K` — Inactivo Prueba (`active: false`)
+
+> [!WARNING]
+> **El RUT por sí solo es una credencial débil:**
+> Los números de RUT no son secretos. Este esquema de inicio de sesión solo con RUT está diseñado para pruebas y entornos controlados de laboratorio. Antes de exponer el sistema a una red abierta o entorno productivo, debe complementarse con una contraseña, código temporal (OTP) o proveedor de identidad institucional.
 
 ## Endpoints de integración
 
-| Contrato | Endpoint | Resumen |
-|----------|----------|---------|
+| Contrato / Grupo | Endpoint | Resumen |
+|------------------|----------|---------|
 | C1 | `GET :8090/health` (agentes) | `200` con los tres agentes y el dominio; `503` mientras alguno no está registrado. |
-| C1 | `POST :8090/consultas` (agentes) | `{studentId, question, workspaceId, documentIds}` → respuesta, concepto, acción, recomendación, mapa de conceptos, fuentes, `ragUsed`, traza y número de consulta. `400` si el cuerpo no es válido, `503` sin agentes, `504` si no responde dentro de `SMAE_CONSULTA_TIMEOUT_MS`. |
-| C2 | `POST /api/rag/search` (gestor) | Requiere `x-workspace-id` y, con `APP_TOKEN`, `Authorization: Bearer`. `{query, documentIds?}` → `{context, sources, embeddingUsed, truncated}` con la misma recuperación que el chat. `401` sin clave, `400` con workspace o cuerpo inválido. |
-| C3 | `POST /api/agents/consulta` (gestor) | Misma autenticación que el chat; `x-workspace-id` opcional (sin él no hay RAG). Reenvía a `POST /consultas` y devuelve el `200` tal cual. Gateway apagado: `503` "Los agentes no están disponibles. Inícialos con ./comandos.fish agentes."; tiempo agotado: `504`; un `4xx` del gateway conserva su estado y su error. |
-| — | `GET /api/health` (gestor) | Agrega el campo `agents` (`{ok: true, agents, domain}` o `{ok: false, error}`) sin cambiar el código de estado, igual que `embedding`. |
-
-En `/api/rag/search`, `documentIds` omitido o `null` usa todos los documentos del workspace, `[]` no usa ninguno y una lista usa solo esos.
+| C1 | `GET :8090/dominio` (agentes) | `200` con `{course, parts: [{id, name, concepts: [{id, name}]}]}`. |
+| C1 | `GET :8090/estudiantes/{studentId}/modelo` (agentes) | `200` con el modelo AHA del estudiante (`concepts` con `partId`, `known`, `visited`, `log`); `400` si el id no es válido, `503` si los agentes no están listos. |
+| C1 | `DELETE :8090/estudiantes/{studentId}/modelo` (agentes) | `200` con `{studentId, reset: true}` tras reiniciar el modelo del estudiante de forma serializada en el agente. |
+| C1 | `POST :8090/consultas` (agentes) | `{studentId, question, workspaceId, documentIds}` → respuesta, concepto (con `partId`), acción, recomendación, mapa de conceptos (con `partId`), fuentes, `ragUsed`, traza y número de consulta. |
+| C2 | `POST /api/rag/search` (gestor) | Requiere `x-workspace-id` y, con `APP_TOKEN`, `Authorization: Bearer`. `{query, partId?, documentIds?}` → `{context, sources, embeddingUsed, truncated, strategy, scope, partId}`. Si `partId` tiene documentos en esa parte, consulta solo esos documentos con la estrategia configurada (`rag` o `cag`, `scope: "part"`); si la parte no tiene documentos o no se envía `partId`, hace fallback a todo el curso con `rag` (`scope: "course"`, o `"none"` si no hay documentos indexados). |
+| C3 | `POST /api/agents/consulta` (gestor, admin) | Protegido con `APP_TOKEN`. Reenvía a `POST /consultas` y devuelve el `200` íntegro con la traza MAPE-K para pruebas en `/admin`. |
+| Sesión | `POST / GET / DELETE /api/session` | Inicio, verificación y cierre de sesión estudiantil mediante cookie `smae_session` firmada con HMAC-SHA-256. Nunca exige `APP_TOKEN`. |
+| Estudiante | `POST /api/student/consulta` | Exige sesión estudiantil (y nunca `APP_TOKEN`). Consulta a los agentes con el RUT canónico y el espacio `smae-curso-principal`, y devuelve `{answer, concept, recommendation, sources, progress}` omitiendo trazas, acciones y nombres de agentes. |
+| Estudiante | `GET /api/student/progress` | Exige sesión estudiantil. Combina `GET /dominio` y `GET /estudiantes/{rut}/modelo` en `{course, parts, known, total}`. |
+| Admin | `/api/admin/students`, `/api/admin/students/{rut}`, `/api/admin/students/{rut}/progress` | CRUD de estudiantes en memoria y consulta/reinicio de su progreso en los agentes. Exigen `APP_TOKEN` (una sesión estudiantil no autoriza). |
+| Admin | `GET /api/admin/course` | Dominio del curso desde el gateway más el conteo de documentos indexados por parte. |
+| Admin | `GET / POST /api/admin/documents`, `DELETE /api/admin/documents/{id}` | Gestión de PDF del curso por parte (`partId` validado contra el dominio del gateway) en `smae-curso-principal`. |
+| Admin | `GET / PUT /api/admin/knowledge` | Lee o cambia la estrategia de conocimiento del curso (`rag` por defecto, o `cag`). |
+| Admin | `GET /api/health`, `GET /api/config`, `POST /api/chat` | Salud del sistema, configuración pública y prueba directa del modelo generativo. |
 
 ## Variables de entorno
 
@@ -108,7 +129,9 @@ Bajo Vite y Cloudflare workerd (`npm run dev`), el servidor de desarrollo del ge
 | `SMAE_MAX_HISTORIAL` | Agentes | `8` | Entradas del historial de interacciones que conserva cada agente en sus creencias. |
 | `SMAE_LLM_MAX_TOKENS_RESPUESTA` | Agentes | `512` | Tokens máximos de la respuesta del tutor. |
 | `LLM_BASE_URL`, `LLM_MODEL` | Gestor y agentes | `http://127.0.0.1:8000`, `Qwen/Qwen3.5-0.8B` | vLLM y modelo compartidos por el chat y los agentes. |
-| `APP_TOKEN` | Gestor | vacío | Clave del gestor; vacía solo si la aplicación queda estrictamente local. |
+| `APP_TOKEN` | Gestor | vacío | Clave de administración del gestor (`/admin*`, `/api/admin/**`, `/api/chat`, `/api/agents/consulta`, `/api/health`, `/api/rag/search`). |
+| `SMAE_SESSION_SECRET` | Gestor | secreto efímero por proceso (con aviso en consola) | Secreto HMAC-SHA-256 para firmar la cookie `smae_session` de los estudiantes. Define un valor largo y aleatorio en `.env.local`. |
+| `SMAE_SESSION_TTL_SECONDS` | Gestor | `28800` (8 h) | Tiempo de vida en segundos de la sesión estudiantil (`Max-Age` y expiración firmada). |
 | `ALLOWED_HOSTS` | Gestor (servidor de desarrollo) | vacío | Hostnames extra que acepta `npm run dev`, separados por coma (por ejemplo, el dominio de un túnel Cloudflare). Defínelo en `.env.local`; se suman a `terminal.local`. |
 
 La configuración principal del gestor es:

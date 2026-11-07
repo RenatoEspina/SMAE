@@ -9,19 +9,21 @@ Para la correspondencia con el modelo AHA!, consúltese [aha.md](aha.md); para l
 SMAE articula la interacción entre el estudiante, la interfaz web del gestor, los modelos de inferencia y la plataforma multiagente JADE.
 
 Los actores y componentes principales son:
-- **Estudiante (Navegador)**: interactúa mediante la interfaz web servida por el gestor.
-- **Gestor web (`manager`)**: aplicación Next.js App Router ejecutada mediante vite/vinext. Proporciona la interfaz, gestiona documentos y actúa de proxy autenticado hacia los agentes y vLLM.
+- **Estudiante (Navegador en `/`)**: inicia sesión con su RUT (`smae_session`) y realiza consultas de estudio sin ver detalles internos de los agentes.
+- **Administrador (Navegador en `/admin` y `/admin/estudiantes`)**: autenticado mediante `APP_TOKEN`, supervisa el estado técnico, prueba el LLM y los agentes con traza MAPE-K completa, administra el padrón de estudiantes y gestiona los documentos PDF por parte del curso.
+- **Gestor web (`manager`)**: aplicación Next.js App Router ejecutada mediante vite/vinext. Proporciona las tres interfaces, administra las sesiones estudiantiles por RUT, gestiona documentos del curso (`smae-curso-principal`) y actúa de proxy hacia los agentes y vLLM.
 - **vLLM**: motor de inferencia local para generación de lenguaje, compatible con la API de OpenAI.
 - **Ollama**: servicio de inferencia ejecutado en CPU dedicado al cálculo de embeddings vectoriales para RAG.
-- **Pasarela HTTP de agentes (JADE Gateway)**: servidor HTTP incrustado en Java ([Entorno.java](../../agentes/src/main/java/Entorno.java)) que expone el contrato C1 y despacha consultas a los agentes.
+- **Pasarela HTTP de agentes (JADE Gateway)**: servidor HTTP incrustado en Java ([Entorno.java](../../agentes/src/main/java/Entorno.java)) que expone el contrato C1 (`/health`, `/dominio`, `/estudiantes/{id}/modelo`, `/consultas`) y despacha consultas a los agentes.
 - **Agentes JADE**:
   - `orientador`: motor de adaptación AHA!, coordina la consulta, clasifica los enlaces del curso y decide las recomendaciones.
   - `modelo-estudiante`: modelo de usuario AHA!, mantiene el estado cognoscitivo del estudiante (conceptos conocidos, visitados y registro de accesos).
-  - `tutor`: modelo de dominio AHA! y RAG, identifica conceptos curriculares, resuelve guías adaptativas, consulta contexto documental al gestor y redacta la respuesta al estudiante.
+  - `tutor`: modelo de dominio AHA! y RAG, identifica conceptos curriculares y su parte del curso, resuelve guías adaptativas, consulta contexto documental al gestor y redacta la respuesta al estudiante.
 
 ```mermaid
 flowchart TD
-    Estudiante["Estudiante (Navegador)"]
+    Estudiante["Estudiante (Navegador /)<br/>Sesión RUT (smae_session)"]
+    Admin["Administrador (/admin, /admin/estudiantes)<br/>Bearer APP_TOKEN"]
     Gestor["Gestor Web (Next.js / vinext)<br/>127.0.0.1:3000"]
     Pasarela["Pasarela HTTP Agentes (C1)<br/>Entorno.java<br/>127.0.0.1:8090"]
     vLLM["vLLM (GPU)<br/>127.0.0.1:8000"]
@@ -33,13 +35,14 @@ flowchart TD
         Tutor["Agente tutor<br/>(Dominio AHA! + RAG)"]
     end
 
-    Estudiante -->|"C3: POST /api/agents/consulta"| Gestor
-    Gestor -->|"C1: POST /consultas"| Pasarela
+    Estudiante -->|"/api/session, /api/student/*"| Gestor
+    Admin -->|"/api/admin/*, /api/agents/consulta, /api/chat"| Gestor
+    Gestor -->|"C1: /consultas, /dominio, /estudiantes/{id}/modelo"| Pasarela
     Gestor -->|"Embeddings"| Ollama
     Pasarela -->|"O2A (FIFO)"| Orientador
     Orientador <-->|"ACL: QUERY_REF / INFORM"| ModeloEst
     Orientador <-->|"ACL: REQUEST / INFORM"| Tutor
-    Tutor -->|"C2: POST /api/rag/search"| Gestor
+    Tutor -->|"C2: POST /api/rag/search (partId)"| Gestor
     Tutor -->|"v1/chat/completions"| vLLM
     Orientador -->|"v1/chat/completions"| vLLM
     ModeloEst -->|"v1/chat/completions"| vLLM
@@ -90,36 +93,32 @@ La integración entre capas está formalizada en tres contratos HTTP desacoplado
 
 Implementada mediante `com.sun.net.httpserver.HttpServer`. Escucha en `SMAE_AGENTS_HOST:SMAE_AGENTS_PORT` (por defecto `127.0.0.1:8090`).
 
-| Aspecto | `GET /health` | `POST /consultas` |
-|---|---|---|
-| **Autenticación** | Ninguna | Ninguna |
-| **Campos de petición** | Ninguno | `studentId` (string, `^[A-Za-z0-9_-]{3,80}$`), `question` (string, 1..4000 caracteres), `workspaceId` (string \| null), `documentIds` (string[] de hasta 200 elementos \| null). Tamaño máximo del cuerpo: 256 KB. |
-| **Campos de respuesta (200)** | `ok` (bool), `agents` (array con `name`, `role`, `ready`), `domain` (`course`, `concepts`) | `answer` (string), `concept` (`id`, `name` \| null), `action` (`RECOMENDAR_CONCEPTO` \| `SUGERIR_PRERREQUISITO` \| `RESPONDER`), `recommendation` (`conceptId`, `name`, `reason` \| null), `concepts` (array de conceptos con `linkClass`, `known`, `missing`), `sources` (array de fuentes documentales), `ragUsed` (bool), `trace` (array de pasos de agentes), `consultation` (int). |
-| **Códigos de estado** | `200` (agentes listos), `503` (al menos un agente ausente). | `200` (éxito), `400` (cuerpo o campos inválidos), `405` (método no POST), `404` (ruta desconocida), `503` (agentes no listos o servicio deteniéndose), `504` (tiempo de espera agotado > 120 s), `500` (error interno no controlado). |
+| Ruta | Método | Cuerpo / Parámetros | Respuesta `200` | Códigos de estado |
+|---|---|---|---|---|
+| `/health` | `GET` | Ninguno | `{ok: true, agents: [{name, role, ready}], domain: {course, concepts}}` | `200`, `503` |
+| `/dominio` | `GET` | Ninguno | `CourseDomain`: `{course, parts: [{id, name, concepts: [{id, name}]}]}` | `200`, `405` |
+| `/estudiantes/{studentId}/modelo` | `GET` | `studentId` en ruta (`^[A-Za-z0-9_-]{3,80}$`) | `StudentModel`: `{studentId, concepts: [{id, name, partId, linkClass, known, missing}], known, visited, log}` | `200`, `400`, `405`, `503` |
+| `/estudiantes/{studentId}/modelo` | `DELETE` | `studentId` en ruta (`^[A-Za-z0-9_-]{3,80}$`) | `{studentId, reset: true}` ejecutado de forma serializada en el agente | `200`, `400`, `405`, `503`, `504` |
+| `/consultas` | `POST` | `{studentId, question (1..4000), workspaceId, documentIds}` | `{answer, concept: {id, name, partId} \| null, action, recommendation, concepts (con partId), sources, ragUsed, trace, consultation}` | `200`, `400`, `404`, `405`, `503`, `504`, `500` |
 
-### C2: Búsqueda RAG en el Gestor (`app/api/rag/search/route.ts`)
+### C2: Búsqueda RAG/CAG por parte del curso en el Gestor (`app/api/rag/search/route.ts`)
 
-Invocado por el agente `tutor` mediante [`RagClient.java`](../../agentes/src/main/java/Agentes/RagClient.java).
+Invocado por el agente `tutor` mediante [`RagClient.java`](../../agentes/src/main/java/Agentes/RagClient.java) sobre el espacio único del curso (`smae-curso-principal`).
 
 | Aspecto | Detalle |
 |---|---|
 | **Método y ruta** | `POST /api/rag/search` |
 | **Autenticación y cabeceras** | `Authorization: Bearer <APP_TOKEN>` (obligatoria si `APP_TOKEN` está configurado en el gestor; enviada por Java mediante `SMAE_APP_TOKEN`). Cabecera obligatoria `x-workspace-id`. |
-| **Campos de petición** | `query` (string no vacío, 1..4000 caracteres), `documentIds` (string[] opcional; `null` o ausente consulta todos los documentos del espacio). |
-| **Campos de respuesta (200)** | `context` (string con fragmentos documentales), `sources` (array de `KnowledgeSource`), `embeddingUsed` (bool), `truncated` (bool). Sin documentos devuelve `context: ""` y `sources: []`. |
-| **Códigos de estado** | `200` (éxito), `400` (espacio no válido o consulta inválida), `401` (clave ausente o incorrecta), `500` (fallo interno en la recuperación). |
+| **Campos de petición** | `query` (string no vacío, 1..4000 caracteres), `partId` (string opcional que cumple `^[a-z0-9-]{1,40}$`), `documentIds` (string[] opcional). |
+| **Orden de recuperación** | 1. Si llega `partId` y esa parte tiene documentos en el espacio, ejecuta `buildKnowledgeContext(workspace, strategy, query, partIds)` usando la estrategia configurada en `/api/admin/knowledge` (`rag` o `cag`), con `scope: "part"`.<br/>2. Si la parte no tiene documentos o no se envía `partId`, ejecuta `buildKnowledgeContext(workspace, "rag", query, undefined)` sobre todos los documentos del curso con `scope: "course"`.<br/>3. Si no hay documentos indexados en el curso, devuelve el cuerpo vacío con `scope: "none"`. |
+| **Campos de respuesta (200)** | `context` (string), `sources` (array de `KnowledgeSource`), `embeddingUsed` (bool), `truncated` (bool), `strategy` (`"rag"` \| `"cag"`), `scope` (`"part"` \| `"course"` \| `"none"`), `partId` (string \| null). |
+| **Códigos de estado** | `200` (éxito), `400` (espacio no válido, consulta inválida o `partId` mal formado), `401` (clave ausente o incorrecta), `500` (fallo interno en la recuperación). |
 
-### C3: Proxy de consultas en el Gestor (`app/api/agents/consulta/route.ts`)
+### C3 y rutas estudiantiles: Consultas en el Gestor
 
-Punto de entrada para el navegador web del estudiante; reenvía hacia C1 mediante [`lib/agents/client.ts`](../../lib/agents/client.ts).
-
-| Aspecto | Detalle |
-|---|---|
-| **Método y ruta** | `POST /api/agents/consulta` |
-| **Autenticación y cabeceras** | `Authorization: Bearer <APP_TOKEN>` (misma política que el chat). Cabecera opcional `x-workspace-id` (si no se proporciona o no es válida, se envía `workspaceId: null` a C1). |
-| **Campos de petición** | `studentId` (string, `^[A-Za-z0-9_-]{3,80}$`), `question` (string, 1..4000 caracteres), `documentIds` (string[] opcional). |
-| **Campos de respuesta** | Retransmite idénticamente el cuerpo JSON `200` obtenido de C1. |
-| **Códigos de estado** | `200` (retransmisión de C1), `400` (estudiante o pregunta inválidos en validación local), `401` (no autorizado), `4xx` (retransmite el estado y mensaje de error de C1), `502` (respuesta JSON inválida o error 5xx de C1 no previsto), `503` (pasarela no disponible o 503 de C1), `504` (tiempo de espera agotado en la pasarela o en el proxy). |
+El gestor separa el acceso estudiantil del acceso administrativo:
+- **Estudiante (`POST /api/student/consulta` y `GET /api/student/progress`)**: exige exclusivamente una sesión estudiantil activa mediante la cookie firmada `smae_session` (nunca `APP_TOKEN`). Envía `studentId` igual al RUT canónico (`12345678-5`) y `workspaceId: "smae-curso-principal"`. Transforma la respuesta de C1 en `StudentConsultaResponse` eliminando `trace`, `action` y cualquier nombre de agente, y construye `progress` por parte del curso. Los fallos 503 y 504 se traducen a mensajes neutros para el estudiante («El asistente no está disponible en este momento.» y «El asistente tardó demasiado en responder.»).
+- **Administración (`POST /api/agents/consulta`, C3)**: exige `APP_TOKEN` (una sesión estudiantil no otorga acceso) y retransmite íntegramente el cuerpo JSON `200` de C1 (incluyendo la traza MAPE-K) para pruebas técnicas desde `/admin`.
 
 ## 4. Secuencia de una consulta de extremo a extremo
 
@@ -237,9 +236,11 @@ Cuando una consulta supera `SMAE_CONSULTA_TIMEOUT_MS`:
 
 El diseño de seguridad de SMAE se fundamenta en el aislamiento de interfaces y la delegación de autenticación.
 
-### Autenticación por token
+### Separación de autenticación: `APP_TOKEN` frente a sesión estudiantil por RUT
 
-- `APP_TOKEN`: variable de entorno en el gestor web. Si está definida, protege las rutas sensibles (`/api/chat`, `/api/rag/search` y `/api/agents/consulta`) requiriendo la cabecera `Authorization: Bearer <APP_TOKEN>`.
+- **Rutas de administración (`/api/admin/**`, `/api/chat`, `/api/agents/consulta`, `/api/health`) y C2 (`/api/rag/search`)**: protegidas mediante `APP_TOKEN` (`Authorization: Bearer <APP_TOKEN>` o `x-app-token`). Una cookie de sesión estudiantil nunca autoriza rutas administrativas.
+- **Rutas de estudiante (`/api/session`, `/api/student/consulta`, `/api/student/progress`)**: protegidas exclusivamente por la cookie `HttpOnly` `smae_session` (`SameSite=Lax`, `Path=/`, `Max-Age` configurable con `SMAE_SESSION_TTL_SECONDS`, por defecto 28800 s, y atributo `Secure` bajo HTTPS o `x-forwarded-proto: https`). El token tiene el formato `base64url(rut).expiresAtSeconds.base64url(sig)` y se firma con HMAC-SHA-256 mediante Web Crypto (`crypto.subtle`) usando `SMAE_SESSION_SECRET` (o un secreto aleatorio por proceso con advertencia en consola si no se define). La verificación comprueba la firma en tiempo constante, la vigencia temporal y que el estudiante exista y permanezca activo en el almacén. `APP_TOKEN` nunca autoriza rutas estudiantiles.
+- **Debilidad del RUT como única credencial**: dado que el RUT es un identificador público y no un secreto, este mecanismo solo es apropiado para pruebas controladas y demostraciones académicas; en producción debe añadirse un factor secreto (contraseña u OTP).
 - `SMAE_APP_TOKEN`: variable consumida por el cliente Java `RagClient`. El script `comandos.fish` exporta automáticamente el valor de `APP_TOKEN` hacia `SMAE_APP_TOKEN` al arrancar los agentes, permitiendo que el tutor se autentique contra `/api/rag/search`.
 
 ### Enlace predeterminado a 127.0.0.1 (Loopback)
