@@ -1,6 +1,31 @@
 import { getAppToken } from "@/lib/llm/config";
 
 const WORKSPACE_ID_PATTERN = /^[A-Za-z0-9_-]{16,80}$/;
+const textEncoder = new TextEncoder();
+
+export function constantTimeEqualStrings(left: string, right: string): boolean {
+  const leftBytes = textEncoder.encode(left);
+  const rightBytes = textEncoder.encode(right);
+  const maxLength = Math.max(leftBytes.length, rightBytes.length);
+  let diff = leftBytes.length ^ rightBytes.length;
+  for (let index = 0; index < maxLength; index += 1) {
+    const a = index < leftBytes.length ? leftBytes[index] : 0;
+    const b = index < rightBytes.length ? rightBytes[index] : 0;
+    diff |= a ^ b;
+  }
+  return diff === 0;
+}
+
+export function clientIpFrom(request: Request): string {
+  const connectingIp = request.headers.get("cf-connecting-ip")?.trim();
+  if (connectingIp) return connectingIp;
+  const forwardedFor = request.headers.get("x-forwarded-for");
+  if (forwardedFor) {
+    const firstHop = forwardedFor.split(",")[0]?.trim();
+    if (firstHop) return firstHop;
+  }
+  return "local";
+}
 
 function suppliedAppToken(request: Request): string {
   const authorization = request.headers.get("authorization") ?? "";
@@ -66,7 +91,9 @@ export function isLocalRequest(request: Request): boolean {
 export function isAuthorized(request: Request): boolean {
   const appToken = getAppToken();
   if (!appToken) return isLocalRequest(request);
-  return suppliedAppToken(request) === appToken;
+  const supplied = suppliedAppToken(request);
+  if (!supplied) return false;
+  return constantTimeEqualStrings(supplied, appToken);
 }
 
 /** Whether a caller must present APP_TOKEN (shown to the admin token dialog). */

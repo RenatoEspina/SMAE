@@ -1,4 +1,5 @@
 import { errorResponse, isAuthorized } from "@/lib/http/request";
+import { revokeStudentSessions } from "@/lib/session";
 import type { StudentInput, StudentListResponse } from "@/lib/smae/contracts";
 import { createStudent, listStudents, StudentStoreError } from "@/lib/students";
 
@@ -31,6 +32,9 @@ export async function POST(request: Request) {
 
   try {
     const student = await createStudent(body as StudentInput);
+    if (body.pin !== undefined) {
+      await revokeStudentSessions(student.rut);
+    }
     return Response.json({ ...student, student }, { status: 201 });
   } catch (error) {
     if (error instanceof StudentStoreError) {

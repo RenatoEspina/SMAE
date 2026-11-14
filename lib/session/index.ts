@@ -293,3 +293,67 @@ export function resetFallbackSecretForTests(): void {
   fallbackSecret = null;
   warnedMissingSecret = false;
 }
+
+const LOGIN_WINDOW_MS = 10 * 60 * 1_000;
+const MAX_FAILED_LOGIN_ATTEMPTS = 5;
+
+const failedAttemptsByIp = new Map<string, number[]>();
+const failedAttemptsByRut = new Map<string, number[]>();
+
+function pruneWindow(attempts: number[] | undefined, nowMs: number): number[] {
+  if (!attempts || attempts.length === 0) return [];
+  const cutoff = nowMs - LOGIN_WINDOW_MS;
+  return attempts.filter((ts) => ts > cutoff);
+}
+
+export function checkLoginRateLimit(
+  clientIp: string,
+  canonicalRut: string,
+  nowMs = Date.now(),
+): { allowed: true } | { allowed: false; retryAfterSeconds: number } {
+  const ipAttempts = pruneWindow(failedAttemptsByIp.get(clientIp), nowMs);
+  if (ipAttempts.length === 0) failedAttemptsByIp.delete(clientIp);
+  else failedAttemptsByIp.set(clientIp, ipAttempts);
+
+  const rutAttempts = pruneWindow(failedAttemptsByRut.get(canonicalRut), nowMs);
+  if (rutAttempts.length === 0) failedAttemptsByRut.delete(canonicalRut);
+  else failedAttemptsByRut.set(canonicalRut, rutAttempts);
+
+  let waitUntilMs = 0;
+  if (ipAttempts.length >= MAX_FAILED_LOGIN_ATTEMPTS) {
+    waitUntilMs = Math.max(waitUntilMs, ipAttempts[0] + LOGIN_WINDOW_MS);
+  }
+  if (rutAttempts.length >= MAX_FAILED_LOGIN_ATTEMPTS) {
+    waitUntilMs = Math.max(waitUntilMs, rutAttempts[0] + LOGIN_WINDOW_MS);
+  }
+
+  if (waitUntilMs > nowMs) {
+    const retryAfterSeconds = Math.max(1, Math.ceil((waitUntilMs - nowMs) / 1_000));
+    return { allowed: false, retryAfterSeconds };
+  }
+
+  return { allowed: true };
+}
+
+export function recordFailedLoginAttempt(
+  clientIp: string,
+  canonicalRut: string,
+  nowMs = Date.now(),
+): void {
+  const ipAttempts = pruneWindow(failedAttemptsByIp.get(clientIp), nowMs);
+  ipAttempts.push(nowMs);
+  failedAttemptsByIp.set(clientIp, ipAttempts);
+
+  const rutAttempts = pruneWindow(failedAttemptsByRut.get(canonicalRut), nowMs);
+  rutAttempts.push(nowMs);
+  failedAttemptsByRut.set(canonicalRut, rutAttempts);
+}
+
+export function clearLoginAttemptsForRut(canonicalRut: string): void {
+  failedAttemptsByRut.delete(canonicalRut);
+}
+
+export function resetLoginAttemptsForTests(): void {
+  failedAttemptsByIp.clear();
+  failedAttemptsByRut.clear();
+}

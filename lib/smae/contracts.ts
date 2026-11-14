@@ -30,6 +30,7 @@ export interface Student {
   name: string;
   email: string | null;
   active: boolean;
+  hasPin?: boolean;
   createdAt: number;
 }
 
@@ -44,6 +45,7 @@ export interface SessionStudent {
 /** POST /api/session request body. */
 export interface SessionLoginRequest {
   rut: string;
+  pin?: string;
 }
 
 /** POST /api/session (200) and GET /api/session (200) response body. */
@@ -144,6 +146,7 @@ export interface StudentInput {
   name: string;
   email?: string | null;
   active?: boolean;
+  pin?: string | null;
 }
 
 /** GET /api/admin/students response. */

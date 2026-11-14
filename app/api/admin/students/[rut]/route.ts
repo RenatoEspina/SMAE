@@ -52,9 +52,10 @@ export async function PATCH(request: Request, context: RouteContext) {
 
   try {
     const student = await updateStudent(rutParam, body);
-    // A deactivated student loses every open session, so reactivating them
-    // later does not bring old cookies back.
-    if (!student.active) await revokeStudentSessions(student.rut);
+    // A deactivated student or a student whose PIN was set or cleared loses every open session.
+    if (!student.active || body.pin !== undefined) {
+      await revokeStudentSessions(student.rut);
+    }
     return Response.json({ ...student, student }, { status: 200 });
   } catch (error) {
     if (error instanceof StudentStoreError) {

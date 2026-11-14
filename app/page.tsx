@@ -38,6 +38,8 @@ async function readJsonRecord(response: Response): Promise<Record<string, unknow
 export default function StudentHomePage() {
   const [student, setStudent] = useState<SessionStudent | null>(null);
   const [rutInput, setRutInput] = useState("");
+  const [pinInput, setPinInput] = useState("");
+  const [pinRequired, setPinRequired] = useState(false);
   const [loginLoading, setLoginLoading] = useState(false);
   const [loginError, setLoginError] = useState("");
   const [loggingOut, setLoggingOut] = useState(false);
@@ -104,6 +106,14 @@ export default function StudentHomePage() {
     };
   }, []);
 
+  function handleRutInputChange(value: string) {
+    setRutInput(value);
+    if (pinRequired) {
+      setPinRequired(false);
+      setPinInput("");
+    }
+  }
+
   async function handleLoginSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const rut = rutInput.trim();
@@ -113,14 +123,19 @@ export default function StudentHomePage() {
     setLoginError("");
 
     try {
+      const trimmedPin = pinInput.trim();
+      const payload = pinRequired || trimmedPin ? { rut, pin: trimmedPin } : { rut };
       const response = await fetch("/api/session", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ rut }),
+        body: JSON.stringify(payload),
       });
       const data = await readJsonRecord(response);
 
       if (!response.ok) {
+        if (data.pinRequired === true) {
+          setPinRequired(true);
+        }
         setLoginError(
           typeof data.error === "string"
             ? data.error
@@ -137,6 +152,8 @@ export default function StudentHomePage() {
 
       setStudent(session.student);
       setRutInput("");
+      setPinInput("");
+      setPinRequired(false);
       setMessages([]);
       setChatError("");
       await loadProgress();
@@ -261,9 +278,12 @@ export default function StudentHomePage() {
           <div className="student-login-stage">
             <StudentLoginForm
               rut={rutInput}
+              pin={pinInput}
+              pinRequired={pinRequired}
               loading={loginLoading}
               error={loginError}
-              onRutChange={setRutInput}
+              onRutChange={handleRutInputChange}
+              onPinChange={setPinInput}
               onSubmit={handleLoginSubmit}
             />
           </div>

@@ -30,8 +30,8 @@ flowchart LR
 | `/admin` | Administradores técnicos y operadores | `Authorization: Bearer <APP_TOKEN>` mediante [`hooks/use-admin-token.ts`](../hooks/use-admin-token.ts) | [`app/admin/page.tsx`](../app/admin/page.tsx) | [`components/admin/status-cards.tsx`](../components/admin/status-cards.tsx), [`components/admin/commands-panel.tsx`](../components/admin/commands-panel.tsx), [`components/admin/admin-token-dialog.tsx`](../components/admin/admin-token-dialog.tsx), [`components/smae/*`](../components/smae/) |
 | `/admin/estudiantes` | Docentes y administradores académicos | `Authorization: Bearer <APP_TOKEN>` mediante [`hooks/use-admin-token.ts`](../hooks/use-admin-token.ts) | [`app/admin/estudiantes/page.tsx`](../app/admin/estudiantes/page.tsx) | [`components/admin/students-table.tsx`](../components/admin/students-table.tsx), [`components/admin/course-contents.tsx`](../components/admin/course-contents.tsx), [`components/admin/admin-token-dialog.tsx`](../components/admin/admin-token-dialog.tsx) |
 
-> [!WARNING]
-> El inicio de sesión estudiantil utiliza únicamente el RUT como credencial para propósitos de demostración académica. Dado que el RUT no es un dato secreto, en despliegues productivos debe complementarse con contraseña o factor de autenticación adicional.
+> [!NOTE]
+> El inicio de sesión estudiantil permite ingresar solo con RUT para cuentas sin PIN (incluyendo los estudiantes de demostración) y admite un PIN opcional de 4 a 8 dígitos por estudiante (almacenado con PBKDF2-SHA-256), además de un límite de 5 intentos fallidos por IP y por RUT cada 10 minutos.
 
 ## 3. Detalle por interfaz
 
@@ -40,7 +40,7 @@ flowchart LR
 - **Audiencia**: estudiantes inscritos y activos en el curso.
 - **Autenticación**:
   - Al cargar la página se consulta `GET /api/session`.
-  - Si no existe sesión activa, se presenta `StudentLoginForm` con ejemplo de formato (`12.345.678-5`), verificación preventiva de formato y dígito verificador en [`lib/ui/rut.ts`](../lib/ui/rut.ts) (que reutiliza las reglas del servidor de [`lib/students/rut.ts`](../lib/students/rut.ts)), y envío a `POST /api/session` (el servidor mantiene la autoridad final y sus mensajes de error se muestran íntegramente).
+  - Si no existe sesión activa, se presenta `StudentLoginForm` con ejemplo de formato (`12.345.678-5`), verificación preventiva de formato y dígito verificador en [`lib/ui/rut.ts`](../lib/ui/rut.ts) (que reutiliza las reglas del servidor de [`lib/students/rut.ts`](../lib/students/rut.ts)), y envío a `POST /api/session` (el servidor mantiene la autoridad final y sus mensajes de error se muestran íntegramente). Cuando el estudiante tiene PIN configurado, el servidor responde 401 con `pinRequired: true` y el formulario despliega el campo numérico de PIN (`type="password"`, `inputMode="numeric"`, `autoComplete="current-password"`).
 - **Secciones con sesión iniciada**:
   1. **Encabezado (`StudentHeader`)**: identifica la plataforma `SMAE`, el nombre completo del estudiante, su RUT formateado con puntos (`rutDisplay`) y el botón **Cerrar sesión** (`DELETE /api/session`).
   2. **Área de consultas académicas**: envía las preguntas del estudiante a `POST /api/student/consulta`. Por cada respuesta (`StudentChatAnswer`) despliega:

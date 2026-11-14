@@ -6,17 +6,23 @@ import { validateRutInput } from "@/lib/ui/rut";
 
 export interface StudentLoginFormProps {
   rut: string;
+  pin?: string;
+  pinRequired?: boolean;
   loading?: boolean;
   error?: string;
   onRutChange: (value: string) => void;
+  onPinChange?: (value: string) => void;
   onSubmit: (event: FormEvent<HTMLFormElement>) => void;
 }
 
 export function StudentLoginForm({
   rut,
+  pin = "",
+  pinRequired = false,
   loading = false,
   error = "",
   onRutChange,
+  onPinChange,
   onSubmit,
 }: StudentLoginFormProps) {
   const trimmed = rut.trim();
@@ -59,6 +65,28 @@ export function StudentLoginForm({
           <p className="student-rut-feedback" role="status">
             {validation.feedback}
           </p>
+        )}
+
+        {pinRequired && (
+          <div className="student-pin-field">
+            <label htmlFor="student-pin-input" className="student-login-label">
+              PIN de acceso
+            </label>
+            <input
+              id="student-pin-input"
+              name="pin"
+              type="password"
+              inputMode="numeric"
+              autoComplete="current-password"
+              pattern="[0-9]{4,8}"
+              maxLength={8}
+              value={pin}
+              onChange={(event) => onPinChange?.(event.target.value)}
+              placeholder="4 a 8 dígitos"
+              disabled={loading}
+              className="student-rut-input student-pin-input"
+            />
+          </div>
         )}
 
         {error && (

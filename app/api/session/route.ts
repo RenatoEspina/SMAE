@@ -1,20 +1,24 @@
-import { errorResponse } from "@/lib/http/request";
+import { clientIpFrom, errorResponse } from "@/lib/http/request";
 import {
   buildClearSessionCookie,
   buildSessionCookie,
+  checkLoginRateLimit,
+  clearLoginAttemptsForRut,
   extractSessionCookie,
   getSessionTtlSeconds,
   readSessionFromRequest,
+  recordFailedLoginAttempt,
   revokeSessionToken,
   signSessionToken,
 } from "@/lib/session";
 import type { SessionLoginRequest, SessionResponse } from "@/lib/smae/contracts";
-import { formatRut, getStudent, normalizeRut } from "@/lib/students";
+import { authenticateStudent, formatRut, normalizeRut } from "@/lib/students";
 
 export const dynamic = "force-dynamic";
 
 const INVALID_RUT_MESSAGE = "El RUT no es válido.";
 const LOGIN_FAILED_MESSAGE = "No fue posible iniciar sesión con ese RUT.";
+const TOO_MANY_ATTEMPTS_MESSAGE = "Demasiados intentos. Espera unos minutos e inténtalo de nuevo.";
 const NO_SESSION_MESSAGE = "Inicia sesión con tu RUT.";
 
 export async function POST(request: Request) {
@@ -33,10 +37,33 @@ export async function POST(request: Request) {
     return errorResponse(INVALID_RUT_MESSAGE, 400);
   }
 
-  const student = await getStudent(canonicalRut);
-  if (!student || !student.active) {
-    return errorResponse(LOGIN_FAILED_MESSAGE, 401);
+  const clientIp = clientIpFrom(request);
+  const rateLimit = checkLoginRateLimit(clientIp, canonicalRut);
+  if (!rateLimit.allowed) {
+    return Response.json(
+      { error: TOO_MANY_ATTEMPTS_MESSAGE },
+      {
+        status: 429,
+        headers: {
+          "Retry-After": String(rateLimit.retryAfterSeconds),
+        },
+      },
+    );
   }
+
+  const auth = await authenticateStudent(canonicalRut, body.pin);
+  if (auth.status === "failed") {
+    recordFailedLoginAttempt(clientIp, canonicalRut);
+    return Response.json(
+      auth.pinRequired
+        ? { error: LOGIN_FAILED_MESSAGE, pinRequired: true }
+        : { error: LOGIN_FAILED_MESSAGE },
+      { status: 401 },
+    );
+  }
+
+  clearLoginAttemptsForRut(canonicalRut);
+  const { student } = auth;
 
   const ttlSeconds = getSessionTtlSeconds();
   const expiresAtSeconds = Math.floor(Date.now() / 1000) + ttlSeconds;
