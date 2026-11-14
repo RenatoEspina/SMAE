@@ -88,6 +88,7 @@ public class RegistrarEstudioServer extends MapekCyclicBehaviour {
         }
         modelo.registrarAcceso("Consulta " + consulta + ": " + decision.comando());
         modeloAgent.reflejarEstudiante(modelo);
+        modeloAgent.guardarModelos();
         modeloAgent.mutateIntentions("Ejecutar skill " + decision.comando() + " para '" + studentId + "'");
         System.out.println(">>> [" + modeloAgent.getLocalName() + "] " + decision.comando() + " para '" + studentId
                 + "': conoce " + modelo.conocidosOrdenados() + ", estudió " + modelo.visitadosOrdenados());

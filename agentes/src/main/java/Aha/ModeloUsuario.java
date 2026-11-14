@@ -48,6 +48,21 @@ public final class ModeloUsuario {
         return m;
     }
 
+    /** Reconstruye un modelo completo (conocidos, visitados y registro de accesos) desde almacenamiento persistente. */
+    public static ModeloUsuario desde(String idEstudiante, Collection<String> conocidos,
+                                      Collection<String> visitados, Collection<EntradaAcceso> entradas) {
+        ModeloUsuario m = desde(idEstudiante, conocidos, visitados);
+        if (entradas != null) {
+            for (EntradaAcceso e : entradas) {
+                if (e != null && e.conceptId() != null && !e.conceptId().isBlank()
+                        && e.action() != null && !e.action().isBlank()) {
+                    m.registrarAcceso("Consulta " + e.consultation() + ": " + e.action() + "|" + e.conceptId());
+                }
+            }
+        }
+        return m;
+    }
+
     public String idEstudiante() {
         return idEstudiante;
     }
@@ -101,5 +116,9 @@ public final class ModeloUsuario {
 
     public List<String> registro() {
         return List.copyOf(registro);
+    }
+
+    public List<EntradaAcceso> accesosOrdenados() {
+        return List.copyOf(accesos);
     }
 }

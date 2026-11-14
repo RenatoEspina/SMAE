@@ -204,6 +204,7 @@ La clase interna `Entorno.Configuracion` inspecciona el entorno del sistema apli
 | `SMAE_MAX_HISTORIAL` | int | `8` | Cantidad máxima de interacciones preservadas en el historial de creencias BDIS. |
 | `SMAE_CONSULTA_TIMEOUT_MS` | long | `120000` (120 s) | Tiempo máximo de procesamiento por consulta antes de responder HTTP 504. |
 | `SMAE_DOMINIO` | String | `null` | Ruta externa a un archivo JSON de curso; si es nulo, recurre al classpath. |
+| `SMAE_DATA_DIR` | String | `"agentes/data"` | Directorio donde `AgenteModeloEstudiante` guarda y carga atómicamente `modelos-estudiantes.json` (los conceptos ausentes en el dominio se descartan al cargar y los archivos corruptos se renombran a `*.corrupt-<timestamp>`). |
 
 ### Secuencia de arranque
 

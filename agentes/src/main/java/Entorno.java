@@ -73,7 +73,18 @@ public class Entorno implements RegistroAgentes {
     /** Configuración explícita (las pruebas la construyen; main la lee de variables de entorno). */
     public record Configuracion(String host, int puertoHttp, int puertoJade, String llmBaseUrl, String llmModelo,
                                 int maxTokensRespuesta, String managerUrl, String appToken, int maxHistorial,
-                                long timeoutConsultaMs, String rutaDominio) {
+                                long timeoutConsultaMs, String rutaDominio, String dataDir) {
+
+        public static final String DATA_DIR_POR_DEFECTO = "agentes/data";
+
+        public Configuracion(String host, int puertoHttp, int puertoJade, String llmBaseUrl, String llmModelo,
+                             int maxTokensRespuesta, String managerUrl, String appToken, int maxHistorial,
+                             long timeoutConsultaMs, String rutaDominio) {
+            this(host, puertoHttp, puertoJade, llmBaseUrl, llmModelo, maxTokensRespuesta, managerUrl, appToken,
+                    maxHistorial, timeoutConsultaMs, rutaDominio,
+                    java.nio.file.Path.of(System.getProperty("java.io.tmpdir"),
+                            "smae-datos-test-" + java.util.UUID.randomUUID()).toString());
+        }
 
         public static Configuracion desdeEntorno(Map<String, String> env) {
             return new Configuracion(
@@ -87,7 +98,8 @@ public class Entorno implements RegistroAgentes {
                     texto(env, "SMAE_APP_TOKEN", null),
                     entero(env, "SMAE_MAX_HISTORIAL", BDIAgent.MAX_HISTORIAL_POR_DEFECTO),
                     entero(env, "SMAE_CONSULTA_TIMEOUT_MS", 120000),
-                    texto(env, ModeloDominio.VARIABLE_ENTORNO, null));
+                    texto(env, ModeloDominio.VARIABLE_ENTORNO, null),
+                    texto(env, "SMAE_DATA_DIR", DATA_DIR_POR_DEFECTO));
         }
 
         private static String texto(Map<String, String> env, String nombre, String porDefecto) {
@@ -208,7 +220,10 @@ public class Entorno implements RegistroAgentes {
         ContextoAgentes contexto = new ContextoAgentes(dominio, motor,
                 new LlmClient(cfg.llmBaseUrl(), cfg.llmModelo(), cfg.maxTokensRespuesta(), LlmClient.TIMEOUT_POR_DEFECTO),
                 new RagClient(cfg.managerUrl(), cfg.appToken(), RagClient.TIMEOUT_POR_DEFECTO),
-                cfg.maxHistorial(), this);
+                cfg.maxHistorial(), this,
+                java.nio.file.Path.of(cfg.dataDir() == null || cfg.dataDir().isBlank()
+                        ? Configuracion.DATA_DIR_POR_DEFECTO
+                        : cfg.dataDir()));
         try {
             for (String[] agente : AGENTES) {
                 AgentController controlador = contenedor.createNewAgent(agente[0], agente[2], new Object[]{contexto});
@@ -283,6 +298,21 @@ public class Entorno implements RegistroAgentes {
             }
         }
         hilosHttp.shutdownNow();
+        if (cfg.dataDir() != null) {
+            java.nio.file.Path dir = java.nio.file.Path.of(cfg.dataDir());
+            if (dir.getFileName() != null && dir.getFileName().toString().startsWith("smae-datos-test-")) {
+                try (var stream = java.nio.file.Files.walk(dir)) {
+                    stream.sorted(java.util.Comparator.reverseOrder())
+                            .forEach(p -> {
+                                try {
+                                    java.nio.file.Files.deleteIfExists(p);
+                                } catch (IOException ignored) {
+                                }
+                            });
+                } catch (IOException ignored) {
+                }
+            }
+        }
         terminado.countDown();
     }
 

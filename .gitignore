@@ -46,4 +46,5 @@ next-env.d.ts
 
 # SMAE: build de los agentes JADE y estado local en tiempo de ejecución.
 /agentes/target/
+/agentes/data/
 /.smae/

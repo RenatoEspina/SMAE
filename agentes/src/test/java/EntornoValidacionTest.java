@@ -104,10 +104,12 @@ class EntornoValidacionTest {
         assertEquals(8, c.maxHistorial());
         assertEquals(120000, c.timeoutConsultaMs());
         assertNull(c.rutaDominio());
+        assertEquals("agentes/data", c.dataDir());
 
         Entorno.Configuracion o = Entorno.Configuracion.desdeEntorno(Map.of(
                 "SMAE_AGENTS_HOST", "0.0.0.0", "SMAE_AGENTS_PORT", "9999", "SMAE_JADE_PORT", "2099",
-                "SMAE_APP_TOKEN", "t", "SMAE_MAX_HISTORIAL", "3", "SMAE_CONSULTA_TIMEOUT_MS", "1500", "SMAE_DOMINIO", "/x.json"));
+                "SMAE_APP_TOKEN", "t", "SMAE_MAX_HISTORIAL", "3", "SMAE_CONSULTA_TIMEOUT_MS", "1500",
+                "SMAE_DOMINIO", "/x.json", "SMAE_DATA_DIR", "/var/lib/smae-data"));
         assertEquals("0.0.0.0", o.host());
         assertEquals(9999, o.puertoHttp());
         assertEquals(2099, o.puertoJade());
@@ -115,6 +117,7 @@ class EntornoValidacionTest {
         assertEquals(3, o.maxHistorial());
         assertEquals(1500, o.timeoutConsultaMs());
         assertEquals("/x.json", o.rutaDominio());
+        assertEquals("/var/lib/smae-data", o.dataDir());
         assertThrows(IllegalArgumentException.class, () -> Entorno.Configuracion.desdeEntorno(Map.of("SMAE_AGENTS_PORT", "puerto")));
     }
 }

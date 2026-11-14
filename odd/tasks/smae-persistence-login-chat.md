@@ -74,7 +74,7 @@ S8. Checks.
 
 | ID | Specs | Route | Status | Commit |
 |----|-------|-------|--------|--------|
-| T1 | S1, S8 | Orca Gemini Argon high (user-named writer) | pending | |
+| T1 | S1, S8 | Orca Gemini Argon high (user-named writer) | done | f98561a |
 | T2 | S2, S8 | Orca Gemini Argon high | pending | |
 | T3 | S3, S8 | Orca Gemini Argon high | pending | |
 | T4 | S6, S8 | Orca Gemini Argon high | pending | |
@@ -91,3 +91,4 @@ Forecast: about 2 500 authored changed lines, well over the 400-line slice budge
 L1. 2026-11-14, user: "revisa lo que haya, busca problemas y propon mejoras para la aplicacion, el flujo, gui, etc"
 L2. 2026-11-14, user: "realiza el plan detallado de cada punto para su implementacion y manda aun agente argon de gemini a implementarlo"
 L3. 2026-11-14, parent: the review that L2 refers to listed four core problems (RUT-only login without attempt limit; all state in memory; five sequential LLM calls per consultation on a single dispatcher; "completados" after one question), six chat problems and four admin problems. S1-S7 quote them. Decisions taken without the user and marked as assumptions: D1 as store, optional PIN, wording-only fix for progress, lexical-first identification as default, in-repository Markdown subset. Streaming and parallel consultations are left out.
+L4. 2026-11-14, worker (T1, f98561a): implemented S1 hexagonal storage ports (`lib/storage/`) with Cloudflare D1 (`db/schema.ts`, `db/index.ts`, `.openai/hosting.json`, `drizzle/0000_known_landau.sql`) and in-memory adapters. Checks: `node --test tests/persistence-storage.test.mjs` (6/6 pass), `npm run test:node` (163/163 pass), `npm run typecheck` (exit 0), `npm run lint` (exit 0), and live D1 restart persistence under both `npm run dev` and `npm start` (pass).
