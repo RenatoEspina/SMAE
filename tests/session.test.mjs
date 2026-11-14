@@ -17,7 +17,7 @@ after(async () => vite.close());
 beforeEach(async () => {
   try {
     const store = await vite.ssrLoadModule("/lib/students/store.ts");
-    store.resetStudentsForTests?.();
+    await store.resetStudentsForTests?.();
   } catch {
     // Ignore before module exists.
   }
@@ -147,7 +147,7 @@ test("la verificación rechaza firmas alteradas, cookies expiradas y estudiantes
     assert.equal(expiredRes.status, 401);
 
     // Deactivated student after login
-    updateStudent("11111111-1", { active: false });
+    await updateStudent("11111111-1", { active: false });
     const deactivatedRes = await GET(new Request("http://localhost/api/session", {
       headers: { Cookie: `smae_session=${validToken}` },
     }));

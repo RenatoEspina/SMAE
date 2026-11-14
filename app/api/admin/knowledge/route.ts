@@ -13,7 +13,7 @@ export async function GET(request: Request) {
     return errorResponse("Se requiere una clave de acceso.", 401);
   }
 
-  return Response.json(getKnowledgeSettings(), { status: 200 });
+  return Response.json(await getKnowledgeSettings(), { status: 200 });
 }
 
 export async function PUT(request: Request) {
@@ -35,5 +35,5 @@ export async function PUT(request: Request) {
     return errorResponse("La estrategia de conocimiento debe ser 'rag' o 'cag'.", 400);
   }
 
-  return Response.json(setKnowledgeStrategy(body.strategy), { status: 200 });
+  return Response.json(await setKnowledgeStrategy(body.strategy), { status: 200 });
 }

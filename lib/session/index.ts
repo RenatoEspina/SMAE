@@ -3,6 +3,7 @@ import {
   SESSION_COOKIE_NAME,
   type SessionResponse,
 } from "@/lib/smae/contracts";
+import { getStoragePorts } from "@/lib/storage";
 import { formatRut, getStudent, normalizeRut } from "@/lib/students";
 
 const encoder = new TextEncoder();
@@ -97,46 +98,35 @@ async function computeHmacSha256(secret: string, message: string): Promise<Uint8
 const SESSION_ID_PATTERN = /^[A-Za-z0-9_-]{22}$/;
 const MAX_ACTIVE_SESSIONS = 10_000;
 
-interface ActiveSession {
-  rut: string;
-  expiresAtSeconds: number;
-}
-
-const activeSessions = new Map<string, ActiveSession>();
-
 function newSessionId(): string {
   const bytes = new Uint8Array(16);
   crypto.getRandomValues(bytes);
   return toBase64Url(bytes);
 }
 
-function registerSession(sessionId: string, rut: string, expiresAtSeconds: number): void {
+async function registerSession(
+  sessionId: string,
+  rut: string,
+  expiresAtSeconds: number,
+): Promise<void> {
   const nowSeconds = Math.floor(Date.now() / 1000);
-  for (const [id, session] of activeSessions) {
-    if (session.expiresAtSeconds <= nowSeconds) activeSessions.delete(id);
-  }
-  while (activeSessions.size >= MAX_ACTIVE_SESSIONS) {
-    const oldest = activeSessions.keys().next().value;
-    if (oldest === undefined) break;
-    activeSessions.delete(oldest);
-  }
-  activeSessions.set(sessionId, { rut, expiresAtSeconds });
+  const ports = await getStoragePorts();
+  await ports.sessions.register(
+    { sessionId, rut, expiresAtSeconds },
+    nowSeconds,
+    MAX_ACTIVE_SESSIONS,
+  );
 }
 
 /** Revokes every session of a student (deactivation or deletion). */
-export function revokeStudentSessions(canonicalRut: string): number {
-  let revoked = 0;
-  for (const [id, session] of activeSessions) {
-    if (session.rut === canonicalRut) {
-      activeSessions.delete(id);
-      revoked += 1;
-    }
-  }
-  return revoked;
+export async function revokeStudentSessions(canonicalRut: string): Promise<number> {
+  const ports = await getStoragePorts();
+  return ports.sessions.deleteByRut(canonicalRut);
 }
 
-export function resetSessionsForTests(): void {
-  activeSessions.clear();
+export async function resetSessionsForTests(): Promise<void> {
+  const ports = await getStoragePorts();
+  await ports.sessions.clear();
 }
 
 interface ParsedToken {
@@ -179,7 +169,7 @@ export async function signSessionToken(
   const sessionId = newSessionId();
   const payload = `${rutEncoded}.${expires}.${sessionId}`;
   const signature = await computeHmacSha256(getSessionSecret(), payload);
-  registerSession(sessionId, canonicalRut, expires);
+  await registerSession(sessionId, canonicalRut, expires);
   return `${payload}.${toBase64Url(signature)}`;
 }
 
@@ -193,7 +183,13 @@ export async function verifySessionToken(
   nowSeconds = Math.floor(Date.now() / 1000),
 ): Promise<SessionResponse | null> {
   const parsed = await parseSignedToken(token);
-  if (!parsed || parsed.expiresAtSeconds <= nowSeconds) return null;
+  if (!parsed) return null;
+
+  const ports = await getStoragePorts();
+  if (parsed.expiresAtSeconds <= nowSeconds) {
+    await ports.sessions.delete(parsed.sessionId);
+    return null;
+  }
 
   const rutBytes = fromBase64Url(parsed.rutEncoded);
   if (!rutBytes) return null;
@@ -208,12 +204,17 @@ export async function verifySessionToken(
   const canonicalRut = normalizeRut(decodedRut);
   if (!canonicalRut || canonicalRut !== decodedRut) return null;
 
-  const session = activeSessions.get(parsed.sessionId);
-  if (!session || session.rut !== canonicalRut || session.expiresAtSeconds !== parsed.expiresAtSeconds) {
+  const session = await ports.sessions.get(parsed.sessionId);
+  if (!session) return null;
+  if (session.expiresAtSeconds <= nowSeconds) {
+    await ports.sessions.delete(parsed.sessionId);
+    return null;
+  }
+  if (session.rut !== canonicalRut || session.expiresAtSeconds !== parsed.expiresAtSeconds) {
     return null;
   }
 
-  const student = getStudent(canonicalRut);
+  const student = await getStudent(canonicalRut);
   if (!student || !student.active) return null;
 
   return {
@@ -231,7 +232,8 @@ export async function revokeSessionToken(token: string | null): Promise<boolean>
   if (!token) return false;
   const parsed = await parseSignedToken(token);
   if (!parsed) return false;
-  return activeSessions.delete(parsed.sessionId);
+  const ports = await getStoragePorts();
+  return ports.sessions.delete(parsed.sessionId);
 }
 
 export function extractSessionCookie(request: Request): string | null {

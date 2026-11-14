@@ -63,15 +63,15 @@ test("lecturas de workspaces inexistentes no expulsan workspaces activos", async
   try {
     const first = documentFixture(firstWorkspace, firstId, "contenido alfa");
     const second = documentFixture(secondWorkspace, secondId, "contenido beta");
-    addDocument(first.workspaceId, first.document);
-    addDocument(second.workspaceId, second.document);
+    await addDocument(first.workspaceId, first.document);
+    await addDocument(second.workspaceId, second.document);
 
-    assert.deepEqual(listDocuments(crypto.randomUUID()), []);
-    assert.deepEqual(getDocuments(crypto.randomUUID()), []);
-    assert.equal(removeDocument(crypto.randomUUID(), crypto.randomUUID()), false);
+    assert.deepEqual(await listDocuments(crypto.randomUUID()), []);
+    assert.deepEqual(await getDocuments(crypto.randomUUID()), []);
+    assert.equal(await removeDocument(crypto.randomUUID(), crypto.randomUUID()), false);
 
-    assert.equal(listDocuments(firstWorkspace).length, 1);
-    assert.equal(listDocuments(secondWorkspace).length, 1);
+    assert.equal((await listDocuments(firstWorkspace)).length, 1);
+    assert.equal((await listDocuments(secondWorkspace)).length, 1);
   } finally {
     if (previousLimit === undefined) delete process.env.RAG_MAX_WORKSPACES;
     else process.env.RAG_MAX_WORKSPACES = previousLimit;
@@ -99,7 +99,7 @@ test("similitud semántica bajo el umbral no altera el fallback léxico", async 
   const documentId = crypto.randomUUID();
 
   try {
-    addDocument(workspaceId, {
+    await addDocument(workspaceId, {
       id: documentId,
       name: "umbral.pdf",
       sizeBytes: 200,
@@ -158,7 +158,7 @@ test("contenido PDF no puede cerrar el delimitador documental del system prompt"
   const documentId = crypto.randomUUID();
 
   try {
-    addDocument(workspaceId, {
+    await addDocument(workspaceId, {
       id: documentId,
       name: "inyeccion.pdf",
       sizeBytes: 200,

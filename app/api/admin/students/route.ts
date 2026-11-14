@@ -9,7 +9,7 @@ export async function GET(request: Request) {
     return errorResponse("Se requiere una clave de acceso.", 401);
   }
   const responseBody: StudentListResponse = {
-    students: listStudents(),
+    students: await listStudents(),
   };
   return Response.json(responseBody, { status: 200 });
 }
@@ -30,7 +30,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const student = createStudent(body as StudentInput);
+    const student = await createStudent(body as StudentInput);
     return Response.json({ ...student, student }, { status: 201 });
   } catch (error) {
     if (error instanceof StudentStoreError) {

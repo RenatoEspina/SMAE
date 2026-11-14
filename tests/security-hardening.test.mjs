@@ -26,8 +26,8 @@ beforeEach(async () => {
   process.env.EMBEDDING_ENABLED = "false";
   delete process.env.APP_TOKEN;
   delete process.env.SMAE_AGENTS_URL;
-  (await load("/lib/students/store.ts")).resetStudentsForTests();
-  (await load("/lib/session/index.ts")).resetSessionsForTests();
+  await (await load("/lib/students/store.ts")).resetStudentsForTests();
+  await (await load("/lib/session/index.ts")).resetSessionsForTests();
 });
 
 async function startGateway() {
@@ -253,7 +253,7 @@ test("D2: si los agentes no responden, el borrado igual se aplica e informa prog
   const body = await response.json();
   assert.equal(body.progressReset, false);
   const { getStudent } = await load("/lib/students/store.ts");
-  assert.equal(getStudent("20456789-1"), null);
+  assert.equal(await getStudent("20456789-1"), null);
 });
 
 // ---------------------------------------------------------------------------

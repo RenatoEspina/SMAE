@@ -37,8 +37,9 @@ export async function GET(request: Request) {
     return errorResponse("Se requiere una clave de acceso.", 401);
   }
 
+  const summaries = await listDocuments(COURSE_WORKSPACE_ID);
   const responseBody: CourseDocumentListResponse = {
-    documents: listDocuments(COURSE_WORKSPACE_ID).map(toCourseDocument),
+    documents: summaries.map(toCourseDocument),
   };
   return Response.json(responseBody, { status: 200 });
 }
@@ -49,7 +50,7 @@ export async function POST(request: Request) {
   }
 
   const documentConfig = getDocumentConfig();
-  if (listDocuments(COURSE_WORKSPACE_ID).length >= documentConfig.maxDocuments) {
+  if ((await listDocuments(COURSE_WORKSPACE_ID)).length >= documentConfig.maxDocuments) {
     return errorResponse(
       `Este espacio ya contiene el máximo de ${documentConfig.maxDocuments} documentos.`,
       409,
@@ -98,7 +99,7 @@ export async function POST(request: Request) {
 
   try {
     const indexed = await indexPdf(new Uint8Array(await value.arrayBuffer()), value.name, value.size);
-    const summary = addDocument(COURSE_WORKSPACE_ID, { ...indexed, partId });
+    const summary = await addDocument(COURSE_WORKSPACE_ID, { ...indexed, partId });
     const courseDocument = toCourseDocument(summary);
     return Response.json({ ...courseDocument, document: courseDocument }, { status: 201 });
   } catch (error) {

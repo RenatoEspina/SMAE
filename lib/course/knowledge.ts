@@ -1,26 +1,33 @@
 import type { KnowledgeSettings, KnowledgeStrategy } from "@/lib/smae/contracts";
+import { getStoragePorts } from "@/lib/storage";
 
 export const PART_ID_PATTERN = /^[a-z0-9-]{1,40}$/;
 
-let currentStrategy: KnowledgeStrategy = "rag";
+const KNOWLEDGE_STRATEGY_KEY = "knowledge_strategy";
 
 export function isKnowledgeStrategy(value: unknown): value is KnowledgeStrategy {
   return value === "rag" || value === "cag";
 }
 
-export function getKnowledgeStrategy(): KnowledgeStrategy {
-  return currentStrategy;
+export async function getKnowledgeStrategy(): Promise<KnowledgeStrategy> {
+  const ports = await getStoragePorts();
+  const stored = await ports.settings.get(KNOWLEDGE_STRATEGY_KEY);
+  return isKnowledgeStrategy(stored) ? stored : "rag";
 }
 
-export function getKnowledgeSettings(): KnowledgeSettings {
-  return { strategy: currentStrategy };
+export async function getKnowledgeSettings(): Promise<KnowledgeSettings> {
+  return { strategy: await getKnowledgeStrategy() };
 }
 
-export function setKnowledgeStrategy(strategy: KnowledgeStrategy): KnowledgeSettings {
-  currentStrategy = strategy;
-  return { strategy: currentStrategy };
+export async function setKnowledgeStrategy(
+  strategy: KnowledgeStrategy,
+): Promise<KnowledgeSettings> {
+  const ports = await getStoragePorts();
+  await ports.settings.set(KNOWLEDGE_STRATEGY_KEY, strategy);
+  return { strategy };
 }
 
-export function resetKnowledgeForTests(): void {
-  currentStrategy = "rag";
+export async function resetKnowledgeForTests(): Promise<void> {
+  const ports = await getStoragePorts();
+  await ports.settings.delete(KNOWLEDGE_STRATEGY_KEY);
 }

@@ -12,14 +12,17 @@ export async function GET(request: Request) {
 
   try {
     const domain = await getDomain();
-    const responseBody: AdminCourseResponse = {
-      course: domain.course,
-      parts: domain.parts.map((part) => ({
+    const parts = await Promise.all(
+      domain.parts.map(async (part) => ({
         id: part.id,
         name: part.name,
         concepts: part.concepts,
-        documents: listDocumentIdsByPart(COURSE_WORKSPACE_ID, part.id).length,
+        documents: (await listDocumentIdsByPart(COURSE_WORKSPACE_ID, part.id)).length,
       })),
+    );
+    const responseBody: AdminCourseResponse = {
+      course: domain.course,
+      parts,
     };
     return Response.json(responseBody, { status: 200 });
   } catch (error) {

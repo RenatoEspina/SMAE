@@ -17,7 +17,7 @@ after(async () => vite.close());
 beforeEach(async () => {
   try {
     const store = await vite.ssrLoadModule("/lib/students/store.ts");
-    store.resetStudentsForTests?.();
+    await store.resetStudentsForTests?.();
   } catch {
     // Module may not exist yet during RED phase.
   }
@@ -69,7 +69,7 @@ test("formatRut formatea el RUT con puntos y guion en mayúscula", async () => {
 test("el almacén de estudiantes inicia con los seis estudiantes de prueba de S3", async () => {
   const { listStudents, getStudent } = await vite.ssrLoadModule("/lib/students/store.ts");
 
-  const students = listStudents();
+  const students = await listStudents();
   assert.equal(students.length, 6);
   assert.deepEqual(
     students.map((s) => ({ rut: s.rut, name: s.name, active: s.active })),
@@ -83,16 +83,16 @@ test("el almacén de estudiantes inicia con los seis estudiantes de prueba de S3
     ],
   );
 
-  const camila = getStudent("20.456.789-1");
+  const camila = await getStudent("20.456.789-1");
   assert.equal(camila?.rut, "20456789-1");
   assert.equal(camila?.name, "Camila Rojas Soto");
-  assert.equal(getStudent("12345678-9"), null);
+  assert.equal(await getStudent("12345678-9"), null);
 });
 
 test("createStudent crea estudiantes válidos y rechaza RUT duplicado, RUT inválido, nombre o correo inválidos", async () => {
   const { createStudent, getStudent } = await vite.ssrLoadModule("/lib/students/store.ts");
 
-  const created = createStudent({
+  const created = await createStudent({
     rut: "12.345.678-5",
     name: "  Javiera Morales  ",
     email: "javiera@ejemplo.cl",
@@ -102,29 +102,29 @@ test("createStudent crea estudiantes válidos y rechaza RUT duplicado, RUT invá
   assert.equal(created.email, "javiera@ejemplo.cl");
   assert.equal(created.active, true);
   assert.equal(typeof created.createdAt, "number");
-  assert.equal(getStudent("123456785")?.name, "Javiera Morales");
+  assert.equal((await getStudent("123456785"))?.name, "Javiera Morales");
 
-  assert.throws(
+  await assert.rejects(
     () => createStudent({ rut: "12345678-5", name: "Otra Persona" }),
     (err) => err.status === 409 && /ya existe/i.test(err.message),
   );
 
-  assert.throws(
+  await assert.rejects(
     () => createStudent({ rut: "12345678-9", name: "RUT Malo" }),
     (err) => err.status === 400 && /RUT no es válido/i.test(err.message),
   );
 
-  assert.throws(
+  await assert.rejects(
     () => createStudent({ rut: "15987654-3", name: "   " }),
     (err) => err.status === 400 && /nombre/i.test(err.message),
   );
 
-  assert.throws(
+  await assert.rejects(
     () => createStudent({ rut: "15987654-3", name: "a".repeat(121) }),
     (err) => err.status === 400 && /120/i.test(err.message),
   );
 
-  assert.throws(
+  await assert.rejects(
     () => createStudent({ rut: "15987654-3", name: "Nombre Válido", email: "correo-invalido" }),
     (err) => err.status === 400 && /correo/i.test(err.message),
   );
@@ -133,7 +133,7 @@ test("createStudent crea estudiantes válidos y rechaza RUT duplicado, RUT invá
 test("updateStudent y deleteStudent actualizan y eliminan estudiantes existentes", async () => {
   const { updateStudent, deleteStudent, getStudent } = await vite.ssrLoadModule("/lib/students/store.ts");
 
-  const updated = updateStudent("22.333.444-k", {
+  const updated = await updateStudent("22.333.444-k", {
     name: "Estudiante Reactivado",
     email: "reactivado@curso.cl",
     active: true,
@@ -143,12 +143,12 @@ test("updateStudent y deleteStudent actualizan y eliminan estudiantes existentes
   assert.equal(updated.email, "reactivado@curso.cl");
   assert.equal(updated.active, true);
 
-  assert.throws(
+  await assert.rejects(
     () => updateStudent("12.345.678-5", { name: "No Existe" }),
     (err) => err.status === 404 && /no existe/i.test(err.message),
   );
 
-  assert.equal(deleteStudent("22.333.444-K"), true);
-  assert.equal(getStudent("22333444-K"), null);
-  assert.equal(deleteStudent("22333444-K"), false);
+  assert.equal(await deleteStudent("22.333.444-K"), true);
+  assert.equal(await getStudent("22333444-K"), null);
+  assert.equal(await deleteStudent("22333444-K"), false);
 });

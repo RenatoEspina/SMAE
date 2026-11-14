@@ -52,7 +52,7 @@ test("RAG recupera el fragmento relevante y CAG reutiliza su caché", async () =
     }],
   };
 
-  addDocument(workspaceId, document);
+  await addDocument(workspaceId, document);
 
   const rag = await buildKnowledgeContext(workspaceId, "rag", "¿Qué conserva la memoria caché?", [documentId]);
   assert.equal(rag?.mode, "rag");
@@ -90,7 +90,7 @@ test("RAG combina embeddings con búsqueda léxica", async () => {
   };
 
   try {
-    addDocument(workspaceId, {
+    await addDocument(workspaceId, {
       id: documentId,
       name: "semantica.pdf",
       sizeBytes: 500,
@@ -163,7 +163,7 @@ test("RAG conserva un candidato semántico sin coincidencias léxicas", async ()
   };
 
   try {
-    addDocument(workspaceId, {
+    await addDocument(workspaceId, {
       id: documentId,
       name: "distractores.pdf",
       sizeBytes: 500,
@@ -265,7 +265,7 @@ test("RAG conserva el fallback léxico si la configuración semántica es invál
   };
 
   try {
-    addDocument(workspaceId, {
+    await addDocument(workspaceId, {
       id: documentId,
       name: "fallback.pdf",
       sizeBytes: 500,

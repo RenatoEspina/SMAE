@@ -79,7 +79,7 @@ La aplicación se divide en tres interfaces con paleta blanca y azul. El detalle
 | `/admin` | Administración técnica | `APP_TOKEN` (`Authorization: Bearer`) | Estado de vLLM, embeddings, gateway de agentes y estructura del curso; comandos operativos (`./comandos.fish …`); cuadro para probar el modelo (`/api/chat`) y cuadro para probar consultas a los agentes (`/api/agents/consulta`) con su traza MAPE-K completa. |
 | `/admin/estudiantes` | Administración académica | `APP_TOKEN` (`Authorization: Bearer`) | Gestión de estudiantes (listar, crear, editar, activar/desactivar y eliminar), consulta y reinicio del progreso por parte, carga y eliminación de PDF asignados a partes del curso (`smae-curso-principal`) y selector de estrategia documental (`rag` o `cag`). |
 
-Estudiantes de prueba precargados en memoria al iniciar el gestor:
+Estudiantes de prueba precargados cuando la tabla `students` está vacía:
 - `11.111.111-1` — Estudiante Demo (activo)
 - `20.456.789-1` — Camila Rojas Soto (activo)
 - `19.876.543-0` — Matías González Pérez (activo)
@@ -105,7 +105,7 @@ Estudiantes de prueba precargados en memoria al iniciar el gestor:
 | Sesión | `POST / GET / DELETE /api/session` | Inicio, verificación y cierre de sesión estudiantil mediante cookie `smae_session` firmada con HMAC-SHA-256. Nunca exige `APP_TOKEN`. |
 | Estudiante | `POST /api/student/consulta` | Exige sesión estudiantil (y nunca `APP_TOKEN`). Consulta a los agentes con el RUT canónico y el espacio `smae-curso-principal`, y devuelve `{answer, concept, recommendation, sources, progress}` omitiendo trazas, acciones y nombres de agentes. |
 | Estudiante | `GET /api/student/progress` | Exige sesión estudiantil. Combina `GET /dominio` y `GET /estudiantes/{rut}/modelo` en `{course, parts, known, total}`. |
-| Admin | `/api/admin/students`, `/api/admin/students/{rut}`, `/api/admin/students/{rut}/progress` | CRUD de estudiantes en memoria y consulta/reinicio de su progreso en los agentes. Exigen `APP_TOKEN` (una sesión estudiantil no autoriza). |
+| Admin | `/api/admin/students`, `/api/admin/students/{rut}`, `/api/admin/students/{rut}/progress` | CRUD de estudiantes persistidos en D1 (`lib/storage`) y consulta/reinicio de su progreso en los agentes. Exigen `APP_TOKEN` (una sesión estudiantil no autoriza). |
 | Admin | `GET /api/admin/course` | Dominio del curso desde el gateway más el conteo de documentos indexados por parte. |
 | Admin | `GET / POST /api/admin/documents`, `DELETE /api/admin/documents/{id}` | Gestión de PDF del curso por parte (`partId` validado contra el dominio del gateway) en `smae-curso-principal`. |
 | Admin | `GET / PUT /api/admin/knowledge` | Lee o cambia la estrategia de conocimiento del curso (`rag` por defecto, o `cag`). |
@@ -256,7 +256,7 @@ CAG_MAX_CONTEXT_CHARACTERS=8000
 
 `RAG_MIN_SEMANTIC_SCORE=0.2` corresponde al perfil actual con `qwen3-embedding:4b`. Si se cambia el modelo de embeddings, este umbral debe volver a validarse junto con el resto del índice.
 
-El índice es temporal y vive en memoria. Reiniciar el gestor elimina documentos, chunks, embeddings y caché CAG.
+Los documentos, fragmentos (`document_chunks`, una fila por chunk con sus vectores de embedding), estudiantes, sesiones, estrategia RAG/CAG e historial de chat persisten en Cloudflare D1 (binding `DB` en `.openai/hosting.json`, esquema Drizzle en `db/schema.ts` y adaptadores en `lib/storage/`), mientras que la caché de contexto CAG permanece en memoria. Las tablas se crean automáticamente en el primer uso sin pasos manuales; si el binding `DB` no está disponible, el gestor usa el adaptador en memoria y emite una única advertencia.
 
 ## Docker
 

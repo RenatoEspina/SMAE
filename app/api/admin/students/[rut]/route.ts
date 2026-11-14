@@ -51,10 +51,10 @@ export async function PATCH(request: Request, context: RouteContext) {
   }
 
   try {
-    const student = updateStudent(rutParam, body);
+    const student = await updateStudent(rutParam, body);
     // A deactivated student loses every open session, so reactivating them
     // later does not bring old cookies back.
-    if (!student.active) revokeStudentSessions(student.rut);
+    if (!student.active) await revokeStudentSessions(student.rut);
     return Response.json({ ...student, student }, { status: 200 });
   } catch (error) {
     if (error instanceof StudentStoreError) {
@@ -73,11 +73,11 @@ export async function DELETE(request: Request, context: RouteContext) {
 
   try {
     const canonicalRut = normalizeRut(rutParam);
-    const removed = deleteStudent(rutParam);
+    const removed = await deleteStudent(rutParam);
     if (!removed || !canonicalRut) {
       return errorResponse("El estudiante no existe.", 404);
     }
-    revokeStudentSessions(canonicalRut);
+    await revokeStudentSessions(canonicalRut);
     // Best effort: a student re-created with the same RUT must start with a
     // fresh model. When the agents are down the deletion still applies.
     let progressReset = false;

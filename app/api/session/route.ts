@@ -33,7 +33,7 @@ export async function POST(request: Request) {
     return errorResponse(INVALID_RUT_MESSAGE, 400);
   }
 
-  const student = getStudent(canonicalRut);
+  const student = await getStudent(canonicalRut);
   if (!student || !student.active) {
     return errorResponse(LOGIN_FAILED_MESSAGE, 401);
   }

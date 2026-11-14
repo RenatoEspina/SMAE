@@ -25,7 +25,7 @@ export async function DELETE(request: Request, context: RouteContext) {
     return errorResponse("El documento indicado no es válido.", 400);
   }
 
-  if (!removeDocument(COURSE_WORKSPACE_ID, documentId)) {
+  if (!(await removeDocument(COURSE_WORKSPACE_ID, documentId))) {
     return errorResponse("El documento no existe en este espacio.", 404);
   }
 

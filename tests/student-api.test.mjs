@@ -19,7 +19,7 @@ beforeEach(async () => {
   process.env.SMAE_SESSION_SECRET = "secreto-pruebas-estudiante-1234567890";
   delete process.env.APP_TOKEN;
   const store = await vite.ssrLoadModule("/lib/students/store.ts");
-  store.resetStudentsForTests();
+  await store.resetStudentsForTests();
   try {
     const client = await vite.ssrLoadModule("/lib/agents/client.ts");
     client.clearDomainCache?.();

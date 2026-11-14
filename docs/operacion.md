@@ -35,8 +35,9 @@ flowchart TD
    - Reescribe la variable `LLM_MODEL` en `.env.local` con permisos seguros (`umask 077`), preservando el archivo si es un enlace simbólico.
    - Ejecuta la verificación de inferencia vectorial contra `http://127.0.0.1:11434/api/embed` (tiempo límite: 180 s).
 
-2. **Gestor web y API:** `npm run dev`
-   - Inicia el servidor de desarrollo Vite/workerd en `http://127.0.0.1:3000`. Registra eventos de ejecución en `.wrangler/wrangler.log`.
+2. **Gestor web y API:** `npm run dev` (o `npm run build && npm start`)
+   - Inicia el servidor Vite/workerd en `http://127.0.0.1:3000`. Registra eventos de ejecución en `.wrangler/wrangler.log`.
+   - Persiste estudiantes, sesiones, documentos (con una fila por chunk y vector de embedding), estrategia RAG/CAG e historial de chat en Cloudflare D1 local (`.wrangler/state/v3/d1`) mediante el binding `DB` de `.openai/hosting.json`. Las tablas se crean de forma idempotente en el primer acceso sin requerir comandos manuales adicionales.
 
 3. **Agentes JADE:** `./comandos.fish agentes`
    - Compila el proyecto Java: `mvn -q -f agentes/pom.xml -DskipTests package`.

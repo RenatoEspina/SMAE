@@ -28,10 +28,15 @@ flowchart TD
     AGENTS --> EXT_JADE["Gateway Agentes C1<br/>(:8090/consultas, /dominio, /estudiantes, /health)"]
 ```
 
+## Dominio de almacenamiento hexagonal (`lib/storage`, `db`)
+
+### Responsabilidad
+Define la frontera hexagonal de persistencia del gestor con cinco puertos (`students`, `sessions`, `documents`, `settings`, `chatHistory`) y dos adaptadores: Cloudflare D1 (`lib/storage/d1.ts`, sobre Drizzle ORM en `db/schema.ts` y `db/index.ts` con el binding `DB` habilitado en `.openai/hosting.json`) y memoria (`lib/storage/memory.ts`). El primer uso de D1 ejecuta sentencias idempotentes `CREATE TABLE IF NOT EXISTS` automáticamente. Las pruebas de Node usan el adaptador en memoria; cuando el binding `DB` no está disponible en ejecución, el gestor recurre al adaptador en memoria y registra una sola advertencia.
+
 ## Dominio de estudiantes y sesiones (`lib/students`, `lib/session`, `lib/course`)
 
 ### Responsabilidad
-Gestiona la normalización y validación módulo 11 de RUT chilenos, el almacén en memoria de estudiantes, la emisión y verificación en tiempo constante de cookies de sesión firmadas con Web Crypto (`crypto.subtle`), la estrategia documental del curso (`rag` o `cag`) y el armado del progreso por parte del curso.
+Gestiona la normalización y validación módulo 11 de RUT chilenos, el almacén de estudiantes sobre el puerto `students` de `lib/storage` (sembrando los seis estudiantes iniciales solo cuando la tabla está vacía), la emisión y verificación en tiempo constante de cookies de sesión firmadas con Web Crypto (`crypto.subtle`) y registradas en el puerto `sessions`, la estrategia documental del curso (`rag` o `cag`) en el puerto `settings` y el armado del progreso por parte del curso.
 
 ### Archivos principales y exportaciones públicas
 - [`lib/smae/contracts.ts`](../../lib/smae/contracts.ts): Tipos y constantes compartidas entre backend y frontend (`COURSE_WORKSPACE_ID`, `SESSION_COOKIE_NAME`, `DEFAULT_SESSION_TTL_SECONDS`, `Student`, `SessionResponse`, `CourseDomain`, `StudentModel`, `StudentProgressResponse`, `StudentConsultaResponse`, `CourseDocument`, `AdminCourseResponse`, `KnowledgeSettings`).

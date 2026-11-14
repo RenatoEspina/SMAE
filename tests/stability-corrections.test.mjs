@@ -100,7 +100,7 @@ test("RAG no publica una fuente nueva si el presupuesto solo alcanza para una ca
     const { addDocument } = await vite.ssrLoadModule("/lib/documents/store.ts");
     const { buildKnowledgeContext } = await vite.ssrLoadModule("/lib/documents/retrieval.ts");
 
-    addDocument(workspaceId, {
+    await addDocument(workspaceId, {
       id: documentId,
       name: "presupuesto.pdf",
       sizeBytes: 2000,
@@ -165,7 +165,7 @@ test("RAG_SEMANTIC_WEIGHT=0 evita que embeddings influyan en el ranking", async 
     const { addDocument } = await vite.ssrLoadModule("/lib/documents/store.ts");
     const { buildKnowledgeContext } = await vite.ssrLoadModule("/lib/documents/retrieval.ts");
 
-    addDocument(workspaceId, {
+    await addDocument(workspaceId, {
       id: documentId,
       name: "pesos.pdf",
       sizeBytes: 500,
@@ -228,7 +228,7 @@ test("la API rechaza una carga antes de procesarla si el workspace ya está llen
     workspaceId = COURSE_WORKSPACE_ID;
     removeFn = removeDocument;
 
-    addDocument(workspaceId, {
+    await addDocument(workspaceId, {
       id: documentId,
       name: "existente.pdf",
       partId: "unidad-1",
@@ -253,7 +253,7 @@ test("la API rechaza una carga antes de procesarla si el workspace ya está llen
     assert.equal(response.status, 409);
     assert.match((await response.json()).error, /máximo de 1 documentos/);
   } finally {
-    removeFn?.(workspaceId, documentId);
+    await removeFn?.(workspaceId, documentId);
     restoreEnv("RAG_MAX_DOCUMENTS", previousMaxDocuments);
     restoreEnv("APP_TOKEN", previousToken);
   }

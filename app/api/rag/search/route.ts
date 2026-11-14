@@ -44,11 +44,13 @@ export async function POST(request: Request) {
 
   const explicitIds = body.documentIds === null ? undefined : documentIdsFrom(body.documentIds);
   // An explicit document selection narrows the part instead of being ignored.
-  const partIds = (partId ? listDocumentIdsByPart(workspaceId, partId) : [])
-    .filter((id) => explicitIds === undefined || explicitIds.includes(id));
+  const rawPartIds = partId ? await listDocumentIdsByPart(workspaceId, partId) : [];
+  const partIds = rawPartIds.filter(
+    (id) => explicitIds === undefined || explicitIds.includes(id),
+  );
 
   const usePartScope = partId !== null && partIds.length > 0;
-  const strategy: KnowledgeStrategy = usePartScope ? getKnowledgeStrategy() : "rag";
+  const strategy: KnowledgeStrategy = usePartScope ? await getKnowledgeStrategy() : "rag";
   const targetIds = usePartScope ? partIds : explicitIds;
   const candidateScope: RetrievalScope = usePartScope ? "part" : "course";
 

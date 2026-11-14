@@ -23,14 +23,14 @@ beforeEach(async () => {
   delete process.env.APP_TOKEN;
 
   const store = await vite.ssrLoadModule("/lib/students/store.ts");
-  store.resetStudentsForTests();
+  await store.resetStudentsForTests();
 
   const knowledge = await vite.ssrLoadModule("/lib/course/knowledge.ts");
-  knowledge.resetKnowledgeForTests();
+  await knowledge.resetKnowledgeForTests();
 
   const docs = await vite.ssrLoadModule("/lib/documents/index.ts");
-  for (const doc of docs.listDocuments(COURSE_WORKSPACE_ID)) {
-    docs.removeDocument(COURSE_WORKSPACE_ID, doc.id);
+  for (const doc of await docs.listDocuments(COURSE_WORKSPACE_ID)) {
+    await docs.removeDocument(COURSE_WORKSPACE_ID, doc.id);
   }
 
   const client = await vite.ssrLoadModule("/lib/agents/client.ts");
@@ -220,7 +220,7 @@ test("PATCH /api/admin/students/[rut] rechaza un cambio de RUT en el cuerpo en v
   const changed = await patch({ rut: "11111111-1", name: "Otro Nombre" });
   assert.equal(changed.status, 400);
   assert.deepEqual(await changed.json(), { error: "El RUT de un estudiante no se puede modificar." });
-  assert.equal(getStudent("20456789-1")?.name, "Camila Rojas Soto");
+  assert.equal((await getStudent("20456789-1"))?.name, "Camila Rojas Soto");
 
   // The same RUT, in any accepted format, is not a change.
   const same = await patch({ rut: "20.456.789-1", name: "Camila Rojas" });
@@ -297,7 +297,7 @@ test("GET /api/admin/course combina el dominio del gateway con el conteo de docu
     const { GET } = await vite.ssrLoadModule("/app/api/admin/course/route.ts");
 
     const docId = crypto.randomUUID();
-    addDocument(COURSE_WORKSPACE_ID, {
+    await addDocument(COURSE_WORKSPACE_ID, {
       id: docId,
       name: "guia-u1.pdf",
       partId: "unidad-1",

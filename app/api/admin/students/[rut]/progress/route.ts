@@ -27,7 +27,7 @@ async function resolveStudentRut(context: RouteContext): Promise<{ rut?: string;
   if (!canonical) {
     return { error: errorResponse("El RUT no es válido.", 400) };
   }
-  const student = getStudent(canonical);
+  const student = await getStudent(canonical);
   if (!student) {
     return { error: errorResponse("El estudiante no existe.", 404) };
   }

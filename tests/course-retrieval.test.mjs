@@ -19,7 +19,7 @@ beforeEach(async () => {
   delete process.env.APP_TOKEN;
   try {
     const knowledge = await vite.ssrLoadModule("/lib/course/knowledge.ts");
-    knowledge.resetKnowledgeForTests?.();
+    await knowledge.resetKnowledgeForTests?.();
   } catch {
     // Module may not exist during RED phase.
   }
@@ -51,15 +51,15 @@ test("lib/documents conserva partId en el resumen y listDocumentIdsByPart filtra
   const doc1 = crypto.randomUUID();
   const doc2 = crypto.randomUUID();
 
-  const summary1 = addDocument(workspaceId, makeDoc(doc1, "u1.pdf", "unidad-1", "Algoritmos y variables."));
-  const summary2 = addDocument(workspaceId, makeDoc(doc2, "u2.pdf", "unidad-2", "Condicionales y ciclos."));
+  const summary1 = await addDocument(workspaceId, makeDoc(doc1, "u1.pdf", "unidad-1", "Algoritmos y variables."));
+  const summary2 = await addDocument(workspaceId, makeDoc(doc2, "u2.pdf", "unidad-2", "Condicionales y ciclos."));
 
   assert.equal(summary1.partId, "unidad-1");
   assert.equal(summary2.partId, "unidad-2");
-  assert.equal(listDocuments(workspaceId).find((d) => d.id === doc1)?.partId, "unidad-1");
-  assert.deepEqual(listDocumentIdsByPart(workspaceId, "unidad-1"), [doc1]);
-  assert.deepEqual(listDocumentIdsByPart(workspaceId, "unidad-2"), [doc2]);
-  assert.deepEqual(listDocumentIdsByPart(workspaceId, "unidad-3"), []);
+  assert.equal((await listDocuments(workspaceId)).find((d) => d.id === doc1)?.partId, "unidad-1");
+  assert.deepEqual(await listDocumentIdsByPart(workspaceId, "unidad-1"), [doc1]);
+  assert.deepEqual(await listDocumentIdsByPart(workspaceId, "unidad-2"), [doc2]);
+  assert.deepEqual(await listDocumentIdsByPart(workspaceId, "unidad-3"), []);
 });
 
 test("C2 con partId y documentos en esa parte busca solo en esa parte con la estrategia configurada (rag o cag)", async () => {
@@ -70,8 +70,8 @@ test("C2 con partId y documentos en esa parte busca solo en esa parte con la est
   const workspaceId = `ws-${crypto.randomUUID()}`;
   const docU1 = crypto.randomUUID();
   const docU2 = crypto.randomUUID();
-  addDocument(workspaceId, makeDoc(docU1, "fundamentos.pdf", "unidad-1", "Concepto clave: una variable almacena datos en memoria."));
-  addDocument(workspaceId, makeDoc(docU2, "flujo.pdf", "unidad-2", "Concepto clave: una variable controla el bucle while."));
+  await addDocument(workspaceId, makeDoc(docU1, "fundamentos.pdf", "unidad-1", "Concepto clave: una variable almacena datos en memoria."));
+  await addDocument(workspaceId, makeDoc(docU2, "flujo.pdf", "unidad-2", "Concepto clave: una variable controla el bucle while."));
 
   // Default strategy: rag
   const ragRes = await POST(new Request("http://localhost/api/rag/search", {
@@ -90,7 +90,7 @@ test("C2 con partId y documentos en esa parte busca solo en esa parte con la est
   assert.doesNotMatch(ragBody.context, /bucle while/);
 
   // Switch strategy to cag
-  setKnowledgeStrategy("cag");
+  await setKnowledgeStrategy("cag");
   const cagRes = await POST(new Request("http://localhost/api/rag/search", {
     method: "POST",
     headers: { "Content-Type": "application/json", "x-workspace-id": workspaceId },
@@ -112,10 +112,10 @@ test("C2 hace fallback a todo el curso con RAG cuando la parte no tiene document
 
   const workspaceId = `ws-${crypto.randomUUID()}`;
   const docU1 = crypto.randomUUID();
-  addDocument(workspaceId, makeDoc(docU1, "fundamentos.pdf", "unidad-1", "Un algoritmo ordena pasos lógicos."));
+  await addDocument(workspaceId, makeDoc(docU1, "fundamentos.pdf", "unidad-1", "Un algoritmo ordena pasos lógicos."));
 
   // Even if strategy is set to cag, fallback to course must use rag
-  setKnowledgeStrategy("cag");
+  await setKnowledgeStrategy("cag");
 
   const fallbackRes = await POST(new Request("http://localhost/api/rag/search", {
     method: "POST",
@@ -150,9 +150,9 @@ test("C2 con partId respeta los documentIds explícitos dentro de la parte", asy
   const docA = crypto.randomUUID();
   const docB = crypto.randomUUID();
   const docOther = crypto.randomUUID();
-  addDocument(workspaceId, makeDoc(docA, "a.pdf", "unidad-1", "Una variable almacena datos en memoria."));
-  addDocument(workspaceId, makeDoc(docB, "b.pdf", "unidad-1", "Una variable tiene un nombre y un tipo."));
-  addDocument(workspaceId, makeDoc(docOther, "c.pdf", "unidad-2", "Una variable controla un ciclo."));
+  await addDocument(workspaceId, makeDoc(docA, "a.pdf", "unidad-1", "Una variable almacena datos en memoria."));
+  await addDocument(workspaceId, makeDoc(docB, "b.pdf", "unidad-1", "Una variable tiene un nombre y un tipo."));
+  await addDocument(workspaceId, makeDoc(docOther, "c.pdf", "unidad-2", "Una variable controla un ciclo."));
   const search = async (body) => {
     const res = await POST(new Request("http://localhost/api/rag/search", {
       method: "POST",

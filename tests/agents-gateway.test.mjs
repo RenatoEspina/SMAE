@@ -95,9 +95,9 @@ function workspace() {
   return crypto.randomUUID();
 }
 
-function addRagDocument(addDocument, workspaceId) {
+async function addRagDocument(addDocument, workspaceId) {
   const documentId = crypto.randomUUID();
-  addDocument(workspaceId, {
+  await addDocument(workspaceId, {
     id: documentId,
     name: "algoritmos.pdf",
     sizeBytes: 500,
@@ -155,7 +155,7 @@ test("el chat sigue filtrando documentIds inválidos y usa los válidos", async 
   await withEnv({ LLM_PROVIDER: "vllm", LLM_BASE_URL: "http://llm.test", LLM_MODEL: "Qwen/Qwen3.5-0.8B", EMBEDDING_ENABLED: "false" }, async () => {
     const { addDocument } = await vite.ssrLoadModule("/lib/documents/store.ts");
     const workspaceId = workspace();
-    const documentId = addRagDocument(addDocument, workspaceId);
+    const documentId = await addRagDocument(addDocument, workspaceId);
     globalThis.fetch = async (input) => {
       const url = typeof input === "string" ? input : input.url;
       if (url.endsWith("/v1/models")) return Response.json({ data: [{ id: "Qwen/Qwen3.5-0.8B" }] });
@@ -249,7 +249,7 @@ test("C2 devuelve el contexto y las fuentes de buildKnowledgeContext", async () 
     const { buildKnowledgeContext } = await vite.ssrLoadModule("/lib/documents/retrieval.ts");
     const { POST } = await vite.ssrLoadModule("/app/api/rag/search/route.ts");
     const workspaceId = workspace();
-    const documentId = addRagDocument(addDocument, workspaceId);
+    const documentId = await addRagDocument(addDocument, workspaceId);
     const headers = { "x-workspace-id": workspaceId };
     const query = "¿Qué es un algoritmo?";
     const expected = await buildKnowledgeContext(workspaceId, "rag", query, [documentId]);
