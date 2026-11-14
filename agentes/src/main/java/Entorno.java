@@ -73,9 +73,12 @@ public class Entorno implements RegistroAgentes {
     /** Configuración explícita (las pruebas la construyen; main la lee de variables de entorno). */
     public record Configuracion(String host, int puertoHttp, int puertoJade, String llmBaseUrl, String llmModelo,
                                 int maxTokensRespuesta, String managerUrl, String appToken, int maxHistorial,
-                                long timeoutConsultaMs, String rutaDominio, String dataDir) {
+                                long timeoutConsultaMs, String rutaDominio, String dataDir,
+                                String tutorIdentificacion) {
 
         public static final String DATA_DIR_POR_DEFECTO = "agentes/data";
+        public static final String TUTOR_IDENTIFICACION_POR_DEFECTO = "lexica-primero";
+        public static final String TUTOR_IDENTIFICACION_LLM = "llm";
 
         public Configuracion(String host, int puertoHttp, int puertoJade, String llmBaseUrl, String llmModelo,
                              int maxTokensRespuesta, String managerUrl, String appToken, int maxHistorial,
@@ -83,10 +86,23 @@ public class Entorno implements RegistroAgentes {
             this(host, puertoHttp, puertoJade, llmBaseUrl, llmModelo, maxTokensRespuesta, managerUrl, appToken,
                     maxHistorial, timeoutConsultaMs, rutaDominio,
                     java.nio.file.Path.of(System.getProperty("java.io.tmpdir"),
-                            "smae-datos-test-" + java.util.UUID.randomUUID()).toString());
+                            "smae-datos-test-" + java.util.UUID.randomUUID()).toString(),
+                    TUTOR_IDENTIFICACION_POR_DEFECTO);
+        }
+
+        public Configuracion(String host, int puertoHttp, int puertoJade, String llmBaseUrl, String llmModelo,
+                             int maxTokensRespuesta, String managerUrl, String appToken, int maxHistorial,
+                             long timeoutConsultaMs, String rutaDominio, String dataDir) {
+            this(host, puertoHttp, puertoJade, llmBaseUrl, llmModelo, maxTokensRespuesta, managerUrl, appToken,
+                    maxHistorial, timeoutConsultaMs, rutaDominio, dataDir, TUTOR_IDENTIFICACION_POR_DEFECTO);
         }
 
         public static Configuracion desdeEntorno(Map<String, String> env) {
+            String modoTutor = texto(env, "SMAE_TUTOR_IDENTIFICACION", TUTOR_IDENTIFICACION_POR_DEFECTO);
+            if (!TUTOR_IDENTIFICACION_POR_DEFECTO.equals(modoTutor) && !TUTOR_IDENTIFICACION_LLM.equals(modoTutor)) {
+                throw new IllegalArgumentException(
+                        "SMAE_TUTOR_IDENTIFICACION debe ser 'lexica-primero' o 'llm' (valor recibido: '" + modoTutor + "')");
+            }
             return new Configuracion(
                     texto(env, "SMAE_AGENTS_HOST", "127.0.0.1"),
                     entero(env, "SMAE_AGENTS_PORT", 8090),
@@ -99,7 +115,8 @@ public class Entorno implements RegistroAgentes {
                     entero(env, "SMAE_MAX_HISTORIAL", BDIAgent.MAX_HISTORIAL_POR_DEFECTO),
                     entero(env, "SMAE_CONSULTA_TIMEOUT_MS", 120000),
                     texto(env, ModeloDominio.VARIABLE_ENTORNO, null),
-                    texto(env, "SMAE_DATA_DIR", DATA_DIR_POR_DEFECTO));
+                    texto(env, "SMAE_DATA_DIR", DATA_DIR_POR_DEFECTO),
+                    modoTutor);
         }
 
         private static String texto(Map<String, String> env, String nombre, String porDefecto) {
@@ -223,7 +240,10 @@ public class Entorno implements RegistroAgentes {
                 cfg.maxHistorial(), this,
                 java.nio.file.Path.of(cfg.dataDir() == null || cfg.dataDir().isBlank()
                         ? Configuracion.DATA_DIR_POR_DEFECTO
-                        : cfg.dataDir()));
+                        : cfg.dataDir()),
+                cfg.tutorIdentificacion() == null || cfg.tutorIdentificacion().isBlank()
+                        ? Configuracion.TUTOR_IDENTIFICACION_POR_DEFECTO
+                        : cfg.tutorIdentificacion());
         try {
             for (String[] agente : AGENTES) {
                 AgentController controlador = contenedor.createNewAgent(agente[0], agente[2], new Object[]{contexto});

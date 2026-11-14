@@ -40,6 +40,7 @@ const server = createServer((request, response) => {
       LLM_MODEL: process.env.LLM_MODEL ?? null,
       SMAE_APP_TOKEN: process.env.SMAE_APP_TOKEN ?? null,
       SMAE_DATA_DIR: process.env.SMAE_DATA_DIR ?? null,
+      SMAE_TUTOR_IDENTIFICACION: process.env.SMAE_TUTOR_IDENTIFICACION ?? null,
     },
   }));
 });
@@ -121,6 +122,7 @@ test("agentes inicia en segundo plano, rechaza un segundo inicio y agentes-stop 
     LLM_MODEL: "Qwen/Qwen3.5-0.8B",
     SMAE_APP_TOKEN: "clave-del-gestor",
     SMAE_DATA_DIR: null,
+    SMAE_TUTOR_IDENTIFICACION: null,
   });
 
   const again = box.run("agentes");
@@ -180,7 +182,7 @@ test("agentes exporta SMAE_AGENTS_PORT desde .env.local cuando no viene en el en
   const box = await sandbox();
   await writeFile(
     path.join(box.dir, ".env.local"),
-    "LLM_MODEL=Qwen/Qwen3.5-0.8B\nAPP_TOKEN=\"clave-del-gestor\"\nLLM_BASE_URL=http://127.0.0.1:8000\nSMAE_AGENTS_PORT=9091\nSMAE_DATA_DIR=/tmp/smae-modelos\n",
+    "LLM_MODEL=Qwen/Qwen3.5-0.8B\nAPP_TOKEN=\"clave-del-gestor\"\nLLM_BASE_URL=http://127.0.0.1:8000\nSMAE_AGENTS_PORT=9091\nSMAE_DATA_DIR=/tmp/smae-modelos\nSMAE_TUTOR_IDENTIFICACION=llm\n",
   );
   const bin = path.join(box.dir, "bin");
   const start = spawnSync("fish", ["comandos.fish", "agentes"], {
@@ -198,6 +200,7 @@ test("agentes exporta SMAE_AGENTS_PORT desde .env.local cuando no viene en el en
     const health = await fetch("http://127.0.0.1:9091/health").then((r) => r.json());
     assert.equal(health.port, "9091");
     assert.equal(health.env.SMAE_DATA_DIR, "/tmp/smae-modelos");
+    assert.equal(health.env.SMAE_TUTOR_IDENTIFICACION, "llm");
   } finally {
     if (existsSync(box.pidFile)) {
       const pid = Number(await readFile(box.pidFile, "utf8"));

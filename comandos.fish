@@ -395,6 +395,7 @@ function start_agents
     export_from_env_file SMAE_LLM_MAX_TOKENS_RESPUESTA
     export_from_env_file SMAE_JADE_PORT
     export_from_env_file SMAE_DATA_DIR
+    export_from_env_file SMAE_TUTOR_IDENTIFICACION
 
     echo "Compilando los agentes JADE..."
     mvn -q -f agentes/pom.xml -DskipTests package; or fail "No fue posible compilar agentes/."

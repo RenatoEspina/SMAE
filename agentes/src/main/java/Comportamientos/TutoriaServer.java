@@ -34,6 +34,7 @@ public class TutoriaServer extends MapekCyclicBehaviour {
     private String workspaceId;
     private List<String> documentIds;
     private ModeloUsuario modelo;
+    private String conceptoLexico;
 
     public TutoriaServer(AgenteTutor tutorAgent) {
         super(tutorAgent);
@@ -62,6 +63,10 @@ public class TutoriaServer extends MapekCyclicBehaviour {
                 responderFallo(e);
                 continue;
             }
+            String modoIdentificacion = tutorAgent.getContexto().tutorIdentificacion();
+            conceptoLexico = "llm".equalsIgnoreCase(modoIdentificacion)
+                    ? null
+                    : AlineacionBdis.identificarLexico(dominio(), pregunta);
             tutorAgent.setSessionContext(consulta);
             tutorAgent.mutateBeliefs("Consulta " + consulta + ": '" + studentId + "' pregunta «" + ContenidoAcl.recortar(pregunta, 120) + "»");
             return "Consulta " + consulta + ": el estudiante '" + studentId + "' pregunta «" + pregunta + "». Conceptos del curso '"
@@ -72,6 +77,9 @@ public class TutoriaServer extends MapekCyclicBehaviour {
 
     @Override
     protected String analyze(String perceptionPrompt) {
+        if (conceptoLexico != null) {
+            return "Identificación léxica directa (sin LLM): la pregunta coincide con el concepto '" + conceptoLexico + "' del dominio.";
+        }
         return tutorAgent.analyzeWithLlm(
                 perceptionPrompt,
                 "Identifica qué concepto del curso trata la pregunta del estudiante, usando solo los ids del dominio."
@@ -80,6 +88,9 @@ public class TutoriaServer extends MapekCyclicBehaviour {
 
     @Override
     protected String plan(String analysisPrompt) {
+        if (conceptoLexico != null) {
+            return AlineacionBdis.IDENTIFICAR_CONCEPTO + "|" + conceptoLexico + " (concepto identificado léxicamente sin LLM)";
+        }
         return tutorAgent.planWithLlm(
                 analysisPrompt,
                 "Usa únicamente tu skill IDENTIFICAR_CONCEPTO. Pregunta del estudiante: «" + pregunta + "». Ids válidos: "

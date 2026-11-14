@@ -38,6 +38,7 @@ Pruebas: `mvn -q -f agentes/pom.xml test` (unitarias del núcleo AHA y una de ex
 | `SMAE_CONSULTA_TIMEOUT_MS` | `120000` | Tiempo máximo por consulta antes de responder 504 |
 | `SMAE_DOMINIO` | curso de ejemplo | Ruta a otro archivo JSON de curso |
 | `SMAE_DATA_DIR` | `agentes/data` | Directorio donde `modelo-estudiante` persiste `modelos-estudiantes.json` |
+| `SMAE_TUTOR_IDENTIFICACION` | `lexica-primero` | Modo de identificación de concepto del tutor (`lexica-primero` omite `analyze` y `plan` con el LLM si `AlineacionBdis.identificarLexico` encuentra un concepto; `llm` siempre invoca al LLM) |
 
 JADE escribe su `APDescription.txt` en `${java.io.tmpdir}/smae-jade/`, fuera del repositorio. Las llamadas al LLM tienen un tiempo máximo de 60 s y las del RAG de 30 s. Si el LLM o el gestor fallan, ningún agente se detiene: se aplica la regla determinista y la traza lo explica.
 

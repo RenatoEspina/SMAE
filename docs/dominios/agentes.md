@@ -205,6 +205,7 @@ La clase interna `Entorno.Configuracion` inspecciona el entorno del sistema apli
 | `SMAE_CONSULTA_TIMEOUT_MS` | long | `120000` (120 s) | Tiempo máximo de procesamiento por consulta antes de responder HTTP 504. |
 | `SMAE_DOMINIO` | String | `null` | Ruta externa a un archivo JSON de curso; si es nulo, recurre al classpath. |
 | `SMAE_DATA_DIR` | String | `"agentes/data"` | Directorio donde `AgenteModeloEstudiante` guarda y carga atómicamente `modelos-estudiantes.json` (los conceptos ausentes en el dominio se descartan al cargar y los archivos corruptos se renombran a `*.corrupt-<timestamp>`). |
+| `SMAE_TUTOR_IDENTIFICACION` | String | `"lexica-primero"` | Estrategia de identificación de concepto del tutor: `"lexica-primero"` (cuando `AlineacionBdis.identificarLexico` encuentra un concepto, omite las llamadas LLM de `analyze` y `plan` registrándolo en la traza) o `"llm"` (ejecuta `analyze` y `plan` con el LLM en todas las consultas). |
 
 ### Secuencia de arranque
 
