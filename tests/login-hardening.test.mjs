@@ -107,33 +107,28 @@ test("S3: límite de intentos por RUT (máximo 5 fallos en 10 minutos, el 6º de
   assert.ok(Number.isInteger(retryAfter) && retryAfter > 0 && retryAfter <= 600);
 });
 
-test("S3: límite de intentos por IP cliente (cf-connecting-ip, primer hop de x-forwarded-for, o 'local')", async () => {
+test("S3: límite de intentos por IP cliente (máximo 30 fallos en 10 minutos; el 31º devuelve 429 con Retry-After)", async () => {
   const { POST } = await vite.ssrLoadModule("/app/api/session/route.ts");
+  const { computeRutCheckDigit } = await vite.ssrLoadModule("/lib/students/rut.ts");
 
-  const ruts = [
-    "12.345.678-5",
-    "15.987.654-3",
-    "22.333.444-K",
-    "12.345.678-5",
-    "15.987.654-3",
-  ];
-
-  // 5 failed attempts from the same first hop in x-forwarded-for across different RUTs
-  for (let i = 0; i < 5; i += 1) {
+  // 30 failed attempts from the same first hop in x-forwarded-for across 10 distinct RUTs (3 attempts each < 5 per RUT)
+  for (let i = 0; i < 30; i += 1) {
+    const bodyDigits = String(15_000_000 + Math.floor(i / 3));
+    const rut = `${bodyDigits}-${computeRutCheckDigit(bodyDigits)}`;
     const res = await POST(
       new Request("http://localhost/api/session", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          "x-forwarded-for": `203.0.113.42, 10.0.0.${i + 1}`,
+          "x-forwarded-for": `203.0.113.42, 10.0.0.${(i % 10) + 1}`,
         },
-        body: JSON.stringify({ rut: ruts[i] }),
+        body: JSON.stringify({ rut }),
       }),
     );
-    assert.equal(res.status, 401);
+    assert.equal(res.status, 401, `Intento ${i + 1} por IP debe devolver 401`);
   }
 
-  // 6th attempt from 203.0.113.42 is blocked with 429 even for a valid active RUT
+  // 31st attempt from 203.0.113.42 is blocked with 429 even for a valid active RUT
   const blockedIpRes = await POST(
     new Request("http://localhost/api/session", {
       method: "POST",
@@ -162,6 +157,89 @@ test("S3: límite de intentos por IP cliente (cf-connecting-ip, primer hop de x-
     }),
   );
   assert.equal(otherIpRes.status, 200);
+});
+
+test("S3: los mapas de intentos fallidos por IP y por RUT están acotados (10 000 claves), barriendo expirados primero y desalojando el más antiguo", async () => {
+  const { POST } = await vite.ssrLoadModule("/app/api/session/route.ts");
+  const { computeRutCheckDigit } = await vite.ssrLoadModule("/lib/students/rut.ts");
+  const {
+    MAX_TRACKED_LOGIN_KEYS,
+    recordFailedLoginAttempt,
+    checkLoginRateLimit,
+    getLoginAttemptMapSizesForTests,
+  } = await vite.ssrLoadModule("/lib/session/index.ts");
+
+  assert.equal(MAX_TRACKED_LOGIN_KEYS, 10_000);
+  const baseNow = Date.now();
+
+  // Insert 5000 entries that will expire before the cap is reached
+  for (let i = 0; i < 5_000; i += 1) {
+    recordFailedLoginAttempt(
+      `198.18.${Math.floor(i / 256)}.${i % 256}`,
+      `30${String(i).padStart(6, "0")}-0`,
+      baseNow - 11 * 60 * 1_000,
+    );
+  }
+
+  // Insert a recent key that reaches its RUT limit (5 failures) and IP limit (30 failures)
+  const recentBody = "16543210";
+  const recentRut = `${recentBody}-${computeRutCheckDigit(recentBody)}`;
+  const recentIp = "192.0.2.200";
+  for (let i = 0; i < 5; i += 1) {
+    recordFailedLoginAttempt(`192.0.2.${i + 1}`, recentRut, baseNow - 1_000);
+  }
+  for (let i = 0; i < 30; i += 1) {
+    recordFailedLoginAttempt(recentIp, `40${String(i).padStart(6, "0")}-0`, baseNow - 1_000);
+  }
+
+  // Now insert 10,050 fresh distinct keys: expired entries are swept first, then oldest evicted to keep size <= 10,000
+  // Touch recentIp and recentRut near the end so they remain among the 10,000 most recent keys
+  for (let i = 0; i < 10_050; i += 1) {
+    recordFailedLoginAttempt(
+      `10.${Math.floor(i / 65536)}.${Math.floor((i % 65536) / 256)}.${i % 256}`,
+      `50${String(i).padStart(6, "0")}-0`,
+      baseNow + i,
+    );
+    if (i === 5_000) {
+      // Refresh recentRut and recentIp so they are newer than the first 5,000 fresh keys
+      recordFailedLoginAttempt(`192.0.2.250`, recentRut, baseNow + i);
+      recordFailedLoginAttempt(recentIp, `49999999-0`, baseNow + i);
+    }
+  }
+
+  const sizes = getLoginAttemptMapSizesForTests();
+  assert.equal(sizes.ipKeys, 10_000);
+  assert.equal(sizes.rutKeys, 10_000);
+
+  // Oldest fresh keys (i = 0) were evicted once the cap of 10,000 non-expired keys was exceeded
+  assert.deepEqual(checkLoginRateLimit("10.0.0.0", "50000000-0", baseNow + 10_050), {
+    allowed: true,
+  });
+
+  // The limit for the recent RUT and recent IP still applies through POST /api/session
+  const rutBlockedRes = await POST(
+    new Request("http://localhost/api/session", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "cf-connecting-ip": "198.51.100.123",
+      },
+      body: JSON.stringify({ rut: recentRut }),
+    }),
+  );
+  assert.equal(rutBlockedRes.status, 429);
+
+  const ipBlockedRes = await POST(
+    new Request("http://localhost/api/session", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "cf-connecting-ip": recentIp,
+      },
+      body: JSON.stringify({ rut: "11.111.111-1" }),
+    }),
+  );
+  assert.equal(ipBlockedRes.status, 429);
 });
 
 test("S3: PIN opcional por estudiante (PBKDF2-SHA-256 >= 100 000 iteraciones, pinRequired solo para activos con PIN, hasPin en admin y revocación de sesiones al cambiar o quitar PIN)", async () => {

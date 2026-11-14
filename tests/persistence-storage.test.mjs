@@ -602,3 +602,25 @@ test("S1: existing routes updated for async storage preserve validation rules, e
   assert.equal(defaultKnowledge.status, 200);
   assert.deepEqual(await defaultKnowledge.json(), { strategy: "rag" });
 });
+
+test("S1: getDb throws a clear error when no D1 binding is registered and worker env does not leak arbitrary variables", async () => {
+  const dbModule = await vite.ssrLoadModule("/db/index.ts");
+
+  dbModule.clearRegisteredWorkerDbForTests?.();
+  assert.throws(
+    () => dbModule.getDb(),
+    /D1 database binding.*not registered/i,
+  );
+
+  delete process.env.HF_TOKEN_UNREQUESTED_TEST;
+  dbModule.registerWorkerEnv({
+    DB: platformProxy.env.DB,
+    HF_TOKEN_UNREQUESTED_TEST: "secret-should-not-leak",
+  });
+  assert.equal(process.env.HF_TOKEN_UNREQUESTED_TEST, undefined);
+  assert.ok(dbModule.getDb());
+  dbModule.clearRegisteredWorkerDbForTests?.();
+
+  const viteConfigSource = fs.readFileSync(path.join(root, "vite.config.ts"), "utf8");
+  assert.doesNotMatch(viteConfigSource, /CLOUDFLARE_INCLUDE_PROCESS_ENV/);
+});

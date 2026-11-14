@@ -36,13 +36,10 @@ export function registerWorkerEnv(env: unknown): void {
   if (record.DB && typeof (record.DB as D1DatabaseLike).prepare === "function") {
     registeredWorkerDb = record.DB as D1DatabaseLike;
   }
-  if (typeof process !== "undefined" && process.env) {
-    for (const [key, value] of Object.entries(record)) {
-      if (typeof value === "string" && process.env[key] === undefined) {
-        process.env[key] = value;
-      }
-    }
-  }
+}
+
+export function clearRegisteredWorkerDbForTests(): void {
+  registeredWorkerDb = null;
 }
 
 export function setD1DatabaseOverrideForTests(
@@ -138,7 +135,10 @@ export async function resolveD1Database(): Promise<D1DatabaseLike | null> {
 }
 
 export function getDb(): AppDrizzleDatabase {
-  return drizzle((registeredWorkerDb ?? ({} as D1DatabaseLike)) as unknown as D1Database, {
+  if (!registeredWorkerDb) {
+    throw new Error("D1 database binding 'DB' is not registered.");
+  }
+  return drizzle(registeredWorkerDb as unknown as D1Database, {
     schema,
   });
 }

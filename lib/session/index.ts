@@ -295,7 +295,9 @@ export function resetFallbackSecretForTests(): void {
 }
 
 const LOGIN_WINDOW_MS = 10 * 60 * 1_000;
-const MAX_FAILED_LOGIN_ATTEMPTS = 5;
+const MAX_FAILED_LOGIN_ATTEMPTS_PER_RUT = 5;
+const MAX_FAILED_LOGIN_ATTEMPTS_PER_IP = 30;
+export const MAX_TRACKED_LOGIN_KEYS = 10_000;
 
 const failedAttemptsByIp = new Map<string, number[]>();
 const failedAttemptsByRut = new Map<string, number[]>();
@@ -304,6 +306,42 @@ function pruneWindow(attempts: number[] | undefined, nowMs: number): number[] {
   if (!attempts || attempts.length === 0) return [];
   const cutoff = nowMs - LOGIN_WINDOW_MS;
   return attempts.filter((ts) => ts > cutoff);
+}
+
+function sweepExpiredAndSetBounded(
+  map: Map<string, number[]>,
+  key: string,
+  attempts: number[],
+  nowMs: number,
+): void {
+  if (attempts.length === 0) {
+    map.delete(key);
+    return;
+  }
+
+  if (map.has(key)) {
+    map.delete(key);
+    map.set(key, attempts);
+    return;
+  }
+
+  if (map.size >= MAX_TRACKED_LOGIN_KEYS) {
+    for (const [existingKey, existingAttempts] of map.entries()) {
+      const pruned = pruneWindow(existingAttempts, nowMs);
+      if (pruned.length === 0) {
+        map.delete(existingKey);
+      } else if (pruned.length !== existingAttempts.length) {
+        map.set(existingKey, pruned);
+      }
+    }
+    while (map.size >= MAX_TRACKED_LOGIN_KEYS) {
+      const oldestKey = map.keys().next().value;
+      if (oldestKey === undefined) break;
+      map.delete(oldestKey);
+    }
+  }
+
+  map.set(key, attempts);
 }
 
 export function checkLoginRateLimit(
@@ -320,10 +358,10 @@ export function checkLoginRateLimit(
   else failedAttemptsByRut.set(canonicalRut, rutAttempts);
 
   let waitUntilMs = 0;
-  if (ipAttempts.length >= MAX_FAILED_LOGIN_ATTEMPTS) {
+  if (ipAttempts.length >= MAX_FAILED_LOGIN_ATTEMPTS_PER_IP) {
     waitUntilMs = Math.max(waitUntilMs, ipAttempts[0] + LOGIN_WINDOW_MS);
   }
-  if (rutAttempts.length >= MAX_FAILED_LOGIN_ATTEMPTS) {
+  if (rutAttempts.length >= MAX_FAILED_LOGIN_ATTEMPTS_PER_RUT) {
     waitUntilMs = Math.max(waitUntilMs, rutAttempts[0] + LOGIN_WINDOW_MS);
   }
 
@@ -342,15 +380,22 @@ export function recordFailedLoginAttempt(
 ): void {
   const ipAttempts = pruneWindow(failedAttemptsByIp.get(clientIp), nowMs);
   ipAttempts.push(nowMs);
-  failedAttemptsByIp.set(clientIp, ipAttempts);
+  sweepExpiredAndSetBounded(failedAttemptsByIp, clientIp, ipAttempts, nowMs);
 
   const rutAttempts = pruneWindow(failedAttemptsByRut.get(canonicalRut), nowMs);
   rutAttempts.push(nowMs);
-  failedAttemptsByRut.set(canonicalRut, rutAttempts);
+  sweepExpiredAndSetBounded(failedAttemptsByRut, canonicalRut, rutAttempts, nowMs);
 }
 
 export function clearLoginAttemptsForRut(canonicalRut: string): void {
   failedAttemptsByRut.delete(canonicalRut);
+}
+
+export function getLoginAttemptMapSizesForTests(): { ipKeys: number; rutKeys: number } {
+  return {
+    ipKeys: failedAttemptsByIp.size,
+    rutKeys: failedAttemptsByRut.size,
+  };
 }
 
 export function resetLoginAttemptsForTests(): void {

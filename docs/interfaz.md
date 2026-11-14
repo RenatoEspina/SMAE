@@ -31,7 +31,7 @@ flowchart LR
 | `/admin/estudiantes` | Docentes y administradores académicos | `Authorization: Bearer <APP_TOKEN>` mediante [`hooks/use-admin-token.ts`](../hooks/use-admin-token.ts) | [`app/admin/estudiantes/page.tsx`](../app/admin/estudiantes/page.tsx) ([`components/admin/students-container.tsx`](../components/admin/students-container.tsx), [`components/admin/course-contents-container.tsx`](../components/admin/course-contents-container.tsx)) | [`components/admin/students-table.tsx`](../components/admin/students-table.tsx), [`components/admin/course-contents.tsx`](../components/admin/course-contents.tsx), [`components/admin/admin-token-dialog.tsx`](../components/admin/admin-token-dialog.tsx) |
 
 > [!NOTE]
-> El inicio de sesión estudiantil permite ingresar solo con RUT para cuentas sin PIN (incluyendo los estudiantes de demostración) y admite un PIN opcional de 4 a 8 dígitos por estudiante (almacenado con PBKDF2-SHA-256), además de un límite de 5 intentos fallidos por IP y por RUT cada 10 minutos.
+> El inicio de sesión estudiantil permite ingresar solo con RUT para cuentas sin PIN (incluyendo los estudiantes de demostración) y admite un PIN opcional de 4 a 8 dígitos por estudiante (almacenado con PBKDF2-SHA-256), además de un límite de 5 intentos fallidos por RUT y 30 por dirección IP cada 10 minutos.
 
 ## 3. Detalle por interfaz
 
