@@ -1,0 +1,93 @@
+# smae-persistence-login-chat
+Objective: implement the findings of the 2026-11-14 review: persistent state, safer RUT login, a chat with history and formatting, fewer LLM calls per consultation, honest progress labels, and admin fixes.
+Branch: feat/smae-persistence-login-chat, stacked on feat/smae-guis-rut-sessions at 216a846. Delivery: one commit per task (T1..T6) so pull-request slices can be cut later; push and pull requests are the user's decision.
+Test runners: node:test (`node --test tests/<file>`, `npm run test:node`) and JUnit 5 (`mvn -q -f agentes/pom.xml test`).
+
+## Specs
+
+The specs come from the review findings the user asked to implement (L1, L2). Design choices the user did not state are marked "Assumption".
+
+S1. Persistence of the manager state. Finding: "Todo se pierde al reiniciar. Estudiantes, sesiones, documentos indexados y la estrategia RAG/CAG viven en memoria del gestor."
+- Students, sessions, course documents (with chunks and embeddings), the knowledge strategy and the chat history (S5) survive a restart of the manager under both `npm run dev` and `npm start`.
+- Storage is Cloudflare D1 through the existing Drizzle setup (`db/index.ts`, `db/schema.ts`, `drizzle/`), with the binding `DB` enabled in `.openai/hosting.json`. Assumption: D1 is the right store because the manager runs inside workerd and has no file system.
+- The tables are created without a manual step: the first use of the database runs idempotent `CREATE TABLE IF NOT EXISTS` statements (or the generated Drizzle migrations, applied automatically). `./comandos.fish` needs no new mandatory command.
+- Hexagonal boundary: `lib/storage/` defines one port per aggregate (students, sessions, documents, settings, chat history) with two adapters, D1 and in-memory. Domain modules (`lib/students`, `lib/session`, `lib/documents`, `lib/course/knowledge`) depend on the port only. The node tests use the in-memory adapter; when the `DB` binding is missing at runtime the manager also falls back to the in-memory adapter and logs one warning.
+- Validation rules, error messages, status codes and response shapes of the existing routes do not change. Store functions may become async.
+- The seed students are inserted only when the students table is empty. A student deleted by the admin is not re-created on restart while other students remain.
+- Sessions: the revocation rules of the current registry are kept (logout, deactivation and deletion revoke; expired sessions are rejected and cleaned up). A restart no longer signs everyone out when `SMAE_SESSION_SECRET` is set.
+- Documents: chunk text and embedding vectors are stored one row per chunk, so no row exceeds the D1 row size limit. The CAG context cache stays in memory.
+- If D1 proves unusable locally under `npm run dev` or `npm start`, stop and ask the coordinator before choosing another store.
+
+S2. Persistence of the student models in the agents. Finding: "Los modelos de progreso viven en memoria de la JVM."
+- The modelo-estudiante agent writes its models to a JSON file after every mutation (study, doubt, reset) and loads the file at start.
+- Location: `SMAE_DATA_DIR` (default `agentes/data/`, ignored by git), file `modelos-estudiantes.json`. The write is atomic (temporary file, then move).
+- Only the agent's own thread reads and writes the file; HTTP threads keep using immutable snapshots.
+- A missing file means empty models. A corrupt file is renamed to `*.corrupt-<timestamp>`, logged, and the agent starts empty; it never prevents start-up.
+- Concept ids that no longer exist in the domain are dropped at load.
+
+S3. Login hardening. Finding: "Cualquiera entra como cualquier estudiante. El login pide solo el RUT … y `POST /api/session` no limita intentos."
+- Attempt limit: at most 5 failed logins per client address and at most 5 per RUT in 10 minutes; further attempts get 429 with "Demasiados intentos. Espera unos minutos e inténtalo de nuevo." and a `Retry-After` header. A successful login clears the counters of that RUT. The client address is `cf-connecting-ip`, else the first `x-forwarded-for` hop, else "local". Counters may live in memory.
+- PIN. Assumption: an optional per-student PIN of 4 to 8 digits, set or cleared by the admin.
+  - A student with a PIN must send it: `POST /api/session` accepts `{ rut, pin? }`.
+  - A student without a PIN keeps logging in with the RUT only, so the seed and demo flow still work.
+  - Wrong or missing PIN gets the same 401 message as an unknown RUT ("No fue posible iniciar sesión con ese RUT."), plus `pinRequired: true` only when the RUT exists, is active and has a PIN, so the form can show the PIN field. Assumption: revealing that a RUT has a PIN is acceptable because the attempt limit bounds enumeration.
+  - The PIN is stored as PBKDF2-SHA-256 (WebCrypto, per-student random salt, at least 100 000 iterations) and compared in constant time. It is never returned by any API; admin responses expose only `hasPin: boolean`.
+  - Admin: `POST /api/admin/students` and `PATCH /api/admin/students/{rut}` accept `pin` (string of 4 to 8 digits to set, `null` to clear). Setting or clearing a PIN revokes that student's sessions.
+- `isAuthorized` compares `APP_TOKEN` in constant time.
+- Login form: the PIN field (`type="password"`, `inputMode="numeric"`, `autoComplete="current-password"`) appears after the server answers `pinRequired`.
+
+S4. Honest progress wording. Finding: "El progreso dice «completados» por solo preguntar."
+- Assumption: the AHA rule is kept (studying a concept whose prerequisites are met marks it known); only the wording changes.
+- The progress panel summary reads "{known}/{total} temas vistos" instead of "completados". The label "Estudiado" for `neutral` is kept.
+
+S5. Chat. Findings: "Sin memoria de conversación", "El historial se borra al recargar", "Sin formato de código", "`scrubAgentNames` rompe respuestas legítimas", "La recomendación no es accionable", "Las fuentes no muestran el fragmento", and the wait: "el estudiante solo ve tres puntitos".
+- History storage: each successful consultation stores the question and the answer payload (answer, concept, recommendation, sources) per student in the chat-history port (S1). At most the last 50 messages per student are kept.
+- `GET /api/student/history` (student session required) returns `{ messages: [...] }` in chronological order; the chat loads it after login and after a reload. `DELETE /api/student/history` clears it; the chat has a "Nueva conversación" button that calls it. Deleting a student deletes their history.
+- Conversation memory: `POST /consultas` (contract C1) accepts an optional `history: [{ role: "user" | "assistant", content: string }]`. The manager sends the last 6 stored messages, each cut to 600 characters; the client never supplies history. The tutor adds them to its answer prompt under a "Conversación previa" section, neutralized like the documents, and uses them only for the answer, not for the student model. A consultation without `history` behaves as today.
+- Formatting: assistant answers render a safe Markdown subset built in the repository (no new dependency, no `dangerouslySetInnerHTML`): fenced code blocks, inline code, bold, italics, ordered and unordered lists, paragraphs. Code blocks use a monospace font and scroll horizontally. Any other syntax stays as plain text.
+- Scrubbing: the student route replaces only explicit agent identifiers in the answer and in the recommendation reason: `modelo-estudiante`, `agente tutor`, `agente orientador`, `agente modelo` (case-insensitive) become "asistente". The bare words "tutor" and "orientador" and the source snippets are never rewritten.
+- Recommendation: the "Te recomendamos estudiar: X" card has a button "Preguntar sobre este tema" that sends "Explícame {name}". Concepts in the progress panel with class `bueno` are buttons with the same behavior; `neutral` and `malo` concepts are not clickable. Both are disabled while a consultation is in flight.
+- Sources: each source pill expands on click (and with the keyboard) to show its snippet.
+- Waiting state: while a consultation is in flight the indicator shows "Preparando tu respuesta…", and after 15 seconds "Esto puede tardar hasta un par de minutos." Out of scope: token streaming and parallel consultations in the gateway.
+
+S6. Fewer LLM calls. Finding: "Una consulta hace 5 llamadas secuenciales al LLM … la identificación léxica del concepto ya existe como respaldo, y usarla primero ahorra dos de las cinco."
+- New agents setting `SMAE_TUTOR_IDENTIFICACION` with values `lexica-primero` (default) and `llm`.
+- `lexica-primero`: when `AlineacionBdis.identificarLexico` finds a concept for the question, the tutor skips its analyze and plan LLM calls; the trace records an analyze entry and a plan entry stating that the concept was identified lexically without the LLM, and execute proceeds as today. When the lexical match finds nothing, the LLM path runs as today.
+- `llm`: today's behavior, unchanged.
+- The orientador's analyze and plan calls are unchanged.
+- Assumption: skipping the tutor's LLM analyze and plan by default is acceptable for the course's MAPE-K requirements because the cycle still runs and is traced; `llm` restores the previous behavior.
+
+S7. Administration. Findings: "Errores silenciosos", "Página monolítica", "Sin carga masiva".
+- Errors: when any of the admin data requests fails with a status other than 401, the affected section shows an error message with the status and a "Reintentar" button, instead of an empty table.
+- Structure: `app/admin/estudiantes/page.tsx` becomes a thin page that composes two containers, one for students and one for course contents (documents and strategy), each owning its state and requests; presentational components stay in `components/admin/`. Behavior and copy do not change apart from this spec.
+- Bulk import: `POST /api/admin/students/import` accepts `{ csv: string }` with the header `rut,nombre,correo` (`correo` optional, comma or semicolon separated, at most 500 rows). It returns `{ created: number, skipped: [{ line, rut, reason }] }`; invalid and duplicate rows are skipped, the rest are created. The students section has an "Importar CSV" control (file input) that shows the result.
+- PIN: the student form has an optional PIN field and a "Quitar PIN" action; the table shows whether a student has a PIN.
+
+S8. Checks.
+- `npm run lint`, `npm run typecheck`, `npm run build` and `npm run test:node` pass.
+- `mvn -q -f agentes/pom.xml test` passes.
+- The forbidden grep finds nothing: `grep -rIn -i -E "fine-?tun|lora|axolotl|terraria|trainer/" --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=odd --exclude-dir=dist --exclude-dir=target --exclude-dir=.sites-runtime .`
+- Test first: one failing test per rule before its implementation, through the public interface (routes, gateway endpoints), asserting output, status and persisted data. For each existing route or command whose code changes, one test proves its previous behavior still holds.
+- Docs follow the behavior: `README.md`, `docs/operacion.md`, `docs/dominios/gestor.md`, `docs/dominios/agentes.md`, `agentes/README.md`, `docs/interfaz.md` where they describe what changed; new environment variables are documented there and in `.env.example`.
+
+## Tasks
+
+| ID | Specs | Route | Status | Commit |
+|----|-------|-------|--------|--------|
+| T1 | S1, S8 | Orca Gemini Argon high (user-named writer) | pending | |
+| T2 | S2, S8 | Orca Gemini Argon high | pending | |
+| T3 | S3, S8 | Orca Gemini Argon high | pending | |
+| T4 | S6, S8 | Orca Gemini Argon high | pending | |
+| T5 | S4, S5, S8 | Orca Gemini Argon high | pending | |
+| T6 | S7, S8 | Orca Gemini Argon high | pending | |
+| T7 | all | Claude review of the branch (Risk items 2 and 5), then corrections | pending | |
+
+Order: T1, T2, T3, T4, T5, T6. T3, T5 and T6 build on the storage ports of T1.
+Route evidence: the user named the writer ("manda aun agente argon de gemini a implementarlo"). One worker runs the tasks in sequence because T3, T5 and T6 share files with T1 (stores, routes, contracts).
+Forecast: about 2 500 authored changed lines, well over the 400-line slice budget; one commit per task keeps the slices separable.
+
+## Log
+
+L1. 2026-11-14, user: "revisa lo que haya, busca problemas y propon mejoras para la aplicacion, el flujo, gui, etc"
+L2. 2026-11-14, user: "realiza el plan detallado de cada punto para su implementacion y manda aun agente argon de gemini a implementarlo"
+L3. 2026-11-14, parent: the review that L2 refers to listed four core problems (RUT-only login without attempt limit; all state in memory; five sequential LLM calls per consultation on a single dispatcher; "completados" after one question), six chat problems and four admin problems. S1-S7 quote them. Decisions taken without the user and marked as assumptions: D1 as store, optional PIN, wording-only fix for progress, lexical-first identification as default, in-repository Markdown subset. Streaming and parallel consultations are left out.
