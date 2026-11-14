@@ -144,7 +144,7 @@ Reglas de robustez:
 | `DELETE /estudiantes/{studentId}/modelo` | 200 `{"studentId","reset":true}`; 400 si `studentId` es inválido; 503 si los agentes no están listos; 504 si supera `SMAE_CONSULTA_TIMEOUT_MS` |
 | `POST /consultas` | 200 con la respuesta completa; 400 `{"error"}` si el cuerpo es inválido; 503 si los agentes no están listos; 504 si se supera `SMAE_CONSULTA_TIMEOUT_MS` |
 
-Cuerpo de `POST /consultas`: `studentId` (`^[A-Za-z0-9_-]{3,80}$`), `question` (1 a 4000 caracteres), `workspaceId` (texto o `null`; `null` significa sin RAG) y `documentIds` (arreglo de textos o `null`).
+Cuerpo de `POST /consultas`: `studentId` (`^[A-Za-z0-9_-]{3,80}$`), `question` (1 a 4000 caracteres), `workspaceId` (texto o `null`; `null` significa sin RAG), `documentIds` (arreglo de textos o `null`) e `history` opcional (`[{"role":"user"|"assistant","content":"..."}]` o `null`). Cuando `history` viene presente, el tutor añade una sección `"Conversación previa"` neutralizada en su prompt de respuesta y nunca la usa para el modelo del estudiante ni para identificar el concepto.
 
 Respuesta 200 de `POST /consultas`: `answer`, `concept` (`{id,name,partId}` o `null`), `action` (`RECOMENDAR_CONCEPTO`, `SUGERIR_PRERREQUISITO` o `RESPONDER`), `recommendation` (`{conceptId,name,reason}` o `null`), `concepts` (`id`, `name`, `partId`, `linkClass`, `known`, `missing`), `sources` (las fuentes del RAG), `ragUsed`, `trace` (`agent`, `phase` en `monitor|analyze|plan|execute`, `text`) y `consultation` (número de consulta de esta ejecución).
 

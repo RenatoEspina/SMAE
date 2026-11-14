@@ -304,5 +304,6 @@ export async function deleteStudent(rut: string): Promise<boolean> {
 export async function resetStudentsForTests(): Promise<void> {
   const ports = await getStoragePorts();
   await ports.students.clear();
+  await ports.chatHistory.clearAll();
   await ports.students.ensureSeeded(SEED_STUDENTS);
 }

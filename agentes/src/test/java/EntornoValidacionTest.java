@@ -91,6 +91,32 @@ class EntornoValidacionTest {
     }
 
     @Test
+    void validaHistoryOpcionalEnConsulta() throws Exception {
+        Entorno.Validacion sinHistorial = validar("{\"studentId\":\"abc\",\"question\":\"x\"}");
+        assertTrue(sinHistorial.valida());
+        assertTrue(sinHistorial.history().isEmpty());
+
+        Entorno.Validacion historialNulo = validar("{\"studentId\":\"abc\",\"question\":\"x\",\"history\":null}");
+        assertTrue(historialNulo.valida());
+        assertTrue(historialNulo.history().isEmpty());
+
+        Entorno.Validacion conHistorial = validar("{\"studentId\":\"abc\",\"question\":\"x\",\"history\":["
+                + "{\"role\":\"user\",\"content\":\"¿Qué es un algoritmo?\"},"
+                + "{\"role\":\"assistant\",\"content\":\"Es una secuencia de pasos.\"}"
+                + "]}");
+        assertTrue(conHistorial.valida(), conHistorial.error());
+        assertEquals(2, conHistorial.history().size());
+        assertEquals("user", conHistorial.history().get(0).role());
+        assertEquals("¿Qué es un algoritmo?", conHistorial.history().get(0).content());
+        assertEquals("assistant", conHistorial.history().get(1).role());
+        assertEquals("Es una secuencia de pasos.", conHistorial.history().get(1).content());
+
+        rechaza("{\"studentId\":\"abc\",\"question\":\"x\",\"history\":\"no-arreglo\"}", "history");
+        rechaza("{\"studentId\":\"abc\",\"question\":\"x\",\"history\":[{\"role\":\"system\",\"content\":\"hola\"}]}", "history");
+        rechaza("{\"studentId\":\"abc\",\"question\":\"x\",\"history\":[{\"role\":\"user\",\"content\":\"   \"}]}", "history");
+    }
+
+    @Test
     void laConfiguracionPorDefectoSigueElContrato() {
         Entorno.Configuracion c = Entorno.Configuracion.desdeEntorno(Map.of());
         assertEquals("127.0.0.1", c.host());

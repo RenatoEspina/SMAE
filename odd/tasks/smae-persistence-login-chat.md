@@ -77,7 +77,7 @@ S8. Checks.
 | T1 | S1, S8 | Orca Gemini Argon high (user-named writer) | done | f98561a |
 | T2 | S2, S8 | Orca Gemini Argon high | done | 6f81cc7 |
 | T3 | S3, S8 | Orca Gemini Argon high | done | f1ac984 |
-| T4 | S6, S8 | Orca Gemini Argon high | pending | |
+| T4 | S6, S8 | Orca Gemini Argon high | done | 3e5d6e2 |
 | T5 | S4, S5, S8 | Orca Gemini Argon high | pending | |
 | T6 | S7, S8 | Orca Gemini Argon high | pending | |
 | T7 | all | Claude review of the branch (Risk items 2 and 5), then corrections | pending | |
@@ -94,3 +94,4 @@ L3. 2026-11-14, parent: the review that L2 refers to listed four core problems (
 L4. 2026-11-14, worker (T1, f98561a): implemented S1 hexagonal storage ports (`lib/storage/`) with Cloudflare D1 (`db/schema.ts`, `db/index.ts`, `.openai/hosting.json`, `drizzle/0000_known_landau.sql`) and in-memory adapters. Checks: `node --test tests/persistence-storage.test.mjs` (6/6 pass), `npm run test:node` (163/163 pass), `npm run typecheck` (exit 0), `npm run lint` (exit 0), and live D1 restart persistence under both `npm run dev` and `npm start` (pass).
 L5. 2026-11-14, worker (T2, 6f81cc7): implemented S2 atomic JSON persistence of student models (`modelos-estudiantes.json` in `SMAE_DATA_DIR`, default `agentes/data/`) on the `modelo-estudiante` agent thread after study, doubt and reset, with domain-concept pruning and `.corrupt-<timestamp>` recovery at start-up. Checks: `mvn -q -f agentes/pom.xml test` (exit 0), `node --test tests/agents-commands.test.mjs` (7/7 pass), `npm run typecheck` (exit 0), `npm run lint` (exit 0).
 L6. 2026-11-14, worker (T3, f1ac984): implemented S3 login rate limit (5 failed attempts per client IP and per RUT in 10 minutes, 429 with `Retry-After`, cleared per RUT on success), optional 4..8-digit PIN with WebCrypto PBKDF2-SHA-256 (100,000 iterations), session revocation on PIN set/clear, conditional PIN input in `StudentLoginForm`, and constant-time `APP_TOKEN` comparison in `isAuthorized`. Checks: `node --test tests/login-hardening.test.mjs tests/session.test.mjs tests/students.test.mjs tests/admin-api.test.mjs tests/ui-student-chat.test.mjs` (33/33 pass), `npm run typecheck` (exit 0), `npm run lint` (exit 0).
+L7. 2026-11-14, worker (T4, 3e5d6e2): implemented S6 lexical-first concept identification in `TutoriaServer` (`SMAE_TUTOR_IDENTIFICACION=lexica-primero` default, `llm` opt-in), skipping `analyze` and `plan` LLM calls on lexical matches while recording MAPE-K traces and retaining full LLM fallback. Checks: `mvn -q -f agentes/pom.xml test` (exit 0), `node --test tests/agents-commands.test.mjs` (7/7 pass), `npm run typecheck` (exit 0), `npm run lint` (exit 0).

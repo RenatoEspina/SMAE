@@ -136,6 +136,22 @@ export interface StudentConsultaResponse {
   progress: StudentProgressResponse;
 }
 
+/** A stored student chat message returned by GET /api/student/history. */
+export interface StudentHistoryMessage {
+  role: "user" | "assistant";
+  content: string;
+  answer?: string;
+  concept?: StudentConsultaResponse["concept"];
+  recommendation?: StudentConsultaResponse["recommendation"];
+  sources?: StudentSource[];
+  createdAt: number;
+}
+
+/** GET /api/student/history response. */
+export interface StudentHistoryResponse {
+  messages: StudentHistoryMessage[];
+}
+
 // ---------------------------------------------------------------------------
 // Administration
 // ---------------------------------------------------------------------------

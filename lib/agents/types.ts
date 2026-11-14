@@ -48,11 +48,17 @@ export interface AgentTraceStep {
   text: string;
 }
 
+export interface ConsultaHistoryTurn {
+  role: "user" | "assistant";
+  content: string;
+}
+
 export interface ConsultaRequest {
   studentId: string;
   question: string;
   workspaceId: string | null;
   documentIds: string[] | null;
+  history?: ConsultaHistoryTurn[] | null;
 }
 
 export interface ConsultaResponse {

@@ -7,6 +7,7 @@ import { StudentChatAnswer } from "@/components/student/chat-answer";
 import { StudentLoginForm } from "@/components/student/login-form";
 import { StudentProgressPanel } from "@/components/student/progress-panel";
 import { StudentHeader } from "@/components/student/student-header";
+import { StudentWaitingIndicator } from "@/components/student/waiting-indicator";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import type {
@@ -17,12 +18,20 @@ import type {
 import {
   parseSessionResponse,
   parseStudentConsultaResponse,
+  parseStudentHistoryResponse,
   parseStudentProgressResponse,
 } from "@/lib/ui/student-view";
 
+type AssistantPayload = Pick<
+  StudentConsultaResponse,
+  "answer" | "concept" | "recommendation" | "sources"
+>;
+
 type StudentMessage =
   | { role: "user"; content: string }
-  | { role: "assistant"; content: string; response: StudentConsultaResponse };
+  | { role: "assistant"; content: string; response: AssistantPayload };
+
+const SLOW_WAIT_DELAY_MS = 15_000;
 
 async function readJsonRecord(response: Response): Promise<Record<string, unknown>> {
   try {
@@ -49,10 +58,21 @@ export default function StudentHomePage() {
   const [messages, setMessages] = useState<StudentMessage[]>([]);
   const [questionInput, setQuestionInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [slowWait, setSlowWait] = useState(false);
   const [chatError, setChatError] = useState("");
 
   const composerRef = useRef<HTMLTextAreaElement>(null);
   const formRef = useRef<HTMLFormElement>(null);
+
+  useEffect(() => {
+    if (!sending) return;
+    const timer = setTimeout(() => {
+      setSlowWait(true);
+    }, SLOW_WAIT_DELAY_MS);
+    return () => {
+      clearTimeout(timer);
+    };
+  }, [sending]);
 
   async function loadProgress() {
     setProgressError("");
@@ -81,6 +101,34 @@ export default function StudentHomePage() {
     }
   }
 
+  async function loadHistory() {
+    try {
+      const response = await fetch("/api/student/history", { cache: "no-store" });
+      if (!response.ok) return;
+      const data = await readJsonRecord(response);
+      const parsed = parseStudentHistoryResponse(data);
+      if (!parsed) return;
+      const restored: StudentMessage[] = parsed.messages.map((item) => {
+        if (item.role === "user") {
+          return { role: "user", content: item.content };
+        }
+        return {
+          role: "assistant",
+          content: item.content,
+          response: {
+            answer: item.answer ?? item.content,
+            concept: item.concept ?? null,
+            recommendation: item.recommendation ?? null,
+            sources: item.sources ?? [],
+          },
+        };
+      });
+      setMessages(restored);
+    } catch {
+      // History is optional on initial load.
+    }
+  }
+
   useEffect(() => {
     let active = true;
 
@@ -93,7 +141,7 @@ export default function StudentHomePage() {
         const session = parseSessionResponse(data);
         if (session) {
           setStudent(session.student);
-          await loadProgress();
+          await Promise.all([loadProgress(), loadHistory()]);
         }
       } catch {
         // Without a session the login form stays visible.
@@ -156,7 +204,7 @@ export default function StudentHomePage() {
       setPinRequired(false);
       setMessages([]);
       setChatError("");
-      await loadProgress();
+      await Promise.all([loadProgress(), loadHistory()]);
     } catch {
       setLoginError("No se pudo conectar con el servidor para iniciar sesión.");
     } finally {
@@ -183,16 +231,37 @@ export default function StudentHomePage() {
     }
   }
 
-  async function handleQuestionSubmit(event?: FormEvent<HTMLFormElement>) {
-    event?.preventDefault();
-    const question = questionInput.trim();
+  async function handleClearHistory() {
+    if (sending) return;
+    setChatError("");
+    try {
+      const response = await fetch("/api/student/history", { method: "DELETE" });
+      if (response.status === 401) {
+        setStudent(null);
+        setProgress(null);
+        setMessages([]);
+        return;
+      }
+      if (response.ok) {
+        setMessages([]);
+      }
+    } catch {
+      setChatError("No se pudo iniciar una nueva conversación en este momento.");
+    }
+  }
+
+  async function submitQuestion(rawQuestion: string, restoreInputOnError: boolean) {
+    const question = rawQuestion.trim();
     if (!question || sending || !student) return;
 
     const previousMessages = messages;
     const userMessage: StudentMessage = { role: "user", content: question };
     setMessages([...previousMessages, userMessage]);
-    setQuestionInput("");
+    if (restoreInputOnError) {
+      setQuestionInput("");
+    }
     setChatError("");
+    setSlowWait(false);
     setSending(true);
 
     try {
@@ -217,7 +286,9 @@ export default function StudentHomePage() {
 
       if (!response.ok) {
         setMessages(previousMessages);
-        setQuestionInput(question);
+        if (restoreInputOnError) {
+          setQuestionInput(question);
+        }
         setChatError(
           typeof data.error === "string"
             ? data.error
@@ -229,7 +300,9 @@ export default function StudentHomePage() {
       const parsed = parseStudentConsultaResponse(data);
       if (!parsed) {
         setMessages(previousMessages);
-        setQuestionInput(question);
+        if (restoreInputOnError) {
+          setQuestionInput(question);
+        }
         setChatError("El servidor devolvió una respuesta con formato inesperado.");
         return;
       }
@@ -237,17 +310,38 @@ export default function StudentHomePage() {
       setMessages([
         ...previousMessages,
         userMessage,
-        { role: "assistant", content: parsed.answer, response: parsed },
+        {
+          role: "assistant",
+          content: parsed.answer,
+          response: {
+            answer: parsed.answer,
+            concept: parsed.concept,
+            recommendation: parsed.recommendation,
+            sources: parsed.sources,
+          },
+        },
       ]);
       setProgress(parsed.progress);
       setProgressError("");
     } catch {
       setMessages(previousMessages);
-      setQuestionInput(question);
+      if (restoreInputOnError) {
+        setQuestionInput(question);
+      }
       setChatError("No se pudo contactar con el servicio. Verifica tu conexión.");
     } finally {
       setSending(false);
+      setSlowWait(false);
     }
+  }
+
+  async function handleQuestionSubmit(event?: FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
+    await submitQuestion(questionInput, true);
+  }
+
+  async function handleAskTopic(topicName: string) {
+    await submitQuestion(`Explícame ${topicName}`, false);
   }
 
   function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
@@ -303,8 +397,20 @@ export default function StudentHomePage() {
 
         <div className="student-workspace-grid">
           <div className="student-chat-column">
+            <div className="student-chat-toolbar">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={sending || messages.length === 0}
+                onClick={() => void handleClearHistory()}
+              >
+                Nueva conversación
+              </Button>
+            </div>
+
             <div className="chat-stage" aria-live="polite" aria-busy={sending}>
-              {messages.length === 0 ? (
+              {messages.length === 0 && !sending ? (
                 <div className="empty-chat">
                   <div className="empty-icon">
                     <Sparkles size={20} />
@@ -337,6 +443,8 @@ export default function StudentHomePage() {
                             concept={message.response.concept}
                             recommendation={message.response.recommendation}
                             sources={message.response.sources}
+                            disabled={sending}
+                            onAskTopic={(name) => void handleAskTopic(name)}
                           />
                         )}
                       </div>
@@ -352,11 +460,7 @@ export default function StudentHomePage() {
                       </div>
                       <div className="message-body">
                         <div className="message-label">SMAE</div>
-                        <div className="thinking-indicator">
-                          <span />
-                          <span />
-                          <span />
-                        </div>
+                        <StudentWaitingIndicator slow={slowWait} />
                       </div>
                     </div>
                   )}
@@ -395,7 +499,7 @@ export default function StudentHomePage() {
             </form>
           </div>
 
-          <StudentProgressPanel progress={progress} error={progressError} />
+          <StudentProgressPanel progress={progress} error={progressError} disabled={sending} onSelectConcept={(name) => void handleAskTopic(name)} />
         </div>
       </section>
     </main>

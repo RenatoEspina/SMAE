@@ -157,6 +157,14 @@ public class AtenderConsultaPerformer extends Behaviour {
         }
         contenido.set("known", ContenidoAcl.arreglo(modeloPrevio.conocidosOrdenados()));
         contenido.set("visited", ContenidoAcl.arreglo(modeloPrevio.visitadosOrdenados()));
+        if (!consulta.history().isEmpty()) {
+            ArrayNode historial = contenido.putArray("history");
+            for (Consulta.TurnoHistorial turno : consulta.history()) {
+                historial.addObject()
+                        .put("role", turno.role())
+                        .put("content", turno.content());
+            }
+        }
         enviar(ACLMessage.REQUEST, tutorAid, contenido, "tutor");
         step = 3;
     }

@@ -1,5 +1,11 @@
 import { AgentsGatewayError, getDomain, sendConsulta } from "@/lib/agents/client";
-import { MAX_QUESTION_CHARS, type AgentRecommendation, type ConceptLink, type LinkClass } from "@/lib/agents/types";
+import {
+  MAX_QUESTION_CHARS,
+  type AgentRecommendation,
+  type ConceptLink,
+  type ConsultaHistoryTurn,
+  type LinkClass,
+} from "@/lib/agents/types";
 import { buildStudentProgress, fallbackDomainFromConcepts, resolveConceptPartId } from "@/lib/course";
 import { errorResponse } from "@/lib/http/request";
 import { readSessionFromRequest } from "@/lib/session";
@@ -10,6 +16,7 @@ import {
   type StudentConsultaResponse,
   type StudentSource,
 } from "@/lib/smae/contracts";
+import { DEFAULT_MAX_CHAT_MESSAGES, getStoragePorts } from "@/lib/storage";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +24,8 @@ const NO_SESSION_MESSAGE = "Inicia sesión con tu RUT.";
 const STUDENT_UNAVAILABLE_MESSAGE = "El asistente no está disponible en este momento.";
 const STUDENT_TIMEOUT_MESSAGE = "El asistente tardó demasiado en responder.";
 const STUDENT_GENERIC_ERROR_MESSAGE = "El asistente no pudo procesar tu consulta en este momento.";
+const MAX_HISTORY_TURNS = 6;
+const MAX_HISTORY_TURN_CHARS = 600;
 
 const LINK_CLASSES: readonly LinkClass[] = ["bueno", "neutral", "malo"];
 
@@ -25,10 +34,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 function scrubAgentNames(text: string): string {
-  return text
-    .replace(/\bmodelo-estudiante\b/giu, "asistente")
-    .replace(/\borientador\b/giu, "asistente")
-    .replace(/\btutor\b/giu, "asistente");
+  return text.replace(
+    /\b(?:modelo-estudiante|agente\s+tutor|agente\s+orientador|agente\s+modelo)\b/giu,
+    "asistente",
+  );
 }
 
 function parseConcepts(value: unknown): ConceptLink[] {
@@ -68,7 +77,7 @@ function parseSources(value: unknown): StudentSource[] {
       documentName: item.documentName,
       page: item.page,
       ...(typeof item.pageEnd === "number" ? { pageEnd: item.pageEnd } : {}),
-      snippet: scrubAgentNames(item.snippet),
+      snippet: item.snippet,
     });
   }
   return sources;
@@ -106,11 +115,21 @@ export async function POST(request: Request) {
   const question = body.question.trim();
 
   try {
+    const ports = await getStoragePorts();
+    const storedHistory = await ports.chatHistory.list(session.student.rut);
+    const history: ConsultaHistoryTurn[] = storedHistory
+      .slice(-MAX_HISTORY_TURNS)
+      .map((entry) => ({
+        role: entry.role,
+        content: entry.content.slice(0, MAX_HISTORY_TURN_CHARS),
+      }));
+
     const raw = await sendConsulta({
       studentId: session.student.rut,
       question,
       workspaceId: COURSE_WORKSPACE_ID,
       documentIds: null,
+      ...(history.length > 0 ? { history } : {}),
     });
 
     const parsed: unknown = JSON.parse(raw);
@@ -143,6 +162,28 @@ export async function POST(request: Request) {
       sources: parseSources(parsed.sources),
       progress: buildStudentProgress(domain, concepts),
     };
+
+    const now = Date.now();
+    await ports.chatHistory.append(
+      session.student.rut,
+      [
+        {
+          role: "user",
+          content: question,
+          createdAt: now,
+        },
+        {
+          role: "assistant",
+          content: responseBody.answer,
+          answer: responseBody.answer,
+          concept: responseBody.concept,
+          recommendation: responseBody.recommendation,
+          sources: responseBody.sources,
+          createdAt: now,
+        },
+      ],
+      DEFAULT_MAX_CHAT_MESSAGES,
+    );
 
     return Response.json(responseBody, { status: 200 });
   } catch (error) {

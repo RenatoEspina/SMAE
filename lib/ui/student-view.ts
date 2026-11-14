@@ -2,6 +2,8 @@ import type {
   ProgressConcept,
   SessionResponse,
   StudentConsultaResponse,
+  StudentHistoryMessage,
+  StudentHistoryResponse,
   StudentProgressResponse,
   StudentSource,
 } from "@/lib/smae/contracts";
@@ -158,4 +160,50 @@ export function parseStudentConsultaResponse(value: unknown): StudentConsultaRes
     sources,
     progress,
   };
+}
+
+export function parseStudentHistoryResponse(value: unknown): StudentHistoryResponse | null {
+  if (!isRecord(value) || !Array.isArray(value.messages)) return null;
+  const messages: StudentHistoryMessage[] = [];
+  for (const item of value.messages) {
+    if (!isRecord(item) || typeof item.content !== "string") continue;
+    const role = item.role === "assistant" ? "assistant" : item.role === "user" ? "user" : null;
+    if (!role) continue;
+    const concept =
+      isRecord(item.concept) &&
+      typeof item.concept.id === "string" &&
+      typeof item.concept.name === "string"
+        ? {
+            id: item.concept.id,
+            name: item.concept.name,
+            partId: typeof item.concept.partId === "string" ? item.concept.partId : null,
+          }
+        : null;
+    const recommendation =
+      isRecord(item.recommendation) &&
+      typeof item.recommendation.conceptId === "string" &&
+      typeof item.recommendation.name === "string"
+        ? {
+            conceptId: item.recommendation.conceptId,
+            name: item.recommendation.name,
+            reason: typeof item.recommendation.reason === "string" ? item.recommendation.reason : "",
+          }
+        : null;
+    const sources = Array.isArray(item.sources)
+      ? item.sources
+          .map(parseStudentSource)
+          .filter((source): source is StudentSource => source !== null)
+      : [];
+
+    messages.push({
+      role,
+      content: item.content,
+      answer: typeof item.answer === "string" ? item.answer : item.content,
+      concept,
+      recommendation,
+      sources,
+      createdAt: typeof item.createdAt === "number" ? item.createdAt : 0,
+    });
+  }
+  return { messages };
 }

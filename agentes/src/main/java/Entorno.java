@@ -142,13 +142,18 @@ public class Entorno implements RegistroAgentes {
     }
 
     /** Resultado de validar el cuerpo de POST /consultas: error (400) o los campos normalizados. */
-    public record Validacion(String error, String studentId, String question, String workspaceId, List<String> documentIds) {
+    public record Validacion(String error, String studentId, String question, String workspaceId,
+                             List<String> documentIds, List<Consulta.TurnoHistorial> history) {
+        public Validacion(String error, String studentId, String question, String workspaceId, List<String> documentIds) {
+            this(error, studentId, question, workspaceId, documentIds, List.of());
+        }
+
         public boolean valida() {
             return error == null;
         }
 
         static Validacion invalida(String error) {
-            return new Validacion(error, null, null, null, null);
+            return new Validacion(error, null, null, null, null, List.of());
         }
     }
 
@@ -512,7 +517,7 @@ public class Entorno implements RegistroAgentes {
             enviarError(intercambio, 503, "Los agentes aún no están listos.");
             return;
         }
-        ejecutarEnDespachador(intercambio, new Consulta(v.studentId(), v.question(), v.workspaceId(), v.documentIds()));
+        ejecutarEnDespachador(intercambio, new Consulta(v.studentId(), v.question(), v.workspaceId(), v.documentIds(), v.history()));
     }
 
     private void ejecutarEnDespachador(HttpExchange intercambio, Consulta consulta) throws IOException {
@@ -612,7 +617,36 @@ public class Entorno implements RegistroAgentes {
                 documentIds.add(id.asText().strip());
             }
         }
-        return new Validacion(null, studentId.asText(), pregunta, workspaceId, documentIds == null ? null : List.copyOf(documentIds));
+        List<Consulta.TurnoHistorial> history = List.of();
+        JsonNode historial = cuerpo.get("history");
+        if (historial != null && !historial.isNull()) {
+            if (!historial.isArray() || historial.size() > 50) {
+                return Validacion.invalida("history debe ser un arreglo de hasta 50 mensajes o null.");
+            }
+            List<Consulta.TurnoHistorial> turnos = new ArrayList<>();
+            for (JsonNode item : historial) {
+                if (item == null || !item.isObject()) {
+                    return Validacion.invalida("history solo admite objetos con role y content.");
+                }
+                JsonNode roleNode = item.get("role");
+                JsonNode contentNode = item.get("content");
+                if (roleNode == null || !roleNode.isTextual()) {
+                    return Validacion.invalida("history.role debe ser 'user' o 'assistant'.");
+                }
+                String role = roleNode.asText();
+                if (!"user".equals(role) && !"assistant".equals(role)) {
+                    return Validacion.invalida("history.role debe ser 'user' o 'assistant'.");
+                }
+                if (contentNode == null || !contentNode.isTextual() || contentNode.asText().isBlank()
+                        || contentNode.asText().length() > MAX_QUESTION) {
+                    return Validacion.invalida("history.content debe ser un texto no vacío de hasta " + MAX_QUESTION + " caracteres.");
+                }
+                turnos.add(new Consulta.TurnoHistorial(role, contentNode.asText().strip()));
+            }
+            history = List.copyOf(turnos);
+        }
+        return new Validacion(null, studentId.asText(), pregunta, workspaceId,
+                documentIds == null ? null : List.copyOf(documentIds), history);
     }
 
     private static void enviarError(HttpExchange intercambio, int estado, String mensaje) throws IOException {

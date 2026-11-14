@@ -313,7 +313,8 @@ El proyecto cuenta con 11 clases de prueba automatizadas bajo JUnit 5 en `src/te
 | [`Agentes.BDIAgentTest`](../../agentes/src/test/java/Agentes/BDIAgentTest.java) | Mutación de creencias BDIS, reemplazo regex por segmentos, historial acotado (`MAX_HISTORIAL`) y prompt de conocimiento. |
 | [`Agentes.LlmClientTest`](../../agentes/src/test/java/Agentes/LlmClientTest.java) | Construcción de payloads OpenAI-compatible, supresión de bloques `<think>`, presupuestos de tokens y corte por timeout. |
 | [`Agentes.RagClientTest`](../../agentes/src/test/java/Agentes/RagClientTest.java) | Contrato C2 (`POST /api/rag/search`), envío de cabeceras `x-workspace-id` y token Bearer, y degradación elegante ante caídas del gestor. |
-| [`EntornoValidacionTest`](../../agentes/src/test/java/EntornoValidacionTest.java) | Validación de esquema C1 en `POST /consultas` (restricciones de `studentId`, límites de longitud y opcionalidad de workspace). |
+| [`EntornoValidacionTest`](../../agentes/src/test/java/EntornoValidacionTest.java) | Validación de esquema C1 en `POST /consultas` (restricciones de `studentId`, límites de longitud, opcionalidad de workspace e `history` opcional). |
+| [`HistorialConversacionTutorTest`](../../agentes/src/test/java/HistorialConversacionTutorTest.java) | Inclusión del historial de conversación neutralizado en el prompt de respuesta del tutor sin afectar el modelo del estudiante. |
 | [`EntornoCicloDeVidaTest`](../../agentes/src/test/java/EntornoCicloDeVidaTest.java) | Manejo de puertos ocupados (HTTP y JADE), respuestas 503 ante agentes ausentes y reinicio limpio sin puertos bloqueados. |
 | [`EntornoE2ETest`](../../agentes/src/test/java/EntornoE2ETest.java) | Integración extremo a extremo con servidores simulados: forma C1, persistencia del modelo de usuario, timeout 504 y concurrencia FIFO. |
 

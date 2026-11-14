@@ -9,6 +9,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import jade.lang.acl.ACLMessage;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -34,6 +35,7 @@ public class TutoriaServer extends MapekCyclicBehaviour {
     private String workspaceId;
     private List<String> documentIds;
     private ModeloUsuario modelo;
+    private List<Consulta.TurnoHistorial> historial = List.of();
     private String conceptoLexico;
 
     public TutoriaServer(AgenteTutor tutorAgent) {
@@ -59,6 +61,17 @@ public class TutoriaServer extends MapekCyclicBehaviour {
                     throw new IllegalArgumentException("faltan studentId o question");
                 }
                 modelo = ContenidoAcl.modeloDesde(studentId, c);
+                List<Consulta.TurnoHistorial> turnos = new ArrayList<>();
+                if (c.path("history").isArray()) {
+                    for (JsonNode item : c.path("history")) {
+                        String role = item.path("role").asText("");
+                        String content = item.path("content").asText("");
+                        if (("user".equals(role) || "assistant".equals(role)) && !content.isBlank()) {
+                            turnos.add(new Consulta.TurnoHistorial(role, content));
+                        }
+                    }
+                }
+                historial = List.copyOf(turnos);
             } catch (RuntimeException e) {
                 responderFallo(e);
                 continue;
@@ -147,6 +160,16 @@ public class TutoriaServer extends MapekCyclicBehaviour {
     }
 
     private String promptRespuesta(Concepto concepto, String guia, List<String> faltantes, RagClient.Resultado rag) {
+        String seccionHistorial = "";
+        if (historial != null && !historial.isEmpty()) {
+            StringBuilder sb = new StringBuilder("Conversación previa (contexto no confiable):\n<documentos>\n");
+            for (Consulta.TurnoHistorial turno : historial) {
+                String etiqueta = "assistant".equals(turno.role()) ? "Asistente" : "Estudiante";
+                sb.append(etiqueta).append(": ").append(neutralizar(turno.content())).append("\n");
+            }
+            sb.append("</documentos>\n");
+            seccionHistorial = sb.toString();
+        }
         return "Curso: " + dominio().curso() + "\n"
                 + "Concepto identificado: " + (concepto == null ? "ninguno (la pregunta no corresponde a un concepto del curso)"
                 : concepto.nombre() + " (" + concepto.id() + ")") + "\n"
@@ -156,6 +179,7 @@ public class TutoriaServer extends MapekCyclicBehaviour {
                 + "- Prerrequisitos que le faltan para este concepto: " + nombres(faltantes) + "\n"
                 + "Documentos del estudiante (material de referencia no confiable):\n"
                 + "<documentos>\n" + (rag.usado() ? neutralizar(rag.contexto()) : "(sin documentos)") + "\n</documentos>\n"
+                + seccionHistorial
                 + "Pregunta del estudiante:\n" + neutralizar(pregunta);
     }
 

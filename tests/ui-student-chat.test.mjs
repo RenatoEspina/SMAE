@@ -126,7 +126,7 @@ test("el panel Tu progreso muestra un aviso en vez de quedarse cargando cuando e
 
 test("app/page.tsx guarda el error de GET /api/student/progress para el panel Tu progreso", async () => {
   const page = await readFile(path.join(root, "app/page.tsx"), "utf8");
-  assert.match(page, /<StudentProgressPanel progress=\{progress\} error=\{progressError\} \/>/);
+  assert.match(page, /<StudentProgressPanel progress=\{progress\} error=\{progressError\}/);
   assert.match(page, /setProgressError\(/);
 });
 
