@@ -170,6 +170,23 @@ export interface StudentListResponse {
   students: Student[];
 }
 
+/** POST /api/admin/students/import request body. */
+export interface StudentImportRequest {
+  csv: string;
+}
+
+export interface StudentImportSkippedRow {
+  line: number;
+  rut: string;
+  reason: string;
+}
+
+/** POST /api/admin/students/import response body. */
+export interface StudentImportResponse {
+  created: number;
+  skipped: StudentImportSkippedRow[];
+}
+
 /** A course document as listed by GET /api/admin/documents. */
 export interface CourseDocument {
   id: string;

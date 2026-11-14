@@ -28,7 +28,7 @@ flowchart LR
 |---|---|---|---|---|
 | `/` | Estudiantes del curso | Cookie `HttpOnly` firmada (`smae_session`) iniciada con el RUT | [`app/page.tsx`](../app/page.tsx) | [`components/student/login-form.tsx`](../components/student/login-form.tsx), [`components/student/student-header.tsx`](../components/student/student-header.tsx), [`components/student/chat-answer.tsx`](../components/student/chat-answer.tsx), [`components/student/progress-panel.tsx`](../components/student/progress-panel.tsx) |
 | `/admin` | Administradores técnicos y operadores | `Authorization: Bearer <APP_TOKEN>` mediante [`hooks/use-admin-token.ts`](../hooks/use-admin-token.ts) | [`app/admin/page.tsx`](../app/admin/page.tsx) | [`components/admin/status-cards.tsx`](../components/admin/status-cards.tsx), [`components/admin/commands-panel.tsx`](../components/admin/commands-panel.tsx), [`components/admin/admin-token-dialog.tsx`](../components/admin/admin-token-dialog.tsx), [`components/smae/*`](../components/smae/) |
-| `/admin/estudiantes` | Docentes y administradores académicos | `Authorization: Bearer <APP_TOKEN>` mediante [`hooks/use-admin-token.ts`](../hooks/use-admin-token.ts) | [`app/admin/estudiantes/page.tsx`](../app/admin/estudiantes/page.tsx) | [`components/admin/students-table.tsx`](../components/admin/students-table.tsx), [`components/admin/course-contents.tsx`](../components/admin/course-contents.tsx), [`components/admin/admin-token-dialog.tsx`](../components/admin/admin-token-dialog.tsx) |
+| `/admin/estudiantes` | Docentes y administradores académicos | `Authorization: Bearer <APP_TOKEN>` mediante [`hooks/use-admin-token.ts`](../hooks/use-admin-token.ts) | [`app/admin/estudiantes/page.tsx`](../app/admin/estudiantes/page.tsx) ([`components/admin/students-container.tsx`](../components/admin/students-container.tsx), [`components/admin/course-contents-container.tsx`](../components/admin/course-contents-container.tsx)) | [`components/admin/students-table.tsx`](../components/admin/students-table.tsx), [`components/admin/course-contents.tsx`](../components/admin/course-contents.tsx), [`components/admin/admin-token-dialog.tsx`](../components/admin/admin-token-dialog.tsx) |
 
 > [!NOTE]
 > El inicio de sesión estudiantil permite ingresar solo con RUT para cuentas sin PIN (incluyendo los estudiantes de demostración) y admite un PIN opcional de 4 a 8 dígitos por estudiante (almacenado con PBKDF2-SHA-256), además de un límite de 5 intentos fallidos por IP y por RUT cada 10 minutos.
@@ -72,15 +72,16 @@ flowchart LR
 
 - **Audiencia**: equipo docente y administración académica.
 - **Autenticación**: comparte el mecanismo `Authorization: Bearer <APP_TOKEN>` mediante [`useAdminToken`](../hooks/use-admin-token.ts).
+- **Arquitectura de contenedores**: [`app/admin/estudiantes/page.tsx`](../app/admin/estudiantes/page.tsx) compone dos contenedores independientes ([`StudentsContainer`](../components/admin/students-container.tsx) y [`CourseContentsContainer`](../components/admin/course-contents-container.tsx)) que administran su propio estado y peticiones.
 - **Secciones**:
-  1. **Formulario y tabla de estudiantes (`StudentsTable`)**:
-     - Lista los estudiantes desde `GET /api/admin/students` mostrando RUT con puntos, nombre, correo electrónico y estado (`Activo` / `Inactivo`).
-     - Permite crear estudiantes (`POST /api/admin/students`), editar sus datos o activar/desactivar su cuenta (`PATCH /api/admin/students/{rut}`), y eliminarlos con un paso de confirmación explícito (`DELETE /api/admin/students/{rut}`).
+  1. **Formulario y tabla de estudiantes (`StudentsContainer` / `StudentsTable`)**:
+     - Lista los estudiantes desde `GET /api/admin/students` mostrando RUT con puntos, nombre, correo electrónico, indicador de PIN (`Con PIN` / `Sin PIN`) y estado (`Activo` / `Inactivo`). Si `GET /api/admin/students` falla con un código distinto de `401`, muestra una alerta con el código HTTP y el botón **Reintentar** en lugar de una tabla vacía.
+     - Permite crear estudiantes (`POST /api/admin/students`), importar archivos CSV con el botón **Importar CSV** (`POST /api/admin/students/import`, mostrando la cantidad de estudiantes creados y el detalle de filas omitidas), editar sus datos, asignar o quitar PIN (`Quitar PIN`) o activar/desactivar su cuenta (`PATCH /api/admin/students/{rut}`), y eliminarlos con un paso de confirmación explícito (`DELETE /api/admin/students/{rut}`).
      - Por cada estudiante ofrece **Ver progreso** (`GET /api/admin/students/{rut}/progress`, desplegando el avance por parte del curso) y **Reiniciar progreso** con confirmación (`DELETE /api/admin/students/{rut}/progress`).
-  2. **Contenidos del curso (`CourseContentsPanel`)**:
+  2. **Contenidos del curso (`CourseContentsContainer` / `CourseContentsPanel`)**:
      - Selector de estrategia de conocimiento documental (**RAG** o **CAG**) sincronizado con `GET` y `PUT /api/admin/knowledge`, acompañado de una explicación de una línea para cada estrategia ([`lib/ui/knowledge-status.ts`](../lib/ui/knowledge-status.ts)).
      - Formulario de carga de documentos PDF con selector `<select>` de parte del curso (`POST /api/admin/documents`, `multipart/form-data` con `file` y `partId`).
-     - Tarjetas por cada parte del curso (`GET /api/admin/course`) con sus conceptos asociados, conteo de PDF y listado de documentos cargados (`GET /api/admin/documents`) con botón de eliminación (`DELETE /api/admin/documents/{id}`).
+     - Tarjetas por cada parte del curso (`GET /api/admin/course`) con sus conceptos asociados, conteo de PDF y listado de documentos cargados (`GET /api/admin/documents`) con botón de eliminación (`DELETE /api/admin/documents/{id}`). Si `GET /api/admin/course` o `GET /api/admin/documents` fallan con un código distinto de `401`, muestra una alerta con el código HTTP y el botón **Reintentar** en lugar de una grilla vacía.
   3. **Navegación**: enlace de retorno hacia `/admin`.
 
 ## 4. Rutas HTTP consumidas por cada GUI
@@ -88,9 +89,11 @@ flowchart LR
 | Interfaz | Método y ruta | Propósito |
 |---|---|---|
 | `/` | `GET /api/session` | Comprobar si existe una sesión estudiantil activa al cargar |
-| `/` | `POST /api/session` | Iniciar sesión enviando `{ rut }` |
+| `/` | `POST /api/session` | Iniciar sesión enviando `{ rut, pin? }` |
 | `/` | `DELETE /api/session` | Cerrar la sesión actual y limpiar la cookie `smae_session` |
 | `/` | `GET /api/student/progress` | Obtener el estado inicial del panel "Tu progreso" por parte |
+| `/` | `GET /api/student/history` | Restaurar el historial de conversación del estudiante |
+| `/` | `DELETE /api/student/history` | Limpiar el historial de conversación (`Nueva conversación`) |
 | `/` | `POST /api/student/consulta` | Enviar una pregunta académica y recibir respuesta, recomendación, fuentes y progreso actualizado |
 | `/admin` | `GET /api/config` (con la clave) | Saber si se requiere clave y, con autorización, leer proveedor LLM, modelo y embeddings |
 | `/admin` | `GET /api/health` | Sondear disponibilidad de vLLM, embeddings y pasarela de agentes |
@@ -98,8 +101,9 @@ flowchart LR
 | `/admin` | `POST /api/chat` | Probar generación directa del modelo con `mode: "none"` |
 | `/admin` | `POST /api/agents/consulta` | Ejecutar consulta de diagnóstico con `studentId: "admin-prueba"` y traza MAPE-K |
 | `/admin/estudiantes` | `GET /api/admin/students` | Listar estudiantes registrados |
-| `/admin/estudiantes` | `POST /api/admin/students` | Registrar un nuevo estudiante |
-| `/admin/estudiantes` | `PATCH /api/admin/students/{rut}` | Editar nombre, correo o estado activo de un estudiante |
+| `/admin/estudiantes` | `POST /api/admin/students` | Registrar un nuevo estudiante (con PIN opcional) |
+| `/admin/estudiantes` | `POST /api/admin/students/import` | Importar estudiantes masivamente desde un archivo CSV |
+| `/admin/estudiantes` | `PATCH /api/admin/students/{rut}` | Editar nombre, correo, PIN o estado activo de un estudiante |
 | `/admin/estudiantes` | `DELETE /api/admin/students/{rut}` | Eliminar un estudiante previa confirmación |
 | `/admin/estudiantes` | `GET /api/admin/students/{rut}/progress` | Inspeccionar el progreso de un estudiante por parte del curso |
 | `/admin/estudiantes` | `DELETE /api/admin/students/{rut}/progress` | Reiniciar el modelo de usuario AHA! del estudiante previa confirmación |

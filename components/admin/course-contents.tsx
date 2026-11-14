@@ -1,4 +1,4 @@
-import { CircleAlert, FileText, FileUp, LoaderCircle, Trash2 } from "lucide-react";
+import { CircleAlert, FileText, FileUp, LoaderCircle, RefreshCw, Trash2 } from "lucide-react";
 import type { FormEvent } from "react";
 
 import { Button } from "@/components/ui/button";
@@ -18,6 +18,8 @@ export interface CourseContentsPanelProps {
   strategy: KnowledgeStrategy;
   savingStrategy: boolean;
   error: string;
+  loadError?: string;
+  onRetry?: () => void;
   onPartChange: (partId: string) => void;
   onUpload: (event: FormEvent<HTMLFormElement>) => void;
   onDeleteDocument: (documentId: string) => void;
@@ -33,6 +35,8 @@ export function CourseContentsPanel({
   strategy,
   savingStrategy,
   error,
+  loadError = "",
+  onRetry,
   onPartChange,
   onUpload,
   onDeleteDocument,
@@ -49,6 +53,19 @@ export function CourseContentsPanel({
         </div>
         {course && <span className="student-progress-summary">{course.course}</span>}
       </div>
+
+      {loadError && (
+        <div className="error-banner" role="alert">
+          <CircleAlert size={16} />
+          <span>{loadError}</span>
+          {onRetry && (
+            <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+              <RefreshCw size={13} />
+              <span>Reintentar</span>
+            </Button>
+          )}
+        </div>
+      )}
 
       <div className="admin-knowledge-strategy-box" aria-label="Estrategia de conocimiento">
         <h3>Estrategia de recuperación documental</h3>
@@ -126,66 +143,68 @@ export function CourseContentsPanel({
         </div>
       )}
 
-      <div className="admin-course-parts-grid">
-        {parts.map((part) => {
-          const partDocuments = documents.filter((doc) => doc.partId === part.id);
-          return (
-            <article className="admin-course-part-card" key={part.id}>
-              <div className="admin-course-part-header">
-                <div>
-                  <h4>{part.name}</h4>
-                  <p className="admin-status-meta">
-                    ID: <code>{part.id}</code> · {part.documents} documento(s)
-                  </p>
+      {!loadError && (
+        <div className="admin-course-parts-grid">
+          {parts.map((part) => {
+            const partDocuments = documents.filter((doc) => doc.partId === part.id);
+            return (
+              <article className="admin-course-part-card" key={part.id}>
+                <div className="admin-course-part-header">
+                  <div>
+                    <h4>{part.name}</h4>
+                    <p className="admin-status-meta">
+                      ID: <code>{part.id}</code> · {part.documents} documento(s)
+                    </p>
+                  </div>
                 </div>
-              </div>
 
-              <div className="admin-part-concepts">
-                <span className="meta-key">CONCEPTOS</span>
-                <div className="admin-concept-badges">
-                  {part.concepts.map((concept) => (
-                    <span className="source-pill" key={concept.id}>
-                      {concept.name}
-                    </span>
-                  ))}
-                </div>
-              </div>
-
-              <div className="admin-part-documents">
-                <span className="meta-key">DOCUMENTOS ({partDocuments.length})</span>
-                {partDocuments.length === 0 ? (
-                  <p className="knowledge-empty">Sin documentos cargados en esta parte.</p>
-                ) : (
-                  <ul className="admin-document-list">
-                    {partDocuments.map((doc) => (
-                      <li className="admin-document-item" key={doc.id}>
-                        <div className="admin-document-meta">
-                          <FileText size={14} />
-                          <span className="document-name">{doc.name}</span>
-                          <span className="document-pages">
-                            {doc.pages} pág. · {doc.chunks} frag.
-                          </span>
-                        </div>
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="sm"
-                          disabled={deletingId === doc.id}
-                          onClick={() => onDeleteDocument(doc.id)}
-                          aria-label={`Eliminar ${doc.name}`}
-                        >
-                          <Trash2 size={14} />
-                          <span>Eliminar</span>
-                        </Button>
-                      </li>
+                <div className="admin-part-concepts">
+                  <span className="meta-key">CONCEPTOS</span>
+                  <div className="admin-concept-badges">
+                    {part.concepts.map((concept) => (
+                      <span className="source-pill" key={concept.id}>
+                        {concept.name}
+                      </span>
                     ))}
-                  </ul>
-                )}
-              </div>
-            </article>
-          );
-        })}
-      </div>
+                  </div>
+                </div>
+
+                <div className="admin-part-documents">
+                  <span className="meta-key">DOCUMENTOS ({partDocuments.length})</span>
+                  {partDocuments.length === 0 ? (
+                    <p className="knowledge-empty">Sin documentos cargados en esta parte.</p>
+                  ) : (
+                    <ul className="admin-document-list">
+                      {partDocuments.map((doc) => (
+                        <li className="admin-document-item" key={doc.id}>
+                          <div className="admin-document-meta">
+                            <FileText size={14} />
+                            <span className="document-name">{doc.name}</span>
+                            <span className="document-pages">
+                              {doc.pages} pág. · {doc.chunks} frag.
+                            </span>
+                          </div>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="sm"
+                            disabled={deletingId === doc.id}
+                            onClick={() => onDeleteDocument(doc.id)}
+                            aria-label={`Eliminar ${doc.name}`}
+                          >
+                            <Trash2 size={14} />
+                            <span>Eliminar</span>
+                          </Button>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </article>
+            );
+          })}
+        </div>
+      )}
     </section>
   );
 }

@@ -1,4 +1,4 @@
-import { BarChart3, Edit3, Power, RotateCcw, Trash2 } from "lucide-react";
+import { BarChart3, CircleAlert, Edit3, KeyRound, Power, RefreshCw, RotateCcw, Trash2 } from "lucide-react";
 
 import { StudentProgressPanel } from "@/components/student/progress-panel";
 import { Button } from "@/components/ui/button";
@@ -7,12 +7,15 @@ import { formatRutDisplay } from "@/lib/ui/rut";
 
 export interface StudentsTableProps {
   students: Student[];
+  loadError?: string;
+  onRetry?: () => void;
   busyRut: string | null;
   confirmingDeleteRut: string | null;
   confirmingResetRut: string | null;
   selectedProgressRut: string | null;
   selectedProgress: StudentProgressResponse | null;
   onEdit: (student: Student) => void;
+  onClearPin?: (rut: string) => void;
   onToggleActive: (student: Student) => void;
   onRequestDelete: (rut: string) => void;
   onConfirmDelete: (rut: string) => void;
@@ -26,12 +29,15 @@ export interface StudentsTableProps {
 
 export function StudentsTable({
   students,
+  loadError = "",
+  onRetry,
   busyRut,
   confirmingDeleteRut,
   confirmingResetRut,
   selectedProgressRut,
   selectedProgress,
   onEdit,
+  onClearPin,
   onToggleActive,
   onRequestDelete,
   onConfirmDelete,
@@ -44,7 +50,18 @@ export function StudentsTable({
 }: StudentsTableProps) {
   return (
     <div className="admin-students-table-wrapper">
-      {students.length === 0 ? (
+      {loadError ? (
+        <div className="error-banner" role="alert">
+          <CircleAlert size={16} />
+          <span>{loadError}</span>
+          {onRetry && (
+            <Button type="button" variant="outline" size="sm" onClick={onRetry}>
+              <RefreshCw size={13} />
+              <span>Reintentar</span>
+            </Button>
+          )}
+        </div>
+      ) : students.length === 0 ? (
         <p className="knowledge-empty">No hay estudiantes registrados todavía.</p>
       ) : (
         <div className="admin-table-scroll">
@@ -54,6 +71,7 @@ export function StudentsTable({
                 <th>RUT</th>
                 <th>Nombre</th>
                 <th>Correo</th>
+                <th>PIN</th>
                 <th>Estado</th>
                 <th>Progreso</th>
                 <th>Acciones</th>
@@ -65,12 +83,36 @@ export function StudentsTable({
                 const isConfirmingDelete = confirmingDeleteRut === student.rut;
                 const isConfirmingReset = confirmingResetRut === student.rut;
                 const isViewingProgress = selectedProgressRut === student.rut;
+                const hasPin = student.hasPin === true;
 
                 return (
                   <tr key={student.rut}>
                     <td className="admin-table-mono">{formatRutDisplay(student.rut)}</td>
                     <td className="admin-table-strong">{student.name}</td>
                     <td>{student.email ?? "Sin correo"}</td>
+                    <td>
+                      <div className="admin-row-actions">
+                        <span
+                          className={`admin-status-badge ${
+                            hasPin ? "is-active" : "is-inactive"
+                          }`}
+                        >
+                          {hasPin ? "Con PIN" : "Sin PIN"}
+                        </span>
+                        {hasPin && onClearPin && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={isBusy}
+                            onClick={() => onClearPin(student.rut)}
+                          >
+                            <KeyRound size={13} />
+                            <span>Quitar PIN</span>
+                          </Button>
+                        )}
+                      </div>
+                    </td>
                     <td>
                       <span
                         className={`admin-status-badge ${
