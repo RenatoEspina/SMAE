@@ -69,7 +69,7 @@ S6. Checks.
 | ID | Specs | Route | Status | Commit |
 |----|-------|-------|--------|--------|
 | T1 | S1, S2, S3, S4 (agents side), S6 | Orca antigravity `gemini-4-neon-high` (writer; rerouted, see L4) | done | 7915485 |
-| T2 | S4 (manager side and docs), S5, S6 | same writer, after T1 | pending | |
+| T2 | S4 (manager side and docs), S5, S6 | same writer, after T1 | done | 50756c2 |
 | T3 | all | Claude Code subagent, model opus (independent auditor; rerouted, see L4) | pending | |
 
 Route evidence: complex work under the user's routing rule (2026-12-10): one writer and one auditor from different model families. Opus runs through Antigravity to spare the Claude usage limit. One writer runs T1 and T2 in sequence because T2 depends on T1's ids.
@@ -82,3 +82,4 @@ L2. 2026-12-10, parent: a read-only gemini-4-carbon-high worker mapped the 19 PD
 L3. 2026-12-10, user: "dale nomas". This accepts D1-D4 and the routing.
 L4. 2026-12-10, parent: the Opus writer on Antigravity stopped mid-T1 on "5-hour third-party usage limit reached" (reset 2026-12-11 06:24 UTC). It left uncommitted partial work: the new domain JSON, the old domain moved to test resources, 5 Java files changed. Under the user's routing rule the roles swap: Neon writes and continues from that partial work, and Opus audits as a Claude Code subagent.
 L5. 2026-12-10, writer (T1, commit 7915485): completed ICI 2241 domain (`programacion-avanzada-ici2241.json`), renamed test fixture to `agentes/src/test/resources/dominio/curso-prueba.json`, updated remaining Java tests (`EntornoE2ETest`, `HistorialConversacionTutorTest`, `PersistenciaModeloEstudianteTest`, `TutorIdentificacionTest`, `ModeloDominioTest`, `AlineacionBdisTest`), and verified: `mvn -f agentes/pom.xml clean test -Dtest=ModeloDominioTest,AlineacionBdisTest,EntornoE2ETest,HistorialConversacionTutorTest,PersistenciaModeloEstudianteTest,TutorIdentificacionTest` (60/60 pass) and `mvn -q -f agentes/pom.xml test` (exit 0, all 108 tests pass).
+L6. 2026-12-10, writer (T2, commit 50756c2): updated manager fallback (`lib/course/progress.ts`), 7 node test suites (including unit test for `fallbackDomainFromConcepts`), all 6 documentation files, and added section "Cargar el material del curso" in `docs/operacion.md`. Final checks: changed node tests (67/67 pass), `npm run lint` (exit 0), `npm run typecheck` (exit 0), `npm run build` (exit 0), `npm run test:node` (179/179 pass), `mvn -q -f agentes/pom.xml test` (exit 0), S4 grep (0 matches outside `agentes/src/test/resources/`), S6 forbidden grep (0 matches).
