@@ -40,35 +40,35 @@ class PersistenciaModeloEstudianteTest {
                 assertEquals(0, inicial.get("visited").size());
                 assertEquals(0, inicial.get("log").size());
 
-                // 1. Mutation: REGISTRAR_ESTUDIO on "algoritmos" (bueno -> known + visited)
+                // 1. Mutation: REGISTRAR_ESTUDIO on "plataforma-java-compilacion" (bueno -> known + visited)
                 HttpResponse<String> c1 = Http.post(urlPasarela + "/consultas",
-                        "{\"studentId\":\"est-persist\",\"question\":\"¿Qué es un algoritmo?\"}");
+                        "{\"studentId\":\"est-persist\",\"question\":\"¿Qué es el bytecode de Java?\"}");
                 assertEquals(200, c1.statusCode());
                 assertTrue(Files.exists(archivoModelos), "Tras REGISTRAR_ESTUDIO debe escribirse modelos-estudiantes.json");
                 assertFalse(Files.exists(dataDir.resolve("modelos-estudiantes.json.tmp")),
                         "La escritura atómica no debe dejar archivos temporales");
 
                 JsonNode guardadoEstudio = JSON.readTree(Files.readString(archivoModelos, StandardCharsets.UTF_8));
-                assertEquals(List.of("algoritmos"), textos(guardadoEstudio.at("/students/est-persist/known")));
-                assertEquals(List.of("algoritmos"), textos(guardadoEstudio.at("/students/est-persist/visited")));
+                assertEquals(List.of("plataforma-java-compilacion"), textos(guardadoEstudio.at("/students/est-persist/known")));
+                assertEquals(List.of("plataforma-java-compilacion"), textos(guardadoEstudio.at("/students/est-persist/visited")));
                 assertEquals(AlineacionBdis.REGISTRAR_ESTUDIO,
                         guardadoEstudio.at("/students/est-persist/log/0/action").asText());
 
-                // 2. Mutation: REGISTRAR_DUDA on "condicionales" (malo -> visited only, not known)
+                // 2. Mutation: REGISTRAR_DUDA on "arreglos-matrices" (malo -> visited only, not known)
                 HttpResponse<String> c2 = Http.post(urlPasarela + "/consultas",
-                        "{\"studentId\":\"est-persist\",\"question\":\"Explica condicionales\"}");
+                        "{\"studentId\":\"est-persist\",\"question\":\"Explica arreglos y matrices\"}");
                 assertEquals(200, c2.statusCode());
 
                 JsonNode guardadoDuda = JSON.readTree(Files.readString(archivoModelos, StandardCharsets.UTF_8));
-                assertEquals(List.of("algoritmos"), textos(guardadoDuda.at("/students/est-persist/known")));
-                assertEquals(List.of("algoritmos", "condicionales"), textos(guardadoDuda.at("/students/est-persist/visited")));
+                assertEquals(List.of("plataforma-java-compilacion"), textos(guardadoDuda.at("/students/est-persist/known")));
+                assertEquals(List.of("plataforma-java-compilacion", "arreglos-matrices"), textos(guardadoDuda.at("/students/est-persist/visited")));
                 assertEquals(2, guardadoDuda.at("/students/est-persist/log").size());
                 assertEquals(AlineacionBdis.REGISTRAR_DUDA,
                         guardadoDuda.at("/students/est-persist/log/1/action").asText());
 
                 // Add a second student so we can verify reset on one student while preserving another.
                 HttpResponse<String> cOtro = Http.post(urlPasarela + "/consultas",
-                        "{\"studentId\":\"est-borrar\",\"question\":\"¿Qué es un algoritmo?\"}");
+                        "{\"studentId\":\"est-borrar\",\"question\":\"¿Qué es el bytecode de Java?\"}");
                 assertEquals(200, cOtro.statusCode());
                 assertTrue(JSON.readTree(Files.readString(archivoModelos, StandardCharsets.UTF_8))
                         .at("/students/est-borrar").isObject());
@@ -94,19 +94,19 @@ class PersistenciaModeloEstudianteTest {
                 HttpResponse<String> recargadoResp = Http.get(url2 + "/estudiantes/est-persist/modelo");
                 assertEquals(200, recargadoResp.statusCode());
                 JsonNode recargado = JSON.readTree(recargadoResp.body());
-                assertEquals(List.of("algoritmos"), textos(recargado.get("known")));
-                assertEquals(List.of("algoritmos", "condicionales"), textos(recargado.get("visited")));
+                assertEquals(List.of("plataforma-java-compilacion"), textos(recargado.get("known")));
+                assertEquals(List.of("plataforma-java-compilacion", "arreglos-matrices"), textos(recargado.get("visited")));
                 assertEquals(2, recargado.get("log").size());
-                assertEquals("algoritmos", recargado.get("log").get(0).get("conceptId").asText());
+                assertEquals("plataforma-java-compilacion", recargado.get("log").get(0).get("conceptId").asText());
                 assertEquals(AlineacionBdis.REGISTRAR_ESTUDIO,
                         recargado.get("log").get(0).get("action").asText());
-                assertEquals("condicionales", recargado.get("log").get(1).get("conceptId").asText());
+                assertEquals("arreglos-matrices", recargado.get("log").get(1).get("conceptId").asText());
                 assertEquals(AlineacionBdis.REGISTRAR_DUDA,
                         recargado.get("log").get(1).get("action").asText());
 
-                // In the reloaded model, "variables" has linkClass "bueno" because "algoritmos" is known!
-                JsonNode variables = buscarConcepto(recargado.get("concepts"), "variables");
-                assertEquals("bueno", variables.get("linkClass").asText());
+                // In the reloaded model, "tipos-control-consola" has linkClass "bueno" because "plataforma-java-compilacion" is known!
+                JsonNode tipos = buscarConcepto(recargado.get("concepts"), "tipos-control-consola");
+                assertEquals("bueno", tipos.get("linkClass").asText());
             } finally {
                 entorno2.detener();
             }
@@ -121,10 +121,10 @@ class PersistenciaModeloEstudianteTest {
                   "students": {
                     "est-dominio": {
                       "studentId": "est-dominio",
-                      "known": ["algoritmos", "concepto_eliminado"],
-                      "visited": ["algoritmos", "concepto_eliminado", "otro_obsoleto"],
+                      "known": ["plataforma-java-compilacion", "concepto_eliminado"],
+                      "visited": ["plataforma-java-compilacion", "concepto_eliminado", "algoritmos"],
                       "log": [
-                        {"conceptId": "algoritmos", "action": "REGISTRAR_ESTUDIO", "consultation": 1},
+                        {"conceptId": "plataforma-java-compilacion", "action": "REGISTRAR_ESTUDIO", "consultation": 1},
                         {"conceptId": "concepto_eliminado", "action": "REGISTRAR_ESTUDIO", "consultation": 2}
                       ]
                     }
@@ -142,10 +142,10 @@ class PersistenciaModeloEstudianteTest {
                 HttpResponse<String> modeloResp = Http.get(url + "/estudiantes/est-dominio/modelo");
                 assertEquals(200, modeloResp.statusCode());
                 JsonNode modelo = JSON.readTree(modeloResp.body());
-                assertEquals(List.of("algoritmos"), textos(modelo.get("known")));
-                assertEquals(List.of("algoritmos"), textos(modelo.get("visited")));
+                assertEquals(List.of("plataforma-java-compilacion"), textos(modelo.get("known")));
+                assertEquals(List.of("plataforma-java-compilacion"), textos(modelo.get("visited")));
                 assertEquals(1, modelo.get("log").size());
-                assertEquals("algoritmos", modelo.get("log").get(0).get("conceptId").asText());
+                assertEquals("plataforma-java-compilacion", modelo.get("log").get(0).get("conceptId").asText());
             } finally {
                 entorno.detener();
             }
@@ -212,19 +212,19 @@ class PersistenciaModeloEstudianteTest {
         String texto;
         if (p.contains("Responde EXCLUSIVAMENTE con el comando")) {
             if (p.contains("IDENTIFICAR_CONCEPTO|<id>")) {
-                if (p.contains("condicionales")) {
-                    texto = "IDENTIFICAR_CONCEPTO|condicionales";
+                if (p.contains("arreglos") || p.contains("matrices")) {
+                    texto = "IDENTIFICAR_CONCEPTO|arreglos-matrices";
                 } else {
-                    texto = "IDENTIFICAR_CONCEPTO|algoritmos";
+                    texto = "IDENTIFICAR_CONCEPTO|plataforma-java-compilacion";
                 }
             } else if (p.contains("REGISTRAR_ESTUDIO|")) {
                 if (p.contains("era 'malo'")) {
-                    texto = "REGISTRAR_DUDA|condicionales";
+                    texto = "REGISTRAR_DUDA|arreglos-matrices";
                 } else {
-                    texto = "REGISTRAR_ESTUDIO|algoritmos";
+                    texto = "REGISTRAR_ESTUDIO|plataforma-java-compilacion";
                 }
             } else {
-                texto = "RECOMENDAR_CONCEPTO|variables";
+                texto = "RECOMENDAR_CONCEPTO|tipos-control-consola";
             }
         } else {
             texto = "Respuesta de prueba.";

@@ -1,0 +1,211 @@
+{
+  "curso": "ICI 2241 Programación Avanzada",
+  "partes": [
+    {
+      "id": "unidad-1",
+      "nombre": "Unidad 1: Introducción",
+      "conceptos": ["plataforma-java-compilacion"]
+    },
+    {
+      "id": "unidad-2",
+      "nombre": "Unidad 2: Clases",
+      "conceptos": [
+        "tipos-control-consola",
+        "arreglos-matrices",
+        "clases-atributos-visibilidad",
+        "constructores-metodos-this",
+        "objetos-referencias-memoria",
+        "sobrecarga-metodos-constructores",
+        "colecciones-jcf"
+      ]
+    },
+    {
+      "id": "unidad-3",
+      "nombre": "Unidad 3: Relaciones",
+      "conceptos": [
+        "uml-clases-asociaciones",
+        "herencia-super",
+        "sobreescritura-polimorfismo",
+        "clases-abstractas-interfaces",
+        "excepciones-java"
+      ]
+    },
+    {
+      "id": "unidad-4",
+      "nombre": "Unidad 4: Interfaces gráficas",
+      "conceptos": ["swing-ventanas-eventos"]
+    },
+    {
+      "id": "unidad-5",
+      "nombre": "Unidad 5: Principios de diseño OO",
+      "conceptos": ["niveles-encapsulamiento", "principio-abierto-cerrado", "liskov-inversion-dependencia"]
+    },
+    {
+      "id": "unidad-6",
+      "nombre": "Unidad 6: Patrones de diseño",
+      "conceptos": [
+        "grasp-basicos",
+        "grasp-avanzados",
+        "patron-mvc",
+        "patrones-gof-creacionales",
+        "patrones-gof-comportamiento"
+      ]
+    }
+  ],
+  "conceptos": [
+    {
+      "id": "plataforma-java-compilacion",
+      "nombre": "Plataforma Java, bytecode y main",
+      "requiere": "",
+      "genera": ["plataforma-java-compilacion"],
+      "guia": "Java es un lenguaje orientado a objetos y también una plataforma: javac compila cada archivo .java a bytecode (.class), que ejecuta la máquina virtual de Java (JVM). Toda aplicación simple declara public static void main(String[] arg) y puede recibir argumentos desde la línea de comandos, por ejemplo java Factorial2 3. Muestra el ciclo de editar, compilar con javac y ejecutar con java sobre una clase pequeña. Errores típicos: que el nombre del archivo no coincida con el de la clase y olvidar que Java distingue entre mayúsculas y minúsculas."
+    },
+    {
+      "id": "tipos-control-consola",
+      "nombre": "Tipos, operadores, control de flujo y consola",
+      "requiere": "plataforma-java-compilacion",
+      "genera": ["tipos-control-consola"],
+      "guia": "Presenta los tipos primitivos (de byte a double, char y boolean) y String, la promoción automática, el casting, el control de flujo (if-else, while, do-while) y la lectura por consola con BufferedReader e Integer.parseInt(). <!-- if plataforma-java-compilacion -->Escribe los ejemplos dentro del main que el estudiante ya sabe compilar y ejecutar.<!-- else -->Antes de profundizar, conviene repasar cómo se compila y ejecuta un programa con main, porque todos los ejemplos se escriben ahí.<!-- endif --> Ilustra con 10 / 4 (resultado 2) frente a 10.0 / 4 (resultado 2.5) y con el ciclo del factorial. Errores comunes: truncar con (byte) 200, comparar double con == en vez de Math.abs(a - b) < 0.0000001 y escribir un ; sobrante tras }."
+    },
+    {
+      "id": "arreglos-matrices",
+      "nombre": "Arreglos, matriz y arreglos de objetos",
+      "requiere": "tipos-control-consola",
+      "genera": ["arreglos-matrices"],
+      "guia": "Un arreglo guarda elementos del mismo tipo con largo fijo, indexados de 0 a length - 1, y una matriz es un arreglo de arreglos. <!-- if tipos-control-consola -->Recorre arreglos y matrices con los ciclos while que el estudiante ya domina, usando length en la condición de término.<!-- else -->Conviene repasar primero los tipos y los ciclos while, porque los índices son enteros y los recorridos usan ciclos.<!-- endif --> En Valor[] lista = new Valor[100], cada celda necesita su propio new Valor(...). Errores clásicos: ArrayIndexOutOfBoundsException al usar el índice N, escribir length() en vez de length y creer que crear el arreglo crea también sus objetos."
+    },
+    {
+      "id": "clases-atributos-visibilidad",
+      "nombre": "Clases, atributos y visibilidad",
+      "requiere": "tipos-control-consola",
+      "genera": ["clases-atributos-visibilidad"],
+      "guia": "Una clase agrupa atributos, constructores y métodos, y regula el acceso con public, protected, sin modificador o private. <!-- if tipos-control-consola -->Relaciona los atributos con las variables tipadas que el estudiante ya usa: un atributo es una variable que pertenece a cada objeto.<!-- else -->Conviene repasar primero los tipos de datos, porque cada atributo se declara con un tipo.<!-- endif --> Ejemplo: declarar private int saldo en CajaAhorro protege sus invariantes. Errores comunes: dejar atributos public, lo que permite valores no aceptables y objetos inconsistentes, o declarar como atributos variables auxiliares que deberían ser locales, aunque el programa igual funcione."
+    },
+    {
+      "id": "constructores-metodos-this",
+      "nombre": "Constructores, métodos, parámetros y this",
+      "requiere": "clases-atributos-visibilidad",
+      "genera": ["constructores-metodos-this"],
+      "guia": "El constructor tiene el mismo nombre que la clase e inicializa sus atributos; los métodos reciben parámetros por valor y devuelven un valor o void. En Punto.setCoordenadas(int x, int y), this.x = x distingue el atributo del parámetro que lo oculta. <!-- if clases-atributos-visibilidad -->Parte de una clase con atributos private que el estudiante ya conoce y agrégale un constructor y métodos que operen sobre ellos.<!-- else -->Conviene repasar primero cómo se declaran una clase y sus atributos, porque constructores y métodos operan sobre ellos.<!-- endif --> Errores frecuentes: escribir x = x, que asigna el parámetro a sí mismo, declarar (float x, y) sin repetir el tipo o dejar caminos sin return."
+    },
+    {
+      "id": "objetos-referencias-memoria",
+      "nombre": "Instanciación, referencias, null y GC",
+      "requiere": "constructores-metodos-this",
+      "genera": ["objetos-referencias-memoria"],
+      "guia": "Una variable de tipo clase guarda una referencia a un objeto creado con new, o null, y el recolector automático de basura libera los objetos que ya no tienen referencias. <!-- if constructores-metodos-this -->Usa los constructores y métodos mutadores que el estudiante ya sabe escribir para mostrar qué ocurre al compartir una referencia.<!-- else -->Conviene repasar primero los constructores y métodos, porque los ejemplos crean objetos con new y los modifican con métodos.<!-- endif --> Ejemplo: tras cuenta3 = cuenta2, un giro en cuenta3 altera la misma CuentaAhorro. Errores típicos: usar == para comparar contenidos, cuando compara direcciones, o perder un objeto al reasignar su única referencia."
+    },
+    {
+      "id": "sobrecarga-metodos-constructores",
+      "nombre": "Sobrecarga de constructores y métodos",
+      "requiere": "constructores-metodos-this",
+      "genera": ["sobrecarga-metodos-constructores"],
+      "guia": "La sobrecarga permite varios constructores o métodos con el mismo nombre, distinguidos por su firma: cantidad, tipo u orden de los parámetros. <!-- if constructores-metodos-this -->Parte de un constructor y un método que el estudiante ya escribió y agrega otra versión con parámetros distintos.<!-- else -->Conviene repasar primero cómo se declaran constructores y métodos con parámetros, porque la sobrecarga varía esas firmas.<!-- endif --> Ejemplos: Persona.setEdad(int) y setEdad(double), o Valor() y Valor(int, int); comenta cómo la promoción de tipos influye en la versión elegida. Error típico: cambiar solo el tipo de retorno, que no forma parte de la firma del método."
+    },
+    {
+      "id": "colecciones-jcf",
+      "nombre": "Colecciones JCF (List, Set, Map; ArrayList, HashMap)",
+      "requiere": "arreglos-matrices and objetos-referencias-memoria",
+      "genera": ["colecciones-jcf"],
+      "guia": "El paquete java.util ofrece estructuras dinámicas: List (ArrayList, Vector, Stack), Set (HashSet, sin duplicados) y Map (Hashtable, HashMap, pares clave-valor). <!-- if arreglos-matrices -->Compáralas con los arreglos que el estudiante ya conoce: una colección crece y se reduce sin fijar su largo.<!-- else -->Conviene repasar primero los arreglos, porque las colecciones resuelven su principal limitación, el largo fijo.<!-- endif --> Para el proyecto SIA, combina un HashMap<String, Estante> con un ArrayList<Libro> anidado en cada Estante. Advierte que HashSet no garantiza orden, que Hashtable rechaza null y que las claves necesitan equals y hashCode coherentes."
+    },
+    {
+      "id": "uml-clases-asociaciones",
+      "nombre": "UML de clases, objetos, composición y agregación",
+      "requiere": "constructores-metodos-this and sobrecarga-metodos-constructores",
+      "genera": ["uml-clases-asociaciones"],
+      "guia": "UML representa cada clase en tres compartimentos con visibilidad (+, #, -), los miembros estáticos subrayados, las asociaciones con multiplicidad y los diagramas de objetos (instancia:Clase). <!-- if constructores-metodos-this -->Dibuja el diagrama de una clase que el estudiante ya implementó, con sus atributos, constructores y métodos.<!-- else -->Conviene repasar primero los atributos, constructores y métodos, porque son lo que el diagrama representa.<!-- endif --> Distingue la composición, con diamante relleno (Avion y Ala: el objeto compuesto no existe sin sus componentes), de la agregación, con diamante vacío (Aeropuerto y Avion). Error común: confundir composición (tiene-un) con herencia (es-un)."
+    },
+    {
+      "id": "herencia-super",
+      "nombre": "Herencia simple, protected y super",
+      "requiere": "clases-atributos-visibilidad and constructores-metodos-this and uml-clases-asociaciones",
+      "genera": ["herencia-super"],
+      "guia": "La herencia simple (extends, con Object como raíz) expresa que B es un tipo de A: la subclase hereda los miembros public y protected, pero no los private ni los constructores. En Alumno extends Persona, el constructor llama primero a super(rut, nombre). <!-- if uml-clases-asociaciones -->Contrasta la relación es-un con la composición tiene-un que el estudiante ya modela en UML.<!-- else -->Conviene repasar primero las relaciones entre clases en UML, para distinguir es-un de tiene-un.<!-- endif --> Errores frecuentes: acceder directamente a campos private del padre, omitir super(...) cuando la superclase no tiene constructor sin parámetros y heredar sin una relación es-un real."
+    },
+    {
+      "id": "sobreescritura-polimorfismo",
+      "nombre": "Sobreescritura, polimorfismo, instanceof y casting",
+      "requiere": "herencia-super",
+      "genera": ["sobreescritura-polimorfismo"],
+      "guia": "La sobreescritura redefine un método heredado y el enlace dinámico decide en ejecución qué versión se usa: con Persona a = new Alumno(...); a.identificarse(); se compila contra Persona y se ejecuta la versión de Alumno. instanceof comprueba el tipo y ((Alumno) c) habilita los métodos propios de la subclase. <!-- if herencia-super -->Usa una jerarquía que el estudiante ya construyó con extends y super.<!-- else -->Conviene repasar primero la herencia con extends y super, porque el polimorfismo ocurre dentro de una jerarquía.<!-- endif --> Errores típicos: llamar métodos exclusivos del hijo sin casting o hacer casting entre clases incompatibles, como (Alumno) new Profesor()."
+    },
+    {
+      "id": "clases-abstractas-interfaces",
+      "nombre": "Clases abstractas e interfaces",
+      "requiere": "sobreescritura-polimorfismo",
+      "genera": ["clases-abstractas-interfaces"],
+      "guia": "Una clase abstract ({abstract} en UML) no se puede instanciar y factoriza atributos y código común; una interface (<<interface>>) define un contrato sin estado que una clase puede implementar junto con otros (implements Aereo, Acuatico). <!-- if sobreescritura-polimorfismo -->Muestra que el polimorfismo que el estudiante ya conoce permite usar cualquier implementación a través de la abstracción.<!-- else -->Conviene repasar primero la sobreescritura y el polimorfismo, porque las abstracciones se usan a través de ellos.<!-- endif --> Ejemplos: Poligono y Cuadrado, o Alarma.despertar(Despertable d). Errores comunes: hacer new de una abstracción, declarar atributos de instancia en una interfaz o dejar métodos abstractos sin implementar."
+    },
+    {
+      "id": "excepciones-java",
+      "nombre": "Excepciones (try-catch, throw, throws)",
+      "requiere": "herencia-super and sobreescritura-polimorfismo",
+      "genera": ["excepciones-java"],
+      "guia": "Una excepción (Throwable, Exception, RuntimeException) interrumpe el flujo ante un error y busca un try-catch-finally en la pila de llamadas, o se delega con throws. <!-- if herencia-super -->Aprovecha la herencia que el estudiante ya conoce: una excepción propia para una regla del dominio se declara con extends Exception, como IllegalTemperatureException, y se lanza con throw new.<!-- else -->Conviene repasar primero la herencia, porque las excepciones propias se declaran con extends Exception.<!-- endif --> Errores advertidos: poner catch (Exception e) antes del catch de una subclase y devolver constantes mágicas como 999999999 en lugar de lanzar una excepción."
+    },
+    {
+      "id": "swing-ventanas-eventos",
+      "nombre": "Ventanas y eventos en Swing",
+      "requiere": "herencia-super and clases-abstractas-interfaces and excepciones-java",
+      "genera": ["swing-ventanas-eventos"],
+      "guia": "Swing construye interfaces gráficas con JFrame, layouts y componentes como JLabel, JTextField y JButton, con apoyo de NetBeans o WindowBuilder. La ventana se lanza con EventQueue.invokeLater(...) y los clics se procesan en ActionListener.actionPerformed(ActionEvent). <!-- if clases-abstractas-interfaces -->Muestra que ActionListener es una interfaz como las que el estudiante ya implementa.<!-- else -->Conviene repasar primero las interfaces, porque cada evento se atiende implementando una, como ActionListener.<!-- endif --> Error frecuente: poner SQL o lógica de negocio directamente en el evento del botón."
+    },
+    {
+      "id": "niveles-encapsulamiento",
+      "nombre": "Perspectivas OO y tipos de encapsulamiento",
+      "requiere": "clases-abstractas-interfaces",
+      "genera": ["niveles-encapsulamiento"],
+      "guia": "Según Fowler, una clase se mira desde tres perspectivas: conceptual, de especificación y de implementación. Encapsular no es solo ocultar datos: también se ocultan algoritmos, subtipos, el diseño interno y las reglas de creación. <!-- if clases-abstractas-interfaces -->Relaciona el encapsulamiento de subtipos con las clases abstractas e interfaces que el estudiante ya usa.<!-- else -->Conviene repasar primero las clases abstractas e interfaces, porque encapsular tipos requiere abstracciones.<!-- endif --> Ejemplos: en el mundo de la aspiradora, Mundo oculta el arreglo polvo tras moverAspiradora(), y PilaSol envuelve una Pila genérica. Error común: agregar getters y setters que dejan a main manipular los índices internos."
+    },
+    {
+      "id": "principio-abierto-cerrado",
+      "nombre": "Principio Abierto-Cerrado (OCP)",
+      "requiere": "sobreescritura-polimorfismo and niveles-encapsulamiento",
+      "genera": ["principio-abierto-cerrado"],
+      "guia": "El principio abierto-cerrado (OCP, de Meyer) pide módulos abiertos para extensión y cerrados para modificación, mediante abstracción y polimorfismo. <!-- if sobreescritura-polimorfismo -->Apóyate en el polimorfismo que el estudiante ya conoce: Dibujador.pinta(Personaje p) delega en p.pinta() y admite un nuevo Mago sin editar Dibujador.<!-- else -->Conviene repasar primero la sobreescritura y el polimorfismo, porque el principio se cumple delegando en métodos redefinidos.<!-- endif --> Error típico: encadenar condiciones if (p instanceof Heroe), que obligan a modificar el método por cada nuevo subtipo."
+    },
+    {
+      "id": "liskov-inversion-dependencia",
+      "nombre": "Sustitución de Liskov (LSP) e Inversión de Dependencia (DIP)",
+      "requiere": "principio-abierto-cerrado",
+      "genera": ["liskov-inversion-dependencia"],
+      "guia": "El principio de sustitución de Liskov (LSP) exige que un cliente de una superclase funcione con cualquier subclase sin conocerla. El de inversión de dependencia (DIP) establece que los módulos de alto y de bajo nivel dependan de abstracciones y no de clases concretas. <!-- if principio-abierto-cerrado -->Presenta ambos como condiciones para que el principio abierto-cerrado, que el estudiante ya conoce, funcione en la práctica.<!-- else -->Conviene repasar primero el principio abierto-cerrado, porque estos dos principios lo complementan.<!-- endif --> Ejemplos: Programador(Vehiculo) y Copiador.copiar(Lector, Escritor). Errores comunes: tratar un subtipo como caso especial con if (v instanceof Bus) o dejar cableada una clase concreta como LectorTeclado."
+    },
+    {
+      "id": "grasp-basicos",
+      "nombre": "GRASP básicos (Expert, Creator, Controller, Cohesion, Coupling)",
+      "requiere": "colecciones-jcf and uml-clases-asociaciones and herencia-super",
+      "genera": ["grasp-basicos"],
+      "guia": "GRASP (Larman) entrega criterios para asignar responsabilidades: Information Expert (actúa quien tiene los datos), Creator (crea quien compone o contiene), Controller (coordina los casos de uso fuera de la interfaz), High Cohesion y Low Coupling. <!-- if uml-clases-asociaciones -->Aplica los criterios sobre un diagrama de clases UML como los que el estudiante ya dibuja.<!-- else -->Conviene repasar primero los diagramas de clases UML, porque las responsabilidades se asignan sobre ellos.<!-- endif --> Ejemplos: LineaPedido.calcularSubtotal(), Comanda que crea Plato y Game que aísla a Dog del Map de Board. Errores: exponer listas internas, crear clases Dios y poner SQL en la interfaz."
+    },
+    {
+      "id": "grasp-avanzados",
+      "nombre": "GRASP avanzados (Polymorphism, Pure Fabrication, Indirection, Protected Variations)",
+      "requiere": "clases-abstractas-interfaces and grasp-basicos",
+      "genera": ["grasp-avanzados"],
+      "guia": "Los GRASP avanzados buscan un diseño resistente al cambio: Polymorphism (evitar condicionales por tipo), Pure Fabrication (una clase técnica fuera del dominio), Indirection (un intermediario) y Protected Variations (una interfaz estable frente a lo que varía). <!-- if grasp-basicos -->Preséntalos como continuación de Expert, Creator y Low Coupling, que el estudiante ya aplica.<!-- else -->Conviene repasar primero los GRASP básicos, en especial Low Coupling, porque estos patrones los extienden.<!-- endif --> Ejemplos: ClienteDAO, Notificador frente a EmailSender y GeneradorReporte para PDF o Excel. Errores: un if por cada medio de pago, SQL dentro de las entidades y depender directamente de exportarPDF()."
+    },
+    {
+      "id": "patron-mvc",
+      "nombre": "Patrón Modelo-Vista-Controlador (MVC)",
+      "requiere": "swing-ventanas-eventos and grasp-basicos",
+      "genera": ["patron-mvc"],
+      "guia": "MVC separa los datos (Modelo), la interfaz (Vista) y la coordinación (Controlador): el controlador actúa como intermediario entre la vista y el modelo. <!-- if swing-ventanas-eventos -->Parte de una ventana Swing que el estudiante ya construyó: actionPerformed llama a controlador.botonPresionado(t1, t2), que actualiza el Modelo y abre VentanaDeResultados.<!-- else -->Conviene repasar primero las ventanas y eventos en Swing, porque el ejemplo del curso parte de una ventana con un botón.<!-- endif --> Error habitual: modificar datos o calcular operaciones de negocio dentro del JFrame."
+    },
+    {
+      "id": "patrones-gof-creacionales",
+      "nombre": "Catálogo GoF, Singleton y Builder",
+      "requiere": "niveles-encapsulamiento and liskov-inversion-dependencia",
+      "genera": ["patrones-gof-creacionales"],
+      "guia": "Todo patrón GoF se describe con nombre, problema, contexto y solución, y se aplica solo cuando y donde sea pertinente. Entre los creacionales, Singleton asegura una instancia única con un constructor private (LeonardoDaVinci.getLeonardo()) y Builder arma objetos complejos paso a paso (Barista y CafePersonalizadoBuilder). <!-- if niveles-encapsulamiento -->Relaciónalos con el encapsulamiento de las reglas de creación que el estudiante ya conoce.<!-- else -->Conviene repasar primero los tipos de encapsulamiento, porque estos patrones encapsulan cómo se crean los objetos.<!-- endif --> Errores típicos: dejar público el constructor de un Singleton o usar constructores gigantes en vez de un Builder con reset()."
+    },
+    {
+      "id": "patrones-gof-comportamiento",
+      "nombre": "Patrones GoF de comportamiento: Strategy y Template Method",
+      "requiere": "clases-abstractas-interfaces and patrones-gof-creacionales",
+      "genera": ["patrones-gof-comportamiento"],
+      "guia": "Strategy encapsula algoritmos intercambiables tras una interfaz que usa el contexto (MyArray con StandardFormat o MathFormat). Template Method fija en una clase abstracta un esqueleto final con pasos protected abstract (VehiculoAereo.viajar(...) en Helicoptero). <!-- if clases-abstractas-interfaces -->Muestra que Strategy se apoya en una interfaz y Template Method en una clase abstracta, dos herramientas que el estudiante ya usa.<!-- else -->Conviene repasar primero las clases abstractas e interfaces, porque ambos patrones se construyen sobre ellas.<!-- endif --> Errores frecuentes: omitir final en el método plantilla o usar if/else rígidos en el contexto en vez de delegar en la estrategia."
+    }
+  ]
+}

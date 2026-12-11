@@ -40,22 +40,22 @@ class TutorIdentificacionTest {
                 String url = "http://127.0.0.1:" + entorno.puertoHttp();
                 Http.esperarSalud(url, Duration.ofSeconds(10));
 
-                // 1. Question with lexical match ("algoritmo" -> "algoritmos"):
+                // 1. Question with lexical match ("bytecode" -> "plataforma-java-compilacion"):
                 // Tutor skips analyze + plan LLM calls, only calls answerLlm (1) + modelo-estudiante (2) + orientador (2) = 5 LLM calls!
                 int antes = llm.solicitudes().size();
                 HttpResponse<String> r1 = Http.post(url + "/consultas",
-                        "{\"studentId\":\"est-lex\",\"question\":\"¿Qué es un algoritmo?\"}");
+                        "{\"studentId\":\"est-lex\",\"question\":\"¿Qué es el bytecode de Java?\"}");
                 assertEquals(200, r1.statusCode(), r1.body());
                 int llamadasConMatch = llm.solicitudes().size() - antes;
                 assertEquals(5, llamadasConMatch, "Con coincidencia léxica bajo lexica-primero deben hacerse 5 llamadas al LLM en lugar de 7");
 
                 JsonNode body1 = JSON.readTree(r1.body());
-                assertEquals("algoritmos", body1.path("concept").path("id").asText());
+                assertEquals("plataforma-java-compilacion", body1.path("concept").path("id").asText());
                 String trazaAnalyze = buscarTraza(body1.path("trace"), "tutor", "analyze");
                 String trazaPlan = buscarTraza(body1.path("trace"), "tutor", "plan");
                 assertTrue(trazaAnalyze.toLowerCase().contains("léxica") && trazaAnalyze.toLowerCase().contains("sin llm"),
                         "La traza analyze del tutor debe indicar identificación léxica sin LLM: " + trazaAnalyze);
-                assertTrue(trazaPlan.contains("IDENTIFICAR_CONCEPTO|algoritmos") && trazaPlan.toLowerCase().contains("sin llm"),
+                assertTrue(trazaPlan.contains("IDENTIFICAR_CONCEPTO|plataforma-java-compilacion") && trazaPlan.toLowerCase().contains("sin llm"),
                         "La traza plan del tutor debe indicar identificación léxica sin LLM: " + trazaPlan);
                 // Orientador's analyze and plan calls are unchanged (still invoke LLM).
                 assertEquals("Análisis simulado por LLM.", buscarTraza(body1.path("trace"), "orientador", "analyze"));
@@ -103,7 +103,7 @@ class TutorIdentificacionTest {
 
                 int antes = llm.solicitudes().size();
                 HttpResponse<String> r = Http.post(url + "/consultas",
-                        "{\"studentId\":\"est-llm-mode\",\"question\":\"¿Qué es un algoritmo?\"}");
+                        "{\"studentId\":\"est-llm-mode\",\"question\":\"¿Qué es el bytecode de Java?\"}");
                 assertEquals(200, r.statusCode(), r.body());
                 int llamadas = llm.solicitudes().size() - antes;
                 assertEquals(7, llamadas, "Bajo SMAE_TUTOR_IDENTIFICACION=llm el tutor debe ejecutar analyze y plan con el LLM (7 llamadas en total)");
@@ -133,15 +133,15 @@ class TutorIdentificacionTest {
             texto = "Análisis simulado por LLM.";
         } else if (cuerpo.contains("Responde EXCLUSIVAMENTE con el comando")) {
             if (cuerpo.contains("IDENTIFICAR_CONCEPTO")) {
-                if (cuerpo.contains("algoritmo")) {
-                    texto = "IDENTIFICAR_CONCEPTO|algoritmos";
+                if (cuerpo.contains("bytecode")) {
+                    texto = "IDENTIFICAR_CONCEPTO|plataforma-java-compilacion";
                 } else {
                     texto = "IDENTIFICAR_CONCEPTO|ninguno";
                 }
             } else if (cuerpo.contains("REGISTRAR_ESTUDIO")) {
-                texto = "REGISTRAR_ESTUDIO|algoritmos";
+                texto = "REGISTRAR_ESTUDIO|plataforma-java-compilacion";
             } else {
-                texto = "RECOMENDAR_CONCEPTO|variables";
+                texto = "RECOMENDAR_CONCEPTO|tipos-control-consola";
             }
         } else {
             texto = "Explicación del tutor.";

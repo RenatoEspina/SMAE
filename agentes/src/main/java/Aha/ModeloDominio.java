@@ -25,7 +25,7 @@ import java.util.regex.Pattern;
  */
 public final class ModeloDominio {
 
-    public static final String RECURSO_POR_DEFECTO = "dominio/fundamentos-programacion.json";
+    public static final String RECURSO_POR_DEFECTO = "dominio/programacion-avanzada-ici2241.json";
     public static final String VARIABLE_ENTORNO = "SMAE_DOMINIO";
 
     private static final ObjectMapper MAPPER = new ObjectMapper();
@@ -47,7 +47,7 @@ public final class ModeloDominio {
         this.porId = indice;
     }
 
-    /** Carga el dominio indicado por {@code SMAE_DOMINIO}, o el curso de ejemplo si no está definido. */
+    /** Carga el dominio indicado por {@code SMAE_DOMINIO}, o el curso por defecto (ICI 2241) si no está definido. */
     public static ModeloDominio cargarDesdeEntorno() {
         return cargar(System.getenv(VARIABLE_ENTORNO));
     }

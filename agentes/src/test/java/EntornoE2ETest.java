@@ -31,9 +31,9 @@ class EntornoE2ETest {
     private static final long TIMEOUT_MS = 5000;
     private static final String RESPUESTA_TUTOR = "Respuesta del tutor (LLM simulado).";
     private static final String CUERPO_C2 = """
-            {"context":"[1] Apuntes.pdf p.3: Un algoritmo es una secuencia finita de pasos.",
+            {"context":"[1] Apuntes.pdf p.3: javac compila cada archivo .java a bytecode.",
              "sources":[{"documentId":"doc-1","documentName":"Apuntes.pdf","page":3,"chunkId":"c-7",
-                         "snippet":"Un algoritmo es una secuencia finita de pasos.","score":0.91,"lexicalScore":0.4}],
+                         "snippet":"javac compila cada archivo .java a bytecode.","score":0.91,"lexicalScore":0.4}],
              "embeddingUsed":true,"truncated":false,"strategy":"rag","scope":"part","partId":"unidad-1"}""";
     private static final Set<String> CAMPOS_C1 = Set.of("answer", "concept", "action", "recommendation", "concepts",
             "sources", "ragUsed", "trace", "consultation");
@@ -95,74 +95,74 @@ class EntornoE2ETest {
             assertTrue(a.path("ready").asBoolean(), a.toString());
         }
         assertEquals(List.of("orientador:adaptacion", "modelo-estudiante:modelo-usuario", "tutor:dominio"), agentes);
-        assertEquals("Fundamentos de Programación", salud.path("domain").path("course").asText());
-        assertEquals(8, salud.path("domain").path("concepts").asInt());
+        assertEquals("ICI 2241 Programación Avanzada", salud.path("domain").path("course").asText());
+        assertEquals(22, salud.path("domain").path("concepts").asInt());
     }
 
     @Test
     void consultaCompletaYModeloDeUsuarioQuePersiste() throws Exception {
         int solicitudesGestor = gestor.solicitudes().size();
         HttpResponse<String> r1 = post("/consultas",
-                "{\"studentId\":\"est-flujo\",\"question\":\"¿Qué es un algoritmo?\",\"workspaceId\":\"ws-1\",\"documentIds\":[\"doc-1\"]}");
+                "{\"studentId\":\"est-flujo\",\"question\":\"¿Qué es el bytecode de Java?\",\"workspaceId\":\"ws-1\",\"documentIds\":[\"doc-1\"]}");
         assertEquals(200, r1.statusCode(), r1.body());
         JsonNode c1 = MAPPER.readTree(r1.body());
         verificarFormaC1(c1);
 
         assertEquals(RESPUESTA_TUTOR, c1.path("answer").asText());
-        assertEquals("algoritmos", c1.path("concept").path("id").asText());
-        assertEquals("Algoritmos", c1.path("concept").path("name").asText());
+        assertEquals("plataforma-java-compilacion", c1.path("concept").path("id").asText());
+        assertEquals("Plataforma Java, bytecode y main", c1.path("concept").path("name").asText());
         assertEquals("unidad-1", c1.path("concept").path("partId").asText());
         assertEquals("RECOMENDAR_CONCEPTO", c1.path("action").asText());
-        assertEquals("variables", c1.path("recommendation").path("conceptId").asText());
-        assertEquals("Variables y tipos de datos", c1.path("recommendation").path("name").asText());
+        assertEquals("tipos-control-consola", c1.path("recommendation").path("conceptId").asText());
+        assertEquals("Tipos, operadores, control de flujo y consola", c1.path("recommendation").path("name").asText());
         // La razón llega al estudiante: lenguaje de estudio, sin la jerga de AHA (bueno/azul)
-        assertEquals("'Variables y tipos de datos' es el siguiente tema recomendado: ya cumples sus prerrequisitos y aún no lo estudias.",
+        assertEquals("'Tipos, operadores, control de flujo y consola' es el siguiente tema recomendado: ya cumples sus prerrequisitos y aún no lo estudias.",
                 c1.path("recommendation").path("reason").asText());
         assertTrue(c1.path("ragUsed").asBoolean());
         assertEquals(MAPPER.readTree("[{\"documentId\":\"doc-1\",\"documentName\":\"Apuntes.pdf\",\"page\":3,\"chunkId\":\"c-7\","
-                + "\"snippet\":\"Un algoritmo es una secuencia finita de pasos.\",\"score\":0.91}]"), c1.path("sources"));
-        verificarConcepto(c1, "algoritmos", "neutral", true, List.of());
-        verificarConcepto(c1, "variables", "bueno", false, List.of());
-        verificarConcepto(c1, "operadores", "malo", false, List.of("variables"));
+                + "\"snippet\":\"javac compila cada archivo .java a bytecode.\",\"score\":0.91}]"), c1.path("sources"));
+        verificarConcepto(c1, "plataforma-java-compilacion", "neutral", true, List.of());
+        verificarConcepto(c1, "tipos-control-consola", "bueno", false, List.of());
+        verificarConcepto(c1, "arreglos-matrices", "malo", false, List.of("tipos-control-consola"));
         assertEquals(Set.of("orientador", "modelo-estudiante", "tutor"), agentesEnTraza(c1));
         assertTrue(hayTraza(c1, "tutor", "execute", "RAG: 1 fuente"), c1.path("trace").toString());
         assertTrue(hayTraza(c1, "tutor", "execute", "RAG (part unidad-1, rag)"), c1.path("trace").toString());
-        assertTrue(hayTraza(c1, "orientador", "plan", "RECOMENDAR_CONCEPTO|variables"));
+        assertTrue(hayTraza(c1, "orientador", "plan", "RECOMENDAR_CONCEPTO|tipos-control-consola"));
 
         // Contrato C2 hacia el gestor
         ServidorHttpStub.Solicitud rag = gestor.solicitudes().get(solicitudesGestor);
         assertEquals("ws-1", rag.cabecera("x-workspace-id"));
         assertEquals("Bearer token-prueba", rag.cabecera("authorization"));
         JsonNode cuerpoRag = MAPPER.readTree(rag.cuerpo());
-        assertEquals("¿Qué es un algoritmo?", cuerpoRag.path("query").asText());
+        assertEquals("¿Qué es el bytecode de Java?", cuerpoRag.path("query").asText());
         assertEquals("doc-1", cuerpoRag.path("documentIds").get(0).asText());
         assertEquals("unidad-1", cuerpoRag.path("partId").asText());
 
-        HttpResponse<String> r2 = post("/consultas", "{\"studentId\":\"est-flujo\",\"question\":\"¿Cómo declaro una variable?\",\"workspaceId\":null}");
+        HttpResponse<String> r2 = post("/consultas", "{\"studentId\":\"est-flujo\",\"question\":\"¿Qué tipos primitivos existen?\",\"workspaceId\":null}");
         assertEquals(200, r2.statusCode(), r2.body());
         JsonNode c2 = MAPPER.readTree(r2.body());
         verificarFormaC1(c2);
         assertEquals(c1.path("consultation").asInt() + 1, c2.path("consultation").asInt());
-        assertEquals("variables", c2.path("concept").path("id").asText());
+        assertEquals("tipos-control-consola", c2.path("concept").path("id").asText());
 
         // El modelo de usuario cambió y persiste entre consultas
-        assertTrue(hayTraza(c2, "modelo-estudiante", "execute", "INFORMAR_MODELO|est-flujo: conoce [algoritmos]"), c2.path("trace").toString());
-        verificarConcepto(c2, "algoritmos", "neutral", true, List.of());
-        verificarConcepto(c2, "variables", "neutral", true, List.of());
-        verificarConcepto(c2, "operadores", "bueno", false, List.of());
+        assertTrue(hayTraza(c2, "modelo-estudiante", "execute", "INFORMAR_MODELO|est-flujo: conoce [plataforma-java-compilacion]"), c2.path("trace").toString());
+        verificarConcepto(c2, "plataforma-java-compilacion", "neutral", true, List.of());
+        verificarConcepto(c2, "tipos-control-consola", "neutral", true, List.of());
+        verificarConcepto(c2, "arreglos-matrices", "bueno", false, List.of());
 
-        // El LLM insistió en 'variables' (ya neutral): la Alineación BDIS recomienda el primer concepto bueno
+        // El LLM insistió en 'tipos-control-consola' (ya neutral): la Alineación BDIS recomienda el primer concepto bueno
         assertEquals("RECOMENDAR_CONCEPTO", c2.path("action").asText());
-        assertEquals("operadores", c2.path("recommendation").path("conceptId").asText());
+        assertEquals("arreglos-matrices", c2.path("recommendation").path("conceptId").asText());
         assertTrue(hayTraza(c2, "orientador", "execute", "Alineación BDIS"), c2.path("trace").toString());
 
         assertFalse(c2.path("ragUsed").asBoolean());
         assertEquals(0, c2.path("sources").size());
         assertTrue(hayTraza(c2, "tutor", "execute", "workspaceId null"), c2.path("trace").toString());
 
-        // La guía llegó al LLM con sus fragmentos resueltos contra el modelo (ya conoce algoritmos)
-        String prompt = PROMPTS_TUTOR.stream().filter(p -> p.contains("¿Cómo declaro una variable?")).reduce((a, b) -> b).orElseThrow();
-        assertTrue(prompt.contains("Relaciona las variables con los datos"), prompt);
+        // La guía llegó al LLM con sus fragmentos resueltos contra el modelo (ya conoce plataforma-java-compilacion)
+        String prompt = PROMPTS_TUTOR.stream().filter(p -> p.contains("¿Qué tipos primitivos existen?")).reduce((a, b) -> b).orElseThrow();
+        assertTrue(prompt.contains("Escribe los ejemplos dentro del main que el estudiante ya sabe compilar"), prompt);
         assertFalse(prompt.contains("Antes de profundizar"), prompt);
         assertFalse(prompt.contains("<!--"), prompt);
     }
@@ -173,7 +173,7 @@ class EntornoE2ETest {
         long inicio = System.nanoTime();
         HttpResponse<String> lenta;
         try {
-            lenta = post("/consultas", "{\"studentId\":\"est-lento\",\"question\":\"¿Qué es un algoritmo?\"}");
+            lenta = post("/consultas", "{\"studentId\":\"est-lento\",\"question\":\"¿Qué es el bytecode de Java?\"}");
         } finally {
             liberarCompuerta();
         }
@@ -181,21 +181,21 @@ class EntornoE2ETest {
         assertTrue(MAPPER.readTree(lenta.body()).path("error").isTextual());
         assertTrue(Duration.ofNanos(System.nanoTime() - inicio).toMillis() >= TIMEOUT_MS - 250);
 
-        HttpResponse<String> siguiente = post("/consultas", "{\"studentId\":\"est-lento\",\"question\":\"¿Cómo declaro una variable?\"}");
+        HttpResponse<String> siguiente = post("/consultas", "{\"studentId\":\"est-lento\",\"question\":\"¿Qué tipos primitivos existen?\"}");
         assertEquals(200, siguiente.statusCode(), siguiente.body());
         JsonNode c = MAPPER.readTree(siguiente.body());
         verificarFormaC1(c);
-        assertEquals("variables", c.path("concept").path("id").asText(), "la respuesta tardía de la consulta anterior no se filtra");
+        assertEquals("tipos-control-consola", c.path("concept").path("id").asText(), "la respuesta tardía de la consulta anterior no se filtra");
         assertEquals(RESPUESTA_TUTOR, c.path("answer").asText());
 
-        // La consulta abandonada no registró estudio: algoritmos sigue bueno y desconocido
-        verificarConcepto(c, "algoritmos", "bueno", false, List.of());
-        // variables era malo: se registró como duda (visitado sin conocimiento) y sigue siendo malo
-        verificarConcepto(c, "variables", "malo", false, List.of("algoritmos"));
-        assertTrue(hayTraza(c, "modelo-estudiante", "execute", "REGISTRAR_DUDA|variables"), c.path("trace").toString());
+        // La consulta abandonada no registró estudio: plataforma-java-compilacion sigue bueno y desconocido
+        verificarConcepto(c, "plataforma-java-compilacion", "bueno", false, List.of());
+        // tipos-control-consola era malo: se registró como duda (visitado sin conocimiento) y sigue siendo malo
+        verificarConcepto(c, "tipos-control-consola", "malo", false, List.of("plataforma-java-compilacion"));
+        assertTrue(hayTraza(c, "modelo-estudiante", "execute", "REGISTRAR_DUDA|tipos-control-consola"), c.path("trace").toString());
         assertEquals("SUGERIR_PRERREQUISITO", c.path("action").asText());
-        assertEquals("algoritmos", c.path("recommendation").path("conceptId").asText());
-        assertEquals("Para entender 'Variables y tipos de datos' te conviene estudiar antes 'Algoritmos': ya cumples lo necesario para abordarlo.",
+        assertEquals("plataforma-java-compilacion", c.path("recommendation").path("conceptId").asText());
+        assertEquals("Para entender 'Tipos, operadores, control de flujo y consola' te conviene estudiar antes 'Plataforma Java, bytecode y main': ya cumples lo necesario para abordarlo.",
                 c.path("recommendation").path("reason").asText());
     }
 
@@ -208,7 +208,7 @@ class EntornoE2ETest {
         Agentes.AgenteOrientador orientador = (Agentes.AgenteOrientador) agentes.get("orientador");
         assertNotNull(orientador);
 
-        Agentes.Consulta consulta = new Agentes.Consulta("est-canc-paso6", "¿Qué es un algoritmo?", null, null);
+        Agentes.Consulta consulta = new Agentes.Consulta("est-canc-paso6", "¿Qué es el bytecode de Java?", null, null);
         consulta.asignarNumero(999);
         consulta.cancelar();
         assertTrue(consulta.estaCancelada());
@@ -247,16 +247,21 @@ class EntornoE2ETest {
         HttpResponse<String> r = get("/dominio");
         assertEquals(200, r.statusCode(), r.body());
         JsonNode d = MAPPER.readTree(r.body());
-        assertEquals("Fundamentos de Programación", d.path("course").asText());
+        assertEquals("ICI 2241 Programación Avanzada", d.path("course").asText());
         JsonNode partes = d.path("parts");
-        assertEquals(3, partes.size());
+        assertEquals(6, partes.size());
         assertEquals("unidad-1", partes.get(0).path("id").asText());
-        assertEquals("Unidad 1: Fundamentos", partes.get(0).path("name").asText());
-        assertEquals(3, partes.get(0).path("concepts").size());
-        assertEquals("algoritmos", partes.get(0).path("concepts").get(0).path("id").asText());
-        assertEquals("Algoritmos", partes.get(0).path("concepts").get(0).path("name").asText());
+        assertEquals("Unidad 1: Introducción", partes.get(0).path("name").asText());
+        assertEquals(1, partes.get(0).path("concepts").size());
+        assertEquals("plataforma-java-compilacion", partes.get(0).path("concepts").get(0).path("id").asText());
+        assertEquals("Plataforma Java, bytecode y main", partes.get(0).path("concepts").get(0).path("name").asText());
         assertEquals("unidad-2", partes.get(1).path("id").asText());
+        assertEquals(7, partes.get(1).path("concepts").size());
         assertEquals("unidad-3", partes.get(2).path("id").asText());
+        assertEquals("unidad-4", partes.get(3).path("id").asText());
+        assertEquals("unidad-5", partes.get(4).path("id").asText());
+        assertEquals("Unidad 6: Patrones de diseño", partes.get(5).path("name").asText());
+        assertEquals(5, partes.get(5).path("concepts").size());
         assertEquals(405, post("/dominio", "{}").statusCode());
     }
 
@@ -269,12 +274,12 @@ class EntornoE2ETest {
         assertEquals(0, m0.path("known").size());
         assertEquals(0, m0.path("visited").size());
         assertEquals(0, m0.path("log").size());
-        assertEquals(8, m0.path("concepts").size());
-        verificarConcepto(m0, "algoritmos", "bueno", false, List.of());
-        verificarConcepto(m0, "variables", "malo", false, List.of("algoritmos"));
+        assertEquals(22, m0.path("concepts").size());
+        verificarConcepto(m0, "plataforma-java-compilacion", "bueno", false, List.of());
+        verificarConcepto(m0, "tipos-control-consola", "malo", false, List.of("plataforma-java-compilacion"));
 
         HttpResponse<String> c = post("/consultas",
-                "{\"studentId\":\"est-modelo-get\",\"question\":\"¿Qué es un algoritmo?\"}");
+                "{\"studentId\":\"est-modelo-get\",\"question\":\"¿Qué es el bytecode de Java?\"}");
         assertEquals(200, c.statusCode(), c.body());
         int numConsulta = MAPPER.readTree(c.body()).path("consultation").asInt();
 
@@ -282,14 +287,14 @@ class EntornoE2ETest {
         assertEquals(200, despues.statusCode(), despues.body());
         JsonNode m1 = MAPPER.readTree(despues.body());
         assertEquals("est-modelo-get", m1.path("studentId").asText());
-        assertEquals(MAPPER.readTree("[\"algoritmos\"]"), m1.path("known"));
-        assertEquals(MAPPER.readTree("[\"algoritmos\"]"), m1.path("visited"));
+        assertEquals(MAPPER.readTree("[\"plataforma-java-compilacion\"]"), m1.path("known"));
+        assertEquals(MAPPER.readTree("[\"plataforma-java-compilacion\"]"), m1.path("visited"));
         assertEquals(1, m1.path("log").size());
-        assertEquals("algoritmos", m1.path("log").get(0).path("conceptId").asText());
+        assertEquals("plataforma-java-compilacion", m1.path("log").get(0).path("conceptId").asText());
         assertEquals("REGISTRAR_ESTUDIO", m1.path("log").get(0).path("action").asText());
         assertEquals(numConsulta, m1.path("log").get(0).path("consultation").asInt());
-        verificarConcepto(m1, "algoritmos", "neutral", true, List.of());
-        verificarConcepto(m1, "variables", "bueno", false, List.of());
+        verificarConcepto(m1, "plataforma-java-compilacion", "neutral", true, List.of());
+        verificarConcepto(m1, "tipos-control-consola", "bueno", false, List.of());
 
         assertEquals(400, get("/estudiantes/x/modelo").statusCode());
         assertEquals(400, get("/estudiantes/mal!id/modelo").statusCode());
@@ -308,7 +313,7 @@ class EntornoE2ETest {
         java.util.concurrent.ExecutorService pool = java.util.concurrent.Executors.newFixedThreadPool(2);
         try {
             java.util.concurrent.Future<HttpResponse<String>> futConsulta = pool.submit(() ->
-                    post("/consultas", "{\"studentId\":\"est-reset-fifo\",\"question\":\"¿Qué es un algoritmo?\"}"));
+                    post("/consultas", "{\"studentId\":\"est-reset-fifo\",\"question\":\"¿Qué es el bytecode de Java?\"}"));
 
             assertTrue(consultaEnRegistro.await(5, TimeUnit.SECONDS), "la consulta debe llegar al registro");
 
@@ -341,15 +346,15 @@ class EntornoE2ETest {
         assertEquals(0, m.path("known").size());
         assertEquals(0, m.path("visited").size());
         assertEquals(0, m.path("log").size());
-        verificarConcepto(m, "algoritmos", "bueno", false, List.of());
+        verificarConcepto(m, "plataforma-java-compilacion", "bueno", false, List.of());
 
         HttpResponse<String> siguiente = post("/consultas",
-                "{\"studentId\":\"est-reset-fifo\",\"question\":\"¿Cómo declaro una variable?\"}");
+                "{\"studentId\":\"est-reset-fifo\",\"question\":\"¿Qué tipos primitivos existen?\"}");
         assertEquals(200, siguiente.statusCode(), siguiente.body());
         JsonNode c2 = MAPPER.readTree(siguiente.body());
-        verificarConcepto(c2, "algoritmos", "bueno", false, List.of());
-        verificarConcepto(c2, "variables", "malo", false, List.of("algoritmos"));
-        assertTrue(hayTraza(c2, "modelo-estudiante", "execute", "REGISTRAR_DUDA|variables"), c2.path("trace").toString());
+        verificarConcepto(c2, "plataforma-java-compilacion", "bueno", false, List.of());
+        verificarConcepto(c2, "tipos-control-consola", "malo", false, List.of("plataforma-java-compilacion"));
+        assertTrue(hayTraza(c2, "modelo-estudiante", "execute", "REGISTRAR_DUDA|tipos-control-consola"), c2.path("trace").toString());
     }
 
     @Test
@@ -384,10 +389,10 @@ class EntornoE2ETest {
         t2.start();
 
         try {
-            assertEquals(200, post("/consultas", "{\"studentId\":\"" + studentId + "\",\"question\":\"¿Qué es un algoritmo?\"}").statusCode());
-            assertEquals(200, post("/consultas", "{\"studentId\":\"" + studentId + "\",\"question\":\"¿Cómo se usa una variable?\"}").statusCode());
+            assertEquals(200, post("/consultas", "{\"studentId\":\"" + studentId + "\",\"question\":\"¿Qué es el bytecode de Java?\"}").statusCode());
+            assertEquals(200, post("/consultas", "{\"studentId\":\"" + studentId + "\",\"question\":\"¿Cómo se usa un tipo primitivo?\"}").statusCode());
             assertEquals(200, Http.delete(base + "/estudiantes/" + studentId + "/modelo").statusCode());
-            assertEquals(200, post("/consultas", "{\"studentId\":\"" + studentId + "\",\"question\":\"¿Cómo se usa una variable?\"}").statusCode());
+            assertEquals(200, post("/consultas", "{\"studentId\":\"" + studentId + "\",\"question\":\"¿Cómo se usa un tipo primitivo?\"}").statusCode());
         } finally {
             detenerLectores.set(true);
             t1.join(2000);
@@ -415,7 +420,7 @@ class EntornoE2ETest {
             assertTrue(entrada.path("consultation").asInt() >= 1);
         }
 
-        assertEquals(8, m.path("concepts").size());
+        assertEquals(22, m.path("concepts").size());
         for (JsonNode c : m.path("concepts")) {
             String cid = c.path("id").asText();
             assertTrue(c.path("partId").isTextual() && !c.path("partId").asText().isBlank());
@@ -462,8 +467,8 @@ class EntornoE2ETest {
 
         String[] estudiantes = {"est-concurrente-1", "est-concurrente-2", "est-concurrente-3"};
         String[] preguntas = {
-                "{\"studentId\":\"est-concurrente-1\",\"question\":\"¿Qué es un algoritmo?\"}",
-                "{\"studentId\":\"est-concurrente-2\",\"question\":\"¿Cómo se define una variable?\"}",
+                "{\"studentId\":\"est-concurrente-1\",\"question\":\"¿Qué es el bytecode de Java?\"}",
+                "{\"studentId\":\"est-concurrente-2\",\"question\":\"¿Cómo se define un tipo primitivo?\"}",
                 "{\"studentId\":\"est-concurrente-3\",\"question\":\"Pregunta general sobre programación\"}"
         };
 
@@ -518,12 +523,12 @@ class EntornoE2ETest {
                 }
             }
             if ("est-concurrente-1".equals(st)) {
-                assertFalse(conocidos.contains("variables"), "Fuga: est-concurrente-1 no debe conocer 'variables'");
+                assertFalse(conocidos.contains("tipos-control-consola"), "Fuga: est-concurrente-1 no debe conocer 'tipos-control-consola'");
             } else if ("est-concurrente-2".equals(st)) {
-                assertFalse(conocidos.contains("algoritmos"), "Fuga: est-concurrente-2 no debe conocer 'algoritmos'");
+                assertFalse(conocidos.contains("plataforma-java-compilacion"), "Fuga: est-concurrente-2 no debe conocer 'plataforma-java-compilacion'");
             } else if ("est-concurrente-3".equals(st)) {
-                assertFalse(conocidos.contains("algoritmos"), "Fuga: est-concurrente-3 no debe conocer 'algoritmos'");
-                assertFalse(conocidos.contains("variables"), "Fuga: est-concurrente-3 no debe conocer 'variables'");
+                assertFalse(conocidos.contains("plataforma-java-compilacion"), "Fuga: est-concurrente-3 no debe conocer 'plataforma-java-compilacion'");
+                assertFalse(conocidos.contains("tipos-control-consola"), "Fuga: est-concurrente-3 no debe conocer 'tipos-control-consola'");
             }
         }
     }
@@ -564,11 +569,11 @@ class EntornoE2ETest {
             if (formato.contains("IDENTIFICAR_CONCEPTO")) {
                 Matcher m = Pattern.compile("«(.*?)»", Pattern.DOTALL).matcher(formato);
                 String pregunta = m.find() ? m.group(1).toLowerCase() : "";
-                if (pregunta.contains("variable")) {
-                    return "IDENTIFICAR_CONCEPTO|variables";
+                if (pregunta.contains("tipo")) {
+                    return "IDENTIFICAR_CONCEPTO|tipos-control-consola";
                 }
-                if (pregunta.contains("algoritmo")) {
-                    return "IDENTIFICAR_CONCEPTO|algoritmos";
+                if (pregunta.contains("bytecode")) {
+                    return "IDENTIFICAR_CONCEPTO|plataforma-java-compilacion";
                 }
                 return "IDENTIFICAR_CONCEPTO|ninguno";
             }
@@ -577,7 +582,7 @@ class EntornoE2ETest {
                 return m.find() ? "REGISTRAR_ESTUDIO|" + m.group(1) : "ERROR";
             }
             if (formato.contains("RECOMENDAR_CONCEPTO")) {
-                return "RECOMENDAR_CONCEPTO|variables";
+                return "RECOMENDAR_CONCEPTO|tipos-control-consola";
             }
         }
         if (sistema.contains("agente TUTOR")) {
@@ -601,7 +606,7 @@ class EntornoE2ETest {
         JsonNode rec = c.path("recommendation");
         assertTrue(rec.isNull() || (rec.path("conceptId").isTextual() && rec.path("name").isTextual() && rec.path("reason").isTextual()), rec.toString());
         assertEquals(c.path("action").asText().equals("RESPONDER"), rec.isNull());
-        assertEquals(8, c.path("concepts").size());
+        assertEquals(22, c.path("concepts").size());
         for (JsonNode k : c.path("concepts")) {
             assertTrue(k.path("id").isTextual() && k.path("name").isTextual() && k.path("partId").isTextual(), k.toString());
             assertTrue(Set.of("bueno", "neutral", "malo").contains(k.path("linkClass").asText()), k.toString());

@@ -1,7 +1,13 @@
 package Aha;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Set;
 
@@ -9,8 +15,21 @@ import static org.junit.jupiter.api.Assertions.*;
 
 class AlineacionBdisTest {
 
-    private static final ModeloDominio DOMINIO = ModeloDominio.cargar(null);
+    /** Small, stable fixture for the engine rules: the former example course, kept under src/test/resources. */
+    private static final String FIXTURE = "dominio/curso-prueba.json";
+    private static final ModeloDominio DOMINIO = fixture();
     private static final MotorAdaptacion MOTOR = new MotorAdaptacion(DOMINIO);
+    /** Shipped default domain (ICI 2241), used by the concept identification table. */
+    private static final ModeloDominio ICI2241 = ModeloDominio.cargar(null);
+
+    private static ModeloDominio fixture() {
+        try (InputStream entrada = AlineacionBdisTest.class.getClassLoader().getResourceAsStream(FIXTURE)) {
+            assertNotNull(entrada, "missing test fixture " + FIXTURE);
+            return ModeloDominio.desdeJson(new String(entrada.readAllBytes(), StandardCharsets.UTF_8), "classpath:" + FIXTURE);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
 
     /** Estudiante que conoce y visitó algoritmos y variables: operadores es bueno; condicionales y siguientes son malos. */
     private static List<ConceptoClasificado> clasificados() {
@@ -179,6 +198,31 @@ class AlineacionBdisTest {
         assertEquals("funciones", AlineacionBdis.decidirConcepto("basura", DOMINIO, "No entiendo cómo se define una función").conceptoId());
         assertEquals("arreglos", AlineacionBdis.decidirConcepto(null, DOMINIO, "¿Cómo guardo datos en un arreglo?").conceptoId(),
                 "el id pesa más que una palabra del nombre");
+    }
+
+    @ParameterizedTest(name = "{0} -> {1}")
+    @CsvSource(delimiter = '|', textBlock = """
+            ¿Qué es el bytecode y cómo compilo con javac?            | plataforma-java-compilacion
+            ¿Cómo recorro una matriz?                                | arreglos-matrices
+            ¿Para qué sirve this en un constructor?                  | constructores-metodos-this
+            ¿Qué diferencia hay entre un ArrayList y un HashMap?     | colecciones-jcf
+            ¿Cómo funciona super en la herencia?                     | herencia-super
+            ¿Cuándo uso una interfaz en vez de una clase abstracta?  | clases-abstractas-interfaces
+            ¿Cómo creo mi propia excepción?                          | excepciones-java
+            ¿Cómo manejo el evento de un botón en Swing?             | swing-ventanas-eventos
+            ¿Qué dice el principio abierto-cerrado?                  | principio-abierto-cerrado
+            ¿Qué es el patrón Information Expert de GRASP?           | grasp-basicos
+            ¿Cómo separo la vista del modelo con MVC?                | patron-mvc
+            ¿Cómo implemento un Singleton?                           | patrones-gof-creacionales
+            ¿Para qué sirve el patrón Strategy?                      | patrones-gof-comportamiento
+            """)
+    void lexicalIdentificationFindsTheIci2241Concept(String pregunta, String esperado) {
+        assertEquals(esperado, AlineacionBdis.identificarLexico(ICI2241, pregunta));
+    }
+
+    @Test
+    void lexicalIdentificationIgnoresQuestionsOutsideTheIci2241Course() {
+        assertNull(AlineacionBdis.identificarLexico(ICI2241, "¿Cómo se hace una regresión lineal?"));
     }
 
     @Test
