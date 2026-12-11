@@ -197,7 +197,7 @@ La clase interna `Entorno.Configuracion` inspecciona el entorno del sistema apli
 | `SMAE_AGENTS_PORT` | int | `8090` | Puerto TCP de la pasarela HTTP (usar `0` para asignación efímera en pruebas). |
 | `SMAE_JADE_PORT` | int | `1099` | Puerto de escucha de la plataforma principal JADE. |
 | `LLM_BASE_URL` | String | `"http://127.0.0.1:8000"` | Endpoint base del servicio vLLM compatible con la API de OpenAI. |
-| `LLM_MODEL` | String | `"Qwen/Qwen3.5-0.8B"` | Identificador del modelo servido por vLLM. |
+| `LLM_MODEL` | String | `"RedHatAI/Qwen3.5-4B-quantized.w4a16"` | Identificador del modelo servido por vLLM. |
 | `SMAE_LLM_MAX_TOKENS_RESPUESTA` | int | `512` | Límite de tokens para la respuesta del tutor (fases MAPE-K usan 150). |
 | `SMAE_MANAGER_URL` | String | `"http://127.0.0.1:3000"` | Dirección del gestor web para peticiones RAG (`POST /api/rag/search`). |
 | `SMAE_APP_TOKEN` | String | `null` | Token portador opcional para autenticación con el gestor (`Authorization: Bearer`). |

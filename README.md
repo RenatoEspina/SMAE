@@ -7,7 +7,7 @@ Todo corre en el computador del usuario: el navegador solo habla con el gestor, 
 | Pieza | Tecnología | Puerto (loopback) |
 |-------|------------|-------------------|
 | Gestor web y API | Next.js sobre vinext/Vite | `3000` |
-| Generación | vLLM con `Qwen/Qwen3.5-0.8B` | `8000` |
+| Generación | vLLM con `RedHatAI/Qwen3.5-4B-quantized.w4a16` | `8000` |
 | Embeddings | Ollama en CPU con `qwen3-embedding:4b` | `11434` |
 | Agentes | JADE + gateway HTTP del JDK (`agentes/`) | `8090` (JADE en `1099`) |
 
@@ -129,7 +129,7 @@ Bajo Vite y Cloudflare workerd (`npm run dev`), el servidor de desarrollo del ge
 | `SMAE_CONSULTA_TIMEOUT_MS` | Agentes | `120000` | Tiempo máximo de una consulta dentro de los agentes antes de responder `504`. |
 | `SMAE_MAX_HISTORIAL` | Agentes | `8` | Entradas del historial de interacciones que conserva cada agente en sus creencias. |
 | `SMAE_LLM_MAX_TOKENS_RESPUESTA` | Agentes | `512` | Tokens máximos de la respuesta del tutor. |
-| `LLM_BASE_URL`, `LLM_MODEL` | Gestor y agentes | `http://127.0.0.1:8000`, `Qwen/Qwen3.5-0.8B` | vLLM y modelo compartidos por el chat y los agentes. |
+| `LLM_BASE_URL`, `LLM_MODEL` | Gestor y agentes | `http://127.0.0.1:8000`, `RedHatAI/Qwen3.5-4B-quantized.w4a16` | vLLM y modelo compartidos por el chat y los agentes. |
 | `APP_TOKEN` | Gestor | vacío | Clave de administración del gestor (`/admin*`, `/api/admin/**`, `/api/chat`, `/api/agents/consulta`, `/api/health`, `/api/rag/search`). **Vacía, esas rutas solo responden a peticiones locales** (host `127.0.0.1`, `localhost` o `::1`, sin las cabeceras `cf-connecting-ip` ni `x-forwarded-for`); por el túnel de Cloudflare responden `401`. Defínela igual antes de exponer el gestor. |
 | `SMAE_SESSION_SECRET` | Gestor | secreto efímero por proceso (con aviso en consola) | Secreto HMAC-SHA-256 para firmar la cookie `smae_session` de los estudiantes. Define un valor largo y aleatorio en `.env.local`. |
 | `SMAE_SESSION_TTL_SECONDS` | Gestor | `28800` (8 h) | Tiempo de vida en segundos de la sesión estudiantil (`Max-Age` y expiración firmada). |
@@ -140,7 +140,7 @@ La configuración principal del gestor es:
 ```dotenv
 LLM_PROVIDER=vllm
 LLM_BASE_URL=http://127.0.0.1:8000
-LLM_MODEL=Qwen/Qwen3.5-0.8B
+LLM_MODEL=RedHatAI/Qwen3.5-4B-quantized.w4a16
 
 EMBEDDING_ENABLED=true
 EMBEDDING_PROVIDER=ollama
@@ -261,15 +261,17 @@ Los documentos, fragmentos (`document_chunks`, una fila por chunk con sus vector
 
 ## Docker
 
-El perfil actual de vLLM está orientado al entorno de investigación y usa, por defecto:
+El perfil actual de vLLM está dimensionado para una RTX 5060 Laptop (8 GB de VRAM) con el escritorio en la iGPU y usa, por defecto:
 
 ```text
 vllm/vllm-openai:v0.29.0
-GPU memory utilization: 0.70
-max model len: 4096
+dtype: bfloat16 (W4A16, compressed-tensors)
+GPU memory utilization: 0.90
+max model len: 8192
+kv cache dtype: fp8
 max num seqs: 1
 max num batched tokens: 2048
-enforce eager: activo
+cuda graphs: FULL_DECODE_ONLY (tamaños 1, 2 y 4)
 prefix caching: activo
 ```
 

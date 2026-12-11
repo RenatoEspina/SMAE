@@ -153,7 +153,7 @@ Encapsular la inferencia de lenguaje generativo, implementar el system prompt de
 ### Variables de entorno y límites
 - `LLM_PROVIDER`: `vllm` (predeterminado) u `ollama`.
 - `LLM_BASE_URL`: `http://127.0.0.1:8000` (vllm) o `http://127.0.0.1:11434` (ollama).
-- `LLM_MODEL`: `Qwen/Qwen3.5-0.8B` (vllm) o `llama3.2:1b-instruct-fp16` (ollama).
+- `LLM_MODEL`: `RedHatAI/Qwen3.5-4B-quantized.w4a16` (vllm) o `llama3.2:1b-instruct-fp16` (ollama).
 - `LLM_MAX_TOKENS`: predeterminado 512 (rango 1 – 4.096).
 - `LLM_TEMPERATURE`: predeterminado 1,0 (rango 0,0 – 2,0).
 - `LLM_TIMEOUT_MS`: predeterminado 120.000 ms (rango 5.000 – 600.000 ms).

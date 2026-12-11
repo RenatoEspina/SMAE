@@ -80,7 +80,7 @@ class LlmClientTest {
     void lasVariablesDeEntornoTienenLosValoresPorDefectoDelGestor() {
         LlmClient porDefecto = LlmClient.desdeEntorno(Map.of());
         assertEquals("http://127.0.0.1:8000", porDefecto.getBaseUrl());
-        assertEquals("Qwen/Qwen3.5-0.8B", porDefecto.getModel());
+        assertEquals("RedHatAI/Qwen3.5-4B-quantized.w4a16", porDefecto.getModel());
         assertEquals(512, porDefecto.getMaxTokensRespuesta());
         LlmClient configurado = LlmClient.desdeEntorno(Map.of(
                 "LLM_BASE_URL", "http://otro:9000/", "LLM_MODEL", "x", "SMAE_LLM_MAX_TOKENS_RESPUESTA", "64"));

@@ -249,7 +249,7 @@ function start_vllm
     require_docker
     warn_legacy_project
     check_ollama_port
-    set -l model "Qwen/Qwen3.5-0.8B"
+    set -l model "RedHatAI/Qwen3.5-4B-quantized.w4a16"
 
     if set -q VLLM_MODEL; and test -n "$VLLM_MODEL"
         set model "$VLLM_MODEL"

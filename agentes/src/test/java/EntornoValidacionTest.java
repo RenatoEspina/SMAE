@@ -123,7 +123,7 @@ class EntornoValidacionTest {
         assertEquals(8090, c.puertoHttp());
         assertEquals(1099, c.puertoJade());
         assertEquals("http://127.0.0.1:8000", c.llmBaseUrl());
-        assertEquals("Qwen/Qwen3.5-0.8B", c.llmModelo());
+        assertEquals("RedHatAI/Qwen3.5-4B-quantized.w4a16", c.llmModelo());
         assertEquals(512, c.maxTokensRespuesta());
         assertEquals("http://127.0.0.1:3000", c.managerUrl());
         assertNull(c.appToken());

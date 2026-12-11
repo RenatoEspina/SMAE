@@ -15,7 +15,7 @@ import java.util.Map;
 
 public class LlmClient {
     public static final String URL_POR_DEFECTO = "http://127.0.0.1:8000";
-    public static final String MODELO_POR_DEFECTO = "Qwen/Qwen3.5-0.8B";
+    public static final String MODELO_POR_DEFECTO = "RedHatAI/Qwen3.5-4B-quantized.w4a16";
     public static final int MAX_TOKENS_PLAN = 150;
     public static final int MAX_TOKENS_RESPUESTA_POR_DEFECTO = 512;
     public static final Duration TIMEOUT_POR_DEFECTO = Duration.ofSeconds(60);

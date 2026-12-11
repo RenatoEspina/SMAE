@@ -30,7 +30,7 @@ Pruebas: `mvn -q -f agentes/pom.xml test` (unitarias del núcleo AHA y una de ex
 | `SMAE_AGENTS_PORT` | `8090` | Puerto de la pasarela HTTP |
 | `SMAE_JADE_PORT` | `1099` | Puerto local de la plataforma JADE (sin MTP ni GUI) |
 | `LLM_BASE_URL` | `http://127.0.0.1:8000` | vLLM OpenAI-compatible (la misma variable que el gestor) |
-| `LLM_MODEL` | `Qwen/Qwen3.5-0.8B` | Modelo servido por vLLM |
+| `LLM_MODEL` | `RedHatAI/Qwen3.5-4B-quantized.w4a16` | Modelo servido por vLLM |
 | `SMAE_LLM_MAX_TOKENS_RESPUESTA` | `512` | Tokens de la respuesta del tutor (analyze y plan usan 150, como en Parte 5) |
 | `SMAE_MANAGER_URL` | `http://127.0.0.1:3000` | Gestor que expone `POST /api/rag/search` |
 | `SMAE_APP_TOKEN` | sin valor | Se envía como `Authorization: Bearer` al gestor si está definido |

@@ -30,6 +30,6 @@ El router recibe descripciones estructuradas de capacidades (`id`, tareas, costo
 
 ## Cuello de botella más probable
 
-Al principio no será la red sino la GPU. Con una RTX 3060 de 6 GB, varias puntas generativas simultáneas competirán por VRAM. El MVP debería ejecutar especialistas en secuencia sobre un solo modelo base y diferenciarlos por prompt y contexto. Al disponer de más GPU, se separan puntas por worker y se permite paralelismo solo entre subtareas independientes.
+Al principio no será la red sino la GPU. Con una RTX 5060 Laptop de 8 GB, varias puntas generativas simultáneas competirán por VRAM. El MVP debería ejecutar especialistas en secuencia sobre un solo modelo base y diferenciarlos por prompt y contexto. Al disponer de más GPU, se separan puntas por worker y se permite paralelismo solo entre subtareas independientes.
 
 Para decidir cuándo escalar hay que medir tasa de errores, cola, tokens/s, tiempo al primer token y tiempo por token. Ray expone estas métricas de servicio y de vLLM mediante Prometheus/Grafana: [observabilidad oficial](https://docs.ray.io/en/latest/serve/llm/user-guides/observability.html).

@@ -6,7 +6,7 @@ Guía técnica para el despliegue, configuración, inspección y diagnóstico op
 
 Para ejecutar la plataforma completa en modo local se requieren los siguientes componentes:
 
-- **GPU y Docker con aceleración:** Tarjeta gráfica NVIDIA con VRAM dimensionada para 8 GB. El perfil operativo conservador en [docker-compose.yml](../docker-compose.yml) fija `VLLM_GPU_MEMORY_UTILIZATION=0.70`, permitiendo operar de forma estable en GPUs móviles de 6 GB a 8 GB sin agotar la memoria de video ante el compositor gráfico. Requiere Docker Engine y NVIDIA Container Toolkit (`runtime: nvidia`).
+- **GPU y Docker con aceleración:** Tarjeta gráfica NVIDIA con VRAM dimensionada para 8 GB. El perfil operativo en [docker-compose.yml](../docker-compose.yml) está dimensionado para una RTX 5060 Laptop de 8 GB con el escritorio en la iGPU: fija `VLLM_GPU_MEMORY_UTILIZATION=0.90` sobre ~7.7 GB libres. Si el escritorio vuelve a usar la GPU dedicada y vLLM no arranca por memoria, baja el valor a `0.85`. Requiere Docker Engine y NVIDIA Container Toolkit (`runtime: nvidia`).
 - **Node.js:** Versión `>=22.13.0`, según la restricción establecida en el bloque `engines` de [package.json](../package.json).
 - **Java y Maven:** JDK compatible con Java 25 (`<maven.compiler.release>25</maven.compiler.release>` en [agentes/pom.xml](../agentes/pom.xml), validado en entornos con JDK 25 a 27) y Apache Maven 3.x (`mvn`) para construir y ejecutar los agentes JADE.
 - **Shell e utilitarios:** Shell `fish` para ejecutar [comandos.fish](../comandos.fish), junto con utilitarios estándar GNU/Linux: `curl`, `flock`, GNU `timeout`, `ss` y `awk`.
@@ -31,7 +31,7 @@ flowchart TD
 
 1. **Inferencia local (vLLM y Ollama):** `./comandos.fish vllm`
    - Lanza en segundo plano el contenedor `ollama` y espera su disponibilidad en `http://127.0.0.1:11434/api/tags` (tiempo límite: 120 s). Descarga `qwen3-embedding:4b` si no se encuentra en el volumen local.
-   - Inicia el contenedor `vllm` con el modelo configurado (por defecto `Qwen/Qwen3.5-0.8B`) y espera que responda en `http://127.0.0.1:8000/health` (tiempo límite: 900 s para permitir la descarga inicial).
+   - Inicia el contenedor `vllm` con el modelo configurado (por defecto `RedHatAI/Qwen3.5-4B-quantized.w4a16`) y espera que responda en `http://127.0.0.1:8000/health` (tiempo límite: 900 s para permitir la descarga inicial).
    - Reescribe la variable `LLM_MODEL` en `.env.local` con permisos seguros (`umask 077`), preservando el archivo si es un enlace simbólico.
    - Ejecuta la verificación de inferencia vectorial contra `http://127.0.0.1:11434/api/embed` (tiempo límite: 180 s).
 
@@ -87,7 +87,7 @@ La configuración del sistema se distribuye en tres niveles según el consumidor
 |----------|------------|-------------------|------------------|
 | `LLM_PROVIDER` | Gestor | `vllm` | Motor generativo seleccionado (`vllm` u `ollama`). |
 | `LLM_BASE_URL` | Gestor y agentes | `http://127.0.0.1:8000` | URL base del servicio de inferencia OpenAI-compatible. |
-| `LLM_MODEL` | Gestor y agentes | `Qwen/Qwen3.5-0.8B` | Nombre del modelo servido por vLLM y consumido por el tutor. |
+| `LLM_MODEL` | Gestor y agentes | `RedHatAI/Qwen3.5-4B-quantized.w4a16` | Nombre del modelo servido por vLLM y consumido por el tutor. |
 | `LLM_API_KEY` | Gestor | vacío | Clave de autenticación para el servidor vLLM si está protegido. |
 | `EMBEDDING_ENABLED` | Gestor | `true` | Habilita el cálculo de vectores semánticos en la indexación RAG. |
 | `EMBEDDING_PROVIDER` | Gestor | `ollama` | Proveedor del cálculo de embeddings (`ollama`). |
@@ -111,8 +111,11 @@ La configuración del sistema se distribuye en tres niveles según el consumidor
 | `SMAE_MAX_HISTORIAL` | Agentes | `8` | Límite acotado de interacciones retenidas en las creencias BDIS. |
 | `SMAE_LLM_MAX_TOKENS_RESPUESTA` | Agentes | `512` | Cantidad máxima de tokens en la respuesta generada por el tutor. |
 | `VLLM_IMAGE` | Compose | `vllm/vllm-openai:v0.29.0` | Imagen de contenedor utilizada para vLLM. |
-| `VLLM_GPU_MEMORY_UTILIZATION` | Compose | `0.70` | Fracción de memoria VRAM reservada para el proceso vLLM. |
-| `VLLM_MAX_MODEL_LEN` | Compose | `4096` | Límite de contexto en tokens admitido por vLLM. |
+| `VLLM_MODEL` | Compose, `comandos.fish` | `RedHatAI/Qwen3.5-4B-quantized.w4a16` | Modelo que arranca vLLM (W4A16 `compressed-tensors`; vLLM lo detecta sin `--quantization`). `./comandos.fish vllm [modelo]` lo fija y lo sincroniza en `LLM_MODEL`. |
+| `VLLM_GPU_MEMORY_UTILIZATION` | Compose | `0.90` | Fracción de memoria VRAM reservada para el proceso vLLM. |
+| `VLLM_MAX_MODEL_LEN` | Compose | `8192` | Límite de contexto en tokens admitido por vLLM. |
+| `VLLM_KV_CACHE_DTYPE` | Compose | `fp8` | Tipo de dato del KV cache. `fp8` ocupa la mitad que `auto` (bf16); usa `auto` para desactivar la cuantización del cache. |
+| `VLLM_COMPILATION_CONFIG` | Compose | `{"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_capture_sizes":[1,2,4]}` | JSON de `--compilation-config`. Con `{"cudagraph_mode":"NONE"}` vLLM se comporta como con el antiguo `--enforce-eager` y libera la VRAM de los CUDA graphs cuando falta memoria. |
 | `VLLM_MAX_NUM_SEQS` | Compose | `1` | Concurrencia de secuencias en vLLM (ejecución en serie estricta). |
 | `VLLM_MAX_NUM_BATCHED_TOKENS` | Compose | `2048` | Límite de tokens procesados por lote en vLLM. |
 | `HF_TOKEN` | Compose, `comandos.fish` | vacío | Token de Hugging Face para descargar modelos protegidos. |
