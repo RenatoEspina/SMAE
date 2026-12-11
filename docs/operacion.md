@@ -104,7 +104,7 @@ La configuración del sistema se distribuye en tres niveles según el consumidor
 | `SMAE_JADE_PORT` | Agentes | `1099` | Puerto de escucha de la plataforma de agentes JADE. |
 | `SMAE_MANAGER_URL` | Agentes | `http://127.0.0.1:3000` | URL del gestor utilizada por el tutor para el contrato C2 (`/api/rag/search`). |
 | `SMAE_APP_TOKEN` | Agentes | `APP_TOKEN` en `.env.local` | Clave Bearer que el agente tutor envía al gestor en consultas RAG. |
-| `SMAE_DOMINIO` | Agentes | `dominio/fundamentos-programacion.json` | Ruta al archivo JSON con el modelo conceptual del curso. |
+| `SMAE_DOMINIO` | Agentes | `dominio/programacion-avanzada-ici2241.json` | Ruta al archivo JSON con el modelo conceptual del curso. |
 | `SMAE_DATA_DIR` | Agentes, `comandos.fish` | `agentes/data` | Directorio ignorado por git donde `modelo-estudiante` escribe de forma atómica y carga al iniciar el archivo `modelos-estudiantes.json`. |
 | `SMAE_TUTOR_IDENTIFICACION` | Agentes, `comandos.fish` | `lexica-primero` | Modo de identificación de concepto del agente `tutor` (`lexica-primero` evita `analyze` y `plan` con el LLM cuando hay coincidencia léxica en el dominio; `llm` invoca siempre al LLM). |
 | `SMAE_CONSULTA_TIMEOUT_MS` | Agentes | `120000` | Tiempo máximo en ms para resolver una consulta en JADE antes de 504. |
@@ -159,7 +159,7 @@ El gestor web expone `GET /api/health` en el puerto 3000 ([app/api/health/route.
       { "name": "modelo-estudiante", "role": "modelo-usuario", "ready": true },
       { "name": "tutor", "role": "dominio", "ready": true }
     ],
-    "domain": { "course": "Fundamentos de Programación", "concepts": 15 }
+    "domain": { "course": "ICI 2241 Programación Avanzada", "concepts": 22 }
   }
 }
 ```
@@ -236,7 +236,28 @@ Implementado en [Entorno.java](../agentes/src/main/java/Entorno.java) bajo el co
 - **Causa:** El puerto 1099 está ocupado por una instancia previa de JADE que no finalizó limpiamente o por otro servicio RMI en ejecución.
 - **Solución:** Localizar el proceso con `ss -tulpn | grep 1099` o `lsof -i :1099` y terminarlo con `kill -9 <PID>`. Alternativamente, definir `SMAE_JADE_PORT=1199` en `.env.local` y reiniciar con `./comandos.fish agentes`.
 
-## 8. Pruebas e integración continua
+## 8. Cargar el material del curso
+
+El dominio por defecto corresponde a **ICI 2241 Programación Avanzada** (`dominio/programacion-avanzada-ici2241.json`). Para que el tutor disponga del material oficial del curso en RAG/CAG, sube los PDF desde `/home/toge/Descargas/Contexto curso/` en la vista de administración `/admin/estudiantes` («Contenidos del curso»), asignando cada archivo a su unidad:
+
+| Unidad (`partId`) | Archivos PDF desde `/home/toge/Descargas/Contexto curso/` |
+|---|---|
+| `unidad-1` — Unidad 1: Introducción | `Material de java/01 Java-Intro y Aplicacion Simple (40).pptx.pdf` |
+| `unidad-2` — Unidad 2: Clases | `Material de java/02 Java-Arreglos y Lector (47).pptx.pdf`<br/>`Material de java/03 Java-Clases (42).pptx.pdf`<br/>`Material de java/04 Java-SobrecragaYColecciones (25).ppt.pptx.pdf` |
+| `unidad-3` — Unidad 3: Relaciones | `Material de java/05 UML - Clases (32).pptx.pdf`<br/>`Material de java/06 Java-Herencia (48).pptx.pdf`<br/>`Material de java/07 UML - Herencia (7).pptx.pdf`<br/>`Material de java/09 Java-Clases Abstractas e Interfaces (20).pdf`<br/>`Material de java/08 Java-Excepciones (27).pptx.pdf` |
+| `unidad-4` — Unidad 4: Interfaces gráficas | `Material de java/Ventanas en swing y MVC.pdf` *(cargar también en `unidad-6`)* |
+| `unidad-5` — Unidad 5: Principios de diseño OO | `Orientacion A Objetos/10 POO-Encapsulación(16).pptx (1).pdf`<br/>`Orientacion A Objetos/11 POO-Principios (38).pptx.pdf` |
+| `unidad-6` — Unidad 6: Patrones de diseño | `Orientacion A Objetos/GRASP V_FINAL.pdf`<br/>`Material de java/Ventanas en swing y MVC.pdf` *(cargar también en `unidad-4`)*<br/>`Orientacion A Objetos/12 POO DesignPatterns I .pdf`<br/>`Orientacion A Objetos/12_POO_DesignPatterns_2026.pdf` |
+
+- **Archivo compartido entre unidades:** `Material de java/Ventanas en swing y MVC.pdf` cubre ventanas y eventos en Swing (pp. 1–15, 19–20, 22–23) y el patrón MVC (pp. 16–24), por lo que debe subirse en **ambas** unidades: `unidad-4` y `unidad-6`.
+- **Archivos administrativos que no se suben:** los cuatro documentos de `Informacion del curso/` no se asocian a ninguna unidad teórica y no deben cargarse en `/admin/estudiantes`:
+  - `Informacion del curso/00 - Intro S2-2026.pptx.pdf`
+  - `Informacion del curso/Programa S2-2026.docx.pdf`
+  - `Informacion del curso/Planificacion S2-2026.xlsx - ICI 2241.pdf`
+  - `Informacion del curso/Bases Proyectos S1-2026.pdf`
+- **Temas dejados fuera por ahora:** los siguientes temas del programa o planificación no cuentan con PDF en la carpeta y quedaron excluidos del dominio hasta contar con material: Ley de Demeter, LibGDX, persistencia (`SIA-11`), Git/GitHub, patrones estructurales GoF y los capítulos 2 y 18 de Joyanes.
+
+## 9. Pruebas e integración continua
 
 ### Verificación local
 
@@ -262,7 +283,7 @@ Definido en [.github/workflows/ci.yml](../.github/workflows/ci.yml): se ejecuta 
 > **Ejecución de pruebas de Maven en CI:**
 > El flujo de trabajo en [.github/workflows/ci.yml](../.github/workflows/ci.yml) ejecuta **únicamente** la verificación del gestor en Node.js (`npm run verify`). Actualmente **no** instala un JDK ni ejecuta `mvn -f agentes/pom.xml test`. Por consiguiente, la verificación de los agentes JADE debe ejecutarse y comprobarse obligatoriamente en el entorno local antes de proponer cambios al repositorio.
 
-## 9. Referencias
+## 10. Referencias
 
 - **Control y ejecución:** [comandos.fish](../comandos.fish), [docker-compose.yml](../docker-compose.yml), [build/dev-server-address.ts](../build/dev-server-address.ts), [package.json](../package.json) y [.github/workflows/ci.yml](../.github/workflows/ci.yml).
 - **Módulo de agentes Java:** [agentes/pom.xml](../agentes/pom.xml), [Entorno.java](../agentes/src/main/java/Entorno.java), [RagClient.java](../agentes/src/main/java/Agentes/RagClient.java), [TutoriaServer.java](../agentes/src/main/java/Comportamientos/TutoriaServer.java) y [agentes/README.md](../agentes/README.md).

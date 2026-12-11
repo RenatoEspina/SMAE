@@ -60,39 +60,39 @@ function sendJson(response, status, body) {
 }
 
 const DOMAIN_FIXTURE = {
-  course: "Fundamentos de Programación",
+  course: "ICI 2241 Programación Avanzada",
   parts: [
     {
       id: "unidad-1",
-      name: "Unidad 1: Fundamentos",
+      name: "Unidad 1: Introducción",
       concepts: [
-        { id: "algoritmos", name: "Algoritmos" },
-        { id: "variables", name: "Variables y tipos de datos" },
+        { id: "plataforma-java-compilacion", name: "Plataforma Java, bytecode y main" },
       ],
     },
     {
       id: "unidad-2",
-      name: "Unidad 2: Control de flujo",
+      name: "Unidad 2: Clases",
       concepts: [
-        { id: "condicionales", name: "Condicionales" },
+        { id: "tipos-control-consola", name: "Tipos, operadores, control de flujo y consola" },
+        { id: "arreglos-matrices", name: "Arreglos, matriz y arreglos de objetos" },
       ],
     },
   ],
 };
 
 const GATEWAY_CONSULTA_FIXTURE = {
-  answer: "Un algoritmo es una secuencia finita de pasos ordenados.",
-  concept: { id: "algoritmos", name: "Algoritmos", partId: "unidad-1" },
+  answer: "javac compila el archivo .java a bytecode ejecutado por la JVM.",
+  concept: { id: "plataforma-java-compilacion", name: "Plataforma Java, bytecode y main", partId: "unidad-1" },
   action: "RECOMENDAR_CONCEPTO",
   recommendation: {
-    conceptId: "variables",
-    name: "Variables y tipos de datos",
-    reason: "Ya comprendes algoritmos y puedes avanzar a variables.",
+    conceptId: "tipos-control-consola",
+    name: "Tipos, operadores, control de flujo y consola",
+    reason: "Ya comprendes la plataforma Java y puedes avanzar a tipos y control de flujo.",
   },
   concepts: [
-    { id: "algoritmos", name: "Algoritmos", partId: "unidad-1", linkClass: "neutral", known: true, missing: [] },
-    { id: "variables", name: "Variables y tipos de datos", partId: "unidad-1", linkClass: "bueno", known: false, missing: [] },
-    { id: "condicionales", name: "Condicionales", partId: "unidad-2", linkClass: "malo", known: false, missing: ["variables"] },
+    { id: "plataforma-java-compilacion", name: "Plataforma Java, bytecode y main", partId: "unidad-1", linkClass: "neutral", known: true, missing: [] },
+    { id: "tipos-control-consola", name: "Tipos, operadores, control de flujo y consola", partId: "unidad-2", linkClass: "bueno", known: false, missing: [] },
+    { id: "arreglos-matrices", name: "Arreglos, matriz y arreglos de objetos", partId: "unidad-2", linkClass: "malo", known: false, missing: ["tipos-control-consola"] },
   ],
   sources: [
     {
@@ -101,7 +101,7 @@ const GATEWAY_CONSULTA_FIXTURE = {
       page: 2,
       pageEnd: 3,
       chunkId: "doc-1234567890123456-0",
-      snippet: "Secuencia finita de pasos que transforman una entrada en una salida.",
+      snippet: "javac compila cada archivo .java a bytecode (.class) ejecutado por la JVM.",
       score: 0.91,
     },
   ],
@@ -109,7 +109,7 @@ const GATEWAY_CONSULTA_FIXTURE = {
   trace: [
     { agent: "orientador", phase: "monitor", text: "Consulta recibida." },
     { agent: "tutor", phase: "execute", text: "Respuesta redactada." },
-    { agent: "modelo-estudiante", phase: "execute", text: "REGISTRAR_ESTUDIO|algoritmos" },
+    { agent: "modelo-estudiante", phase: "execute", text: "REGISTRAR_ESTUDIO|plataforma-java-compilacion" },
   ],
   consultation: 3,
 };
@@ -126,7 +126,7 @@ test("separación de autenticación: las rutas de estudiante exigen sesión por 
       "Content-Type": "application/json",
       Authorization: "Bearer token-admin-secreto",
     },
-    body: JSON.stringify({ question: "¿Qué es un algoritmo?" }),
+    body: JSON.stringify({ question: "¿Qué es el bytecode de Java?" }),
   }));
   assert.equal(consultaWithTokenOnly.status, 401);
   assert.deepEqual(await consultaWithTokenOnly.json(), { error: "Inicia sesión con tu RUT." });
@@ -170,7 +170,7 @@ test("POST /api/student/consulta envía RUT canónico y COURSE_WORKSPACE_ID, con
     const res = await POST(new Request("http://localhost/api/student/consulta", {
       method: "POST",
       headers: { "Content-Type": "application/json", Cookie: sessionCookie },
-      body: JSON.stringify({ question: "  ¿Qué es un algoritmo?  " }),
+      body: JSON.stringify({ question: "  ¿Qué es el bytecode de Java?  " }),
     }));
     assert.equal(res.status, 200);
     const rawJson = await res.text();
@@ -181,22 +181,22 @@ test("POST /api/student/consulta envía RUT canónico y COURSE_WORKSPACE_ID, con
     }
 
     const body = JSON.parse(rawJson);
-    assert.equal(body.answer, "Un algoritmo es una secuencia finita de pasos ordenados.");
-    assert.deepEqual(body.concept, { id: "algoritmos", name: "Algoritmos", partId: "unidad-1" });
+    assert.equal(body.answer, "javac compila el archivo .java a bytecode ejecutado por la JVM.");
+    assert.deepEqual(body.concept, { id: "plataforma-java-compilacion", name: "Plataforma Java, bytecode y main", partId: "unidad-1" });
     assert.deepEqual(body.recommendation, {
-      conceptId: "variables",
-      name: "Variables y tipos de datos",
-      reason: "Ya comprendes algoritmos y puedes avanzar a variables.",
+      conceptId: "tipos-control-consola",
+      name: "Tipos, operadores, control de flujo y consola",
+      reason: "Ya comprendes la plataforma Java y puedes avanzar a tipos y control de flujo.",
     });
     assert.deepEqual(body.sources, [
       {
         documentName: "guia-unidad-1.pdf",
         page: 2,
         pageEnd: 3,
-        snippet: "Secuencia finita de pasos que transforman una entrada en una salida.",
+        snippet: "javac compila cada archivo .java a bytecode (.class) ejecutado por la JVM.",
       },
     ]);
-    assert.equal(body.progress.course, "Fundamentos de Programación");
+    assert.equal(body.progress.course, "ICI 2241 Programación Avanzada");
     assert.equal(body.progress.known, 1);
     assert.equal(body.progress.total, 3);
     assert.equal(body.progress.parts.length, 2);
@@ -205,7 +205,7 @@ test("POST /api/student/consulta envía RUT canónico y COURSE_WORKSPACE_ID, con
     const consultaCall = stub.requests.find((r) => r.url === "/consultas");
     assert.deepEqual(consultaCall?.body, {
       studentId: "20456789-1",
-      question: "¿Qué es un algoritmo?",
+      question: "¿Qué es el bytecode de Java?",
       workspaceId: "smae-curso-principal",
       documentIds: null,
     });
@@ -291,13 +291,13 @@ test("GET /api/student/progress construye el progreso por parte desde /dominio y
       return sendJson(res, 200, {
         studentId: "11111111-1",
         concepts: [
-          { id: "algoritmos", name: "Algoritmos", partId: "unidad-1", linkClass: "neutral", known: true, missing: [] },
-          { id: "variables", name: "Variables y tipos de datos", partId: "unidad-1", linkClass: "neutral", known: true, missing: [] },
-          { id: "condicionales", name: "Condicionales", partId: "unidad-2", linkClass: "bueno", known: false, missing: [] },
+          { id: "plataforma-java-compilacion", name: "Plataforma Java, bytecode y main", partId: "unidad-1", linkClass: "neutral", known: true, missing: [] },
+          { id: "tipos-control-consola", name: "Tipos, operadores, control de flujo y consola", partId: "unidad-2", linkClass: "neutral", known: true, missing: [] },
+          { id: "arreglos-matrices", name: "Arreglos, matriz y arreglos de objetos", partId: "unidad-2", linkClass: "bueno", known: false, missing: [] },
         ],
-        known: ["algoritmos", "variables"],
-        visited: ["algoritmos", "variables"],
-        log: [{ conceptId: "algoritmos", action: "REGISTRAR_ESTUDIO", consultation: 1 }],
+        known: ["plataforma-java-compilacion", "tipos-control-consola"],
+        visited: ["plataforma-java-compilacion", "tipos-control-consola"],
+        log: [{ conceptId: "plataforma-java-compilacion", action: "REGISTRAR_ESTUDIO", consultation: 1 }],
       });
     }
     sendJson(res, 404, { error: "No encontrado" });
@@ -314,14 +314,15 @@ test("GET /api/student/progress construye el progreso por parte desde /dominio y
     }));
     assert.equal(res.status, 200);
     const progress = await res.json();
-    assert.equal(progress.course, "Fundamentos de Programación");
+    assert.equal(progress.course, "ICI 2241 Programación Avanzada");
     assert.equal(progress.known, 2);
     assert.equal(progress.total, 3);
     assert.equal(progress.parts.length, 2);
     assert.equal(progress.parts[0].id, "unidad-1");
-    assert.equal(progress.parts[0].concepts.length, 2);
+    assert.equal(progress.parts[0].concepts.length, 1);
     assert.equal(progress.parts[1].id, "unidad-2");
-    assert.equal(progress.parts[1].concepts[0].linkClass, "bueno");
+    assert.equal(progress.parts[1].concepts.length, 2);
+    assert.equal(progress.parts[1].concepts[1].linkClass, "bueno");
   } finally {
     await stub.close();
   }
@@ -345,8 +346,8 @@ test("lib/agents/client: getDomain cachea temporalmente y resetStudentModel env�
 
     const d1 = await getDomain();
     const d2 = await getDomain();
-    assert.equal(d1.course, "Fundamentos de Programación");
-    assert.equal(d2.course, "Fundamentos de Programación");
+    assert.equal(d1.course, "ICI 2241 Programación Avanzada");
+    assert.equal(d2.course, "ICI 2241 Programación Avanzada");
     assert.equal(stub.requests.filter((r) => r.url === "/dominio").length, 1);
 
     const reset = await resetStudentModel("11111111-1");
@@ -355,4 +356,29 @@ test("lib/agents/client: getDomain cachea temporalmente y resetStudentModel env�
   } finally {
     await stub.close();
   }
+});
+
+test("fallbackDomainFromConcepts uses ICI 2241 course name and all six unit names", async () => {
+  const { fallbackDomainFromConcepts } = await vite.ssrLoadModule("/lib/course/progress.ts");
+  const domain = fallbackDomainFromConcepts([
+    { id: "plataforma-java-compilacion", name: "Plataforma Java, bytecode y main", partId: "unidad-1", linkClass: "bueno", known: false, missing: [] },
+    { id: "tipos-control-consola", name: "Tipos, operadores, control de flujo y consola", partId: "unidad-2", linkClass: "malo", known: false, missing: [] },
+    { id: "herencia-super", name: "Herencia simple, protected y super", partId: "unidad-3", linkClass: "malo", known: false, missing: [] },
+    { id: "swing-ventanas-eventos", name: "Ventanas y eventos en Swing", partId: "unidad-4", linkClass: "malo", known: false, missing: [] },
+    { id: "principio-abierto-cerrado", name: "Principio Abierto-Cerrado (OCP)", partId: "unidad-5", linkClass: "malo", known: false, missing: [] },
+    { id: "patron-mvc", name: "Patrón Modelo-Vista-Controlador (MVC)", partId: "unidad-6", linkClass: "malo", known: false, missing: [] },
+  ]);
+
+  assert.equal(domain.course, "ICI 2241 Programación Avanzada");
+  assert.deepEqual(
+    domain.parts.map((p) => [p.id, p.name]),
+    [
+      ["unidad-1", "Unidad 1: Introducción"],
+      ["unidad-2", "Unidad 2: Clases"],
+      ["unidad-3", "Unidad 3: Relaciones"],
+      ["unidad-4", "Unidad 4: Interfaces gráficas"],
+      ["unidad-5", "Unidad 5: Principios de diseño OO"],
+      ["unidad-6", "Unidad 6: Patrones de diseño"],
+    ],
+  );
 });

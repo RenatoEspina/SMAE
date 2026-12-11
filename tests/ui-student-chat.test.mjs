@@ -23,29 +23,29 @@ const load = (modulePath) => vite.ssrLoadModule(modulePath);
 const render = (component, props) => renderToStaticMarkup(React.createElement(component, props));
 
 const SAMPLE_PROGRESS = {
-  course: "Fundamentos de Programación",
+  course: "ICI 2241 Programación Avanzada",
   known: 1,
-  total: 4,
+  total: 3,
   parts: [
     {
       id: "unidad-1",
-      name: "Unidad 1: Fundamentos",
+      name: "Unidad 1: Introducción",
       concepts: [
-        { id: "algoritmos", name: "Algoritmos", partId: "unidad-1", linkClass: "neutral", known: true, missing: [] },
-        { id: "variables", name: "Variables y tipos de datos", partId: "unidad-1", linkClass: "bueno", known: false, missing: [] },
+        { id: "plataforma-java-compilacion", name: "Plataforma Java, bytecode y main", partId: "unidad-1", linkClass: "neutral", known: true, missing: [] },
       ],
     },
     {
       id: "unidad-2",
-      name: "Unidad 2: Control de flujo",
+      name: "Unidad 2: Clases",
       concepts: [
+        { id: "tipos-control-consola", name: "Tipos, operadores, control de flujo y consola", partId: "unidad-2", linkClass: "bueno", known: false, missing: [] },
         {
-          id: "condicionales",
-          name: "Condicionales",
+          id: "arreglos-matrices",
+          name: "Arreglos, matriz y arreglos de objetos",
           partId: "unidad-2",
           linkClass: "malo",
           known: false,
-          missing: ["algoritmos", "variables"],
+          missing: ["plataforma-java-compilacion", "tipos-control-consola"],
         },
       ],
     },
@@ -186,23 +186,23 @@ test("el encabezado estudiantil muestra SMAE, el nombre, el RUT con puntos y Cer
 test("la respuesta del chat estudiantil muestra el texto, la recomendación y las fuentes con documento y página", async () => {
   const { StudentChatAnswer } = await load("/components/student/chat-answer.tsx");
   const html = render(StudentChatAnswer, {
-    answer: "Una variable permite almacenar un dato con nombre.",
-    concept: { id: "variables", name: "Variables y tipos de datos", partId: "unidad-1" },
+    answer: "javac compila un archivo .java a bytecode para la JVM.",
+    concept: { id: "plataforma-java-compilacion", name: "Plataforma Java, bytecode y main", partId: "unidad-1" },
     recommendation: {
-      conceptId: "operadores",
-      name: "Operadores y expresiones",
-      reason: "Ya dominas algoritmos y estás listo para combinar variables.",
+      conceptId: "tipos-control-consola",
+      name: "Tipos, operadores, control de flujo y consola",
+      reason: "Ya dominas la plataforma Java y estás listo para tipos y control de flujo.",
     },
     sources: [
-      { documentName: "unidad1-fundamentos.pdf", page: 4, pageEnd: 5, snippet: "Declaración de variables" },
+      { documentName: "01-java-intro.pdf", page: 4, pageEnd: 5, snippet: "Compilación con javac y JVM" },
       { documentName: "ejercicios.pdf", page: 2, snippet: "Ejemplos básicos" },
     ],
   });
 
-  assert.match(html, /Una variable permite almacenar un dato con nombre\./);
-  assert.match(html, /Te recomendamos estudiar: Operadores y expresiones/);
-  assert.match(html, /Ya dominas algoritmos y estás listo para combinar variables\./);
-  assert.match(html, /unidad1-fundamentos\.pdf · p\. 4-5/);
+  assert.match(html, /javac compila un archivo \.java a bytecode para la JVM\./);
+  assert.match(html, /Te recomendamos estudiar: Tipos, operadores, control de flujo y consola/);
+  assert.match(html, /Ya dominas la plataforma Java y estás listo para tipos y control de flujo\./);
+  assert.match(html, /01-java-intro\.pdf · p\. 4-5/);
   assert.match(html, /ejercicios\.pdf · p\. 2/);
 });
 
@@ -211,13 +211,13 @@ test("el panel Tu progreso agrupa por parte y usa las etiquetas Recomendado, Est
   const html = render(StudentProgressPanel, { progress: SAMPLE_PROGRESS });
 
   assert.match(html, /Tu progreso/);
-  assert.match(html, /Fundamentos de Programación/);
-  assert.match(html, /Unidad 1: Fundamentos/);
-  assert.match(html, /Unidad 2: Control de flujo/);
-  assert.match(html, /Algoritmos[\s\S]*?Estudiado/);
-  assert.match(html, /Variables y tipos de datos[\s\S]*?Recomendado/);
-  assert.match(html, /Condicionales[\s\S]*?Bloqueado/);
-  assert.match(html, /Requiere: Algoritmos, Variables y tipos de datos/);
+  assert.match(html, /ICI 2241 Programación Avanzada/);
+  assert.match(html, /Unidad 1: Introducción/);
+  assert.match(html, /Unidad 2: Clases/);
+  assert.match(html, /Plataforma Java, bytecode y main[\s\S]*?Estudiado/);
+  assert.match(html, /Tipos, operadores, control de flujo y consola[\s\S]*?Recomendado/);
+  assert.match(html, /Arreglos, matriz y arreglos de objetos[\s\S]*?Bloqueado/);
+  assert.match(html, /Requiere: Plataforma Java, bytecode y main, Tipos, operadores, control de flujo y consola/);
 });
 
 test("app/page.tsx consume /api/session, /api/student/consulta y /api/student/progress", async () => {

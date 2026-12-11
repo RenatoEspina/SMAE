@@ -7,9 +7,12 @@ import type {
 } from "@/lib/smae/contracts";
 
 const DEFAULT_PART_NAMES: Readonly<Record<string, string>> = {
-  "unidad-1": "Unidad 1: Fundamentos",
-  "unidad-2": "Unidad 2: Control de flujo",
-  "unidad-3": "Unidad 3: Modularidad y estructuras",
+  "unidad-1": "Unidad 1: Introducción",
+  "unidad-2": "Unidad 2: Clases",
+  "unidad-3": "Unidad 3: Relaciones",
+  "unidad-4": "Unidad 4: Interfaces gráficas",
+  "unidad-5": "Unidad 5: Principios de diseño OO",
+  "unidad-6": "Unidad 6: Patrones de diseño",
 };
 
 /**
@@ -77,7 +80,7 @@ export function fallbackDomainFromConcepts(
     part.concepts.push({ id: concept.id, name: concept.name });
   }
   return {
-    course: "Fundamentos de Programación",
+    course: "ICI 2241 Programación Avanzada",
     parts: [...partMap.values()],
   };
 }

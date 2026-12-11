@@ -22,24 +22,24 @@ const load = (path) => vite.ssrLoadModule(path);
 const render = (component, props) => renderToStaticMarkup(React.createElement(component, props));
 
 const CONCEPTS = [
-  { id: "variables", name: "Variables", linkClass: "neutral", known: true, missing: [] },
-  { id: "condicionales", name: "Condicionales", linkClass: "bueno", known: false, missing: [] },
-  { id: "funciones", name: "Funciones", linkClass: "malo", known: false, missing: ["condicionales", "bucles"] },
-  { id: "bucles", name: "Bucles", linkClass: "malo", known: false, missing: ["condicionales"] },
+  { id: "plataforma-java-compilacion", name: "Plataforma Java, bytecode y main", linkClass: "neutral", known: true, missing: [] },
+  { id: "tipos-control-consola", name: "Tipos, operadores, control de flujo y consola", linkClass: "bueno", known: false, missing: [] },
+  { id: "colecciones-jcf", name: "Colecciones JCF (List, Set, Map; ArrayList, HashMap)", linkClass: "malo", known: false, missing: ["arreglos-matrices", "objetos-referencias-memoria"] },
+  { id: "arreglos-matrices", name: "Arreglos, matriz y arreglos de objetos", linkClass: "malo", known: false, missing: ["tipos-control-consola"] },
 ];
 
 const TRACE = [
   { agent: "orientador", phase: "monitor", text: "Consulta 1 recibida." },
-  { agent: "tutor", phase: "analyze", text: "Concepto identificado: funciones." },
-  { agent: "orientador", phase: "plan", text: "SUGERIR_PRERREQUISITO|condicionales" },
-  { agent: "modelo-estudiante", phase: "execute", text: "REGISTRAR_DUDA|funciones" },
+  { agent: "tutor", phase: "analyze", text: "Concepto identificado: colecciones-jcf." },
+  { agent: "orientador", phase: "plan", text: "SUGERIR_PRERREQUISITO|tipos-control-consola" },
+  { agent: "modelo-estudiante", phase: "execute", text: "REGISTRAR_DUDA|colecciones-jcf" },
 ];
 
 const RESPONSE = {
-  answer: "Antes de funciones conviene repasar condicionales.",
-  concept: { id: "funciones", name: "Funciones" },
+  answer: "Antes de colecciones conviene repasar tipos y control de flujo.",
+  concept: { id: "colecciones-jcf", name: "Colecciones JCF (List, Set, Map; ArrayList, HashMap)" },
   action: "SUGERIR_PRERREQUISITO",
-  recommendation: { conceptId: "condicionales", name: "Condicionales", reason: "Es un prerrequisito pendiente." },
+  recommendation: { conceptId: "tipos-control-consola", name: "Tipos, operadores, control de flujo y consola", reason: "Es un prerrequisito pendiente." },
   concepts: CONCEPTS,
   sources: [{ documentId: "doc-1", documentName: "guia.pdf", page: 2, chunkId: "doc-1-0", snippet: "…", score: 0.5 }],
   ragUsed: true,
@@ -83,7 +83,7 @@ test("el estado de los agentes distingue comprobando, listos y no disponibles", 
       { name: "modelo-estudiante", role: "modelo-usuario", ready: true },
       { name: "tutor", role: "dominio", ready: false },
     ],
-    domain: { course: "Fundamentos de Programación", concepts: 8 },
+    domain: { course: "ICI 2241 Programación Avanzada", concepts: 22 },
   };
   assert.equal(agentsStatusLabel(null), "Agentes · comprobando");
   assert.equal(agentsStatusLabel(ready), "Agentes · 2/3 listos");
@@ -95,13 +95,13 @@ test("el estado de los agentes distingue comprobando, listos y no disponibles", 
 
 test("el mapa AHA usa las clases de enlace y lista los prerrequisitos faltantes", async () => {
   const { ConceptMap } = await load("/components/smae/concept-map.tsx");
-  const html = render(ConceptMap, { concepts: CONCEPTS, currentId: "funciones" });
+  const html = render(ConceptMap, { concepts: CONCEPTS, currentId: "colecciones-jcf" });
 
   assert.match(html, /aria-label="Mapa de conceptos \(AHA\)"/);
-  assert.match(html, /class="concept-link is-neutral"[^>]*>.*Variables.*ya estudiado/);
-  assert.match(html, /class="concept-link is-bueno"[^>]*>.*Condicionales.*recomendado/);
-  assert.match(html, /class="concept-link is-malo is-current"[^>]*>.*Funciones.*requiere: Condicionales, Bucles/);
-  assert.match(html, /Bucles.*requiere: Condicionales/);
+  assert.match(html, /class="concept-link is-neutral"[^>]*>.*Plataforma Java, bytecode y main.*ya estudiado/);
+  assert.match(html, /class="concept-link is-bueno"[^>]*>.*Tipos, operadores, control de flujo y consola.*recomendado/);
+  assert.match(html, /class="concept-link is-malo is-current"[^>]*>.*Colecciones JCF.*requiere: Arreglos, matriz y arreglos de objetos, objetos-referencias-memoria/);
+  assert.match(html, /Arreglos, matriz y arreglos de objetos.*requiere: Tipos, operadores, control de flujo y consola/);
 });
 
 test("la traza MAPE-K es colapsable y muestra cada fase en español", async () => {
@@ -112,8 +112,8 @@ test("la traza MAPE-K es colapsable y muestra cada fase en español", async () =
   assert.doesNotMatch(html, /<details[^>]* open/);
   assert.match(html, /<summary>Traza MAPE-K · 4 pasos<\/summary>/);
   assert.equal((html.match(/class="mapek-agent"/g) ?? []).length, 3);
-  assert.match(html, /orientador.*Monitorear.*Consulta 1 recibida.*Planificar.*SUGERIR_PRERREQUISITO\|condicionales/);
-  assert.match(html, /modelo-estudiante.*Ejecutar.*REGISTRAR_DUDA\|funciones/);
+  assert.match(html, /orientador.*Monitorear.*Consulta 1 recibida.*Planificar.*SUGERIR_PRERREQUISITO\|tipos-control-consola/);
+  assert.match(html, /modelo-estudiante.*Ejecutar.*REGISTRAR_DUDA\|colecciones-jcf/);
 });
 
 test("el resultado de los agentes muestra la acción, la recomendación, el mapa, las fuentes y la traza", async () => {
@@ -121,7 +121,7 @@ test("el resultado de los agentes muestra la acción, la recomendación, el mapa
   const html = render(AgentResult, { result: RESPONSE });
 
   assert.match(html, /Prerrequisito sugerido/);
-  assert.match(html, /Condicionales.*Es un prerrequisito pendiente\./);
+  assert.match(html, /Tipos, operadores, control de flujo y consola.*Es un prerrequisito pendiente\./);
   assert.match(html, /consulta #3/);
   assert.match(html, /RAG · documentos consultados/);
   assert.match(html, /class="concept-map"/);

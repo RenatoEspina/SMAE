@@ -71,20 +71,22 @@ function sendJson(response, status, body) {
 }
 
 const DOMAIN_FIXTURE = {
-  course: "Fundamentos de Programación",
+  course: "ICI 2241 Programación Avanzada",
   parts: [
     {
       id: "unidad-1",
-      name: "Unidad 1: Fundamentos",
+      name: "Unidad 1: Introducción",
       concepts: [
-        { id: "algoritmos", name: "Algoritmos" },
-        { id: "variables", name: "Variables y tipos de datos" },
+        { id: "plataforma-java-compilacion", name: "Plataforma Java, bytecode y main" },
       ],
     },
     {
       id: "unidad-2",
-      name: "Unidad 2: Control de flujo",
-      concepts: [{ id: "condicionales", name: "Condicionales" }],
+      name: "Unidad 2: Clases",
+      concepts: [
+        { id: "tipos-control-consola", name: "Tipos, operadores, control de flujo y consola" },
+        { id: "arreglos-matrices", name: "Arreglos, matriz y arreglos de objetos" },
+      ],
     },
   ],
 };
@@ -92,17 +94,17 @@ const DOMAIN_FIXTURE = {
 function makeConsultaPayload(answer = "Respuesta sobre el tema.") {
   return {
     answer,
-    concept: { id: "algoritmos", name: "Algoritmos", partId: "unidad-1" },
+    concept: { id: "plataforma-java-compilacion", name: "Plataforma Java, bytecode y main", partId: "unidad-1" },
     action: "RECOMENDAR_CONCEPTO",
     recommendation: {
-      conceptId: "variables",
-      name: "Variables y tipos de datos",
-      reason: "Ya comprendes algoritmos y puedes avanzar a variables.",
+      conceptId: "tipos-control-consola",
+      name: "Tipos, operadores, control de flujo y consola",
+      reason: "Ya comprendes la plataforma Java y puedes avanzar a tipos y control de flujo.",
     },
     concepts: [
-      { id: "algoritmos", name: "Algoritmos", partId: "unidad-1", linkClass: "neutral", known: true, missing: [] },
-      { id: "variables", name: "Variables y tipos de datos", partId: "unidad-1", linkClass: "bueno", known: false, missing: [] },
-      { id: "condicionales", name: "Condicionales", partId: "unidad-2", linkClass: "malo", known: false, missing: ["variables"] },
+      { id: "plataforma-java-compilacion", name: "Plataforma Java, bytecode y main", partId: "unidad-1", linkClass: "neutral", known: true, missing: [] },
+      { id: "tipos-control-consola", name: "Tipos, operadores, control de flujo y consola", partId: "unidad-2", linkClass: "bueno", known: false, missing: [] },
+      { id: "arreglos-matrices", name: "Arreglos, matriz y arreglos de objetos", partId: "unidad-2", linkClass: "malo", known: false, missing: ["tipos-control-consola"] },
     ],
     sources: [
       {
@@ -111,7 +113,7 @@ function makeConsultaPayload(answer = "Respuesta sobre el tema.") {
         page: 2,
         pageEnd: 3,
         chunkId: "doc-1-0",
-        snippet: "El tutor explica el algoritmo paso a paso con su orientador.",
+        snippet: "El tutor explica el bytecode paso a paso con su orientador.",
         score: 0.91,
       },
     ],
@@ -122,23 +124,23 @@ function makeConsultaPayload(answer = "Respuesta sobre el tema.") {
 }
 
 const SAMPLE_PROGRESS = {
-  course: "Fundamentos de Programación",
+  course: "ICI 2241 Programación Avanzada",
   known: 1,
   total: 3,
   parts: [
     {
       id: "unidad-1",
-      name: "Unidad 1: Fundamentos",
+      name: "Unidad 1: Introducción",
       concepts: [
-        { id: "algoritmos", name: "Algoritmos", partId: "unidad-1", linkClass: "neutral", known: true, missing: [] },
-        { id: "variables", name: "Variables y tipos de datos", partId: "unidad-1", linkClass: "bueno", known: false, missing: [] },
+        { id: "plataforma-java-compilacion", name: "Plataforma Java, bytecode y main", partId: "unidad-1", linkClass: "neutral", known: true, missing: [] },
       ],
     },
     {
       id: "unidad-2",
-      name: "Unidad 2: Control de flujo",
+      name: "Unidad 2: Clases",
       concepts: [
-        { id: "condicionales", name: "Condicionales", partId: "unidad-2", linkClass: "malo", known: false, missing: ["variables"] },
+        { id: "tipos-control-consola", name: "Tipos, operadores, control de flujo y consola", partId: "unidad-2", linkClass: "bueno", known: false, missing: [] },
+        { id: "arreglos-matrices", name: "Arreglos, matriz y arreglos de objetos", partId: "unidad-2", linkClass: "malo", known: false, missing: ["tipos-control-consola"] },
       ],
     },
   ],
@@ -150,7 +152,7 @@ test("S4: el resumen del panel Tu progreso muestra '{known}/{total} temas vistos
 
   assert.match(html, /1\/3 temas vistos/);
   assert.doesNotMatch(html, /completados/i);
-  assert.match(html, /Algoritmos[\s\S]*?Estudiado/);
+  assert.match(html, /Plataforma Java, bytecode y main[\s\S]*?Estudiado/);
 });
 
 test("S5 (historial y memoria): GET y DELETE /api/student/history exigen sesión, guardan hasta 50 mensajes, envían los últimos 6 recortados a 600 caracteres y borran al eliminar estudiante", async () => {
@@ -205,8 +207,8 @@ test("S5 (historial y memoria): GET y DELETE /api/student/history exigen sesión
     assert.equal(hist1.messages[0].content, firstQuestion);
     assert.equal(hist1.messages[1].role, "assistant");
     assert.equal(hist1.messages[1].answer, "A".repeat(700));
-    assert.equal(hist1.messages[1].concept.id, "algoritmos");
-    assert.equal(hist1.messages[1].recommendation.conceptId, "variables");
+    assert.equal(hist1.messages[1].concept.id, "plataforma-java-compilacion");
+    assert.equal(hist1.messages[1].recommendation.conceptId, "tipos-control-consola");
     assert.equal(hist1.messages[1].sources.length, 1);
 
     // 3. Do 3 more consultations so stored history has 8 messages; the 4th consultation must send the last 6 messages cut to 600 chars
@@ -393,10 +395,10 @@ test("S5 (recomendación, progreso accionable y fuentes desplegables): botones '
   // 1. Recommendation button enabled vs disabled, and source initially collapsed
   const answerHtml = render(StudentChatAnswer, {
     answer: "Explicación breve.",
-    concept: { id: "algoritmos", name: "Algoritmos", partId: "unidad-1" },
+    concept: { id: "plataforma-java-compilacion", name: "Plataforma Java, bytecode y main", partId: "unidad-1" },
     recommendation: {
-      conceptId: "variables",
-      name: "Variables y tipos de datos",
+      conceptId: "tipos-control-consola",
+      name: "Tipos, operadores, control de flujo y consola",
       reason: "Siguiente tema sugerido.",
     },
     sources,
@@ -412,8 +414,8 @@ test("S5 (recomendación, progreso accionable y fuentes desplegables): botones '
     answer: "Explicación breve.",
     concept: null,
     recommendation: {
-      conceptId: "variables",
-      name: "Variables y tipos de datos",
+      conceptId: "tipos-control-consola",
+      name: "Tipos, operadores, control de flujo y consola",
       reason: "Siguiente tema sugerido.",
     },
     sources,
@@ -443,17 +445,17 @@ test("S5 (recomendación, progreso accionable y fuentes desplegables): botones '
     disabled: false,
     onSelectConcept: () => {},
   });
-  // Exactly one button (for the 'bueno' concept "Variables y tipos de datos")
+  // Exactly one button (for the 'bueno' concept "Tipos, operadores, control de flujo y consola")
   const buttonMatches = progressHtml.match(/<button\b[^>]*>[\s\S]*?<\/button>/g) ?? [];
   assert.equal(buttonMatches.length, 1);
-  assert.match(buttonMatches[0], /Variables y tipos de datos/);
+  assert.match(buttonMatches[0], /Tipos, operadores, control de flujo y consola/);
 
   const disabledProgressHtml = render(StudentProgressPanel, {
     progress: SAMPLE_PROGRESS,
     disabled: true,
     onSelectConcept: () => {},
   });
-  assert.match(disabledProgressHtml, /<button\b[^>]*disabled=""[^>]*>[\s\S]*?Variables y tipos de datos/);
+  assert.match(disabledProgressHtml, /<button\b[^>]*disabled=""[^>]*>[\s\S]*?Tipos, operadores, control de flujo y consola/);
 });
 
 test("S5 (estado de espera y controles de conversación): indicador muestra 'Preparando tu respuesta…' y tras 15 s 'Esto puede tardar hasta un par de minutos.', y app/page.tsx integra historial y Nueva conversación", async () => {

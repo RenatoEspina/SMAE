@@ -285,13 +285,17 @@ test("C2 devuelve el contexto y las fuentes de buildKnowledgeContext", async () 
 // C3: POST /api/agents/consulta
 
 const CONSULTA_RESPONSE = {
-  answer: "Primero repasa qué es una variable.",
-  concept: { id: "condicionales", name: "Condicionales" },
+  answer: "Primero repasa cómo compilar y ejecutar una aplicación Java.",
+  concept: { id: "tipos-control-consola", name: "Tipos, operadores, control de flujo y consola" },
   action: "SUGERIR_PRERREQUISITO",
-  recommendation: { conceptId: "variables", name: "Variables", reason: "Es un prerrequisito pendiente." },
+  recommendation: {
+    conceptId: "plataforma-java-compilacion",
+    name: "Plataforma Java, bytecode y main",
+    reason: "Es un prerrequisito pendiente.",
+  },
   concepts: [
-    { id: "variables", name: "Variables", linkClass: "bueno", known: false, missing: [] },
-    { id: "condicionales", name: "Condicionales", linkClass: "malo", known: false, missing: ["variables"] },
+    { id: "plataforma-java-compilacion", name: "Plataforma Java, bytecode y main", linkClass: "bueno", known: false, missing: [] },
+    { id: "tipos-control-consola", name: "Tipos, operadores, control de flujo y consola", linkClass: "malo", known: false, missing: ["plataforma-java-compilacion"] },
   ],
   sources: [],
   ragUsed: false,
@@ -511,7 +515,7 @@ const AGENTS_HEALTH = {
     { name: "modelo-estudiante", role: "modelo-usuario", ready: true },
     { name: "tutor", role: "dominio", ready: true },
   ],
-  domain: { course: "Fundamentos de Programación", concepts: 8 },
+  domain: { course: "ICI 2241 Programación Avanzada", concepts: 22 },
 };
 
 const HEALTH_ENV = {

@@ -26,7 +26,7 @@ SMAE separa las responsabilidades de AHA! en tres modelos al estilo AHAM (domini
 
 | Modelo AHAM | Código en `agentes/` | Agente JADE | Responsabilidad |
 |---|---|---|---|
-| Modelo de dominio | Curso JSON ([fundamentos-programacion.json](../../agentes/src/main/resources/dominio/fundamentos-programacion.json)), [ModeloDominio.java](../../agentes/src/main/java/Aha/ModeloDominio.java) y [Parte.java](../../agentes/src/main/java/Aha/Parte.java) | `tutor` ([AgenteTutor.java](../../agentes/src/main/java/Agentes/AgenteTutor.java)) | Identifica el concepto de la pregunta y su parte (`partId`), recupera contexto por RAG/CAG acotado a la parte y responde con la guía resuelta. |
+| Modelo de dominio | Curso JSON ([programacion-avanzada-ici2241.json](../../agentes/src/main/resources/dominio/programacion-avanzada-ici2241.json)), [ModeloDominio.java](../../agentes/src/main/java/Aha/ModeloDominio.java) y [Parte.java](../../agentes/src/main/java/Aha/Parte.java) | `tutor` ([AgenteTutor.java](../../agentes/src/main/java/Agentes/AgenteTutor.java)) | Identifica el concepto de la pregunta y su parte (`partId`), recupera contexto por RAG/CAG acotado a la parte y responde con la guía resuelta. |
 | Modelo de usuario | [ModeloUsuario.java](../../agentes/src/main/java/Aha/ModeloUsuario.java) | `modelo-estudiante` ([AgenteModeloEstudiante.java](../../agentes/src/main/java/Agentes/AgenteModeloEstudiante.java)) | Guarda un modelo por estudiante, lo actualiza o reinicia en su propio hilo y publica instantáneas inmutables (`ModeloUsuario.Instantanea`). |
 | Modelo de adaptación y motor | [MotorAdaptacion.java](../../agentes/src/main/java/Aha/MotorAdaptacion.java), [PlantillaGuia.java](../../agentes/src/main/java/Aha/PlantillaGuia.java) y [AlineacionBdis.java](../../agentes/src/main/java/Aha/AlineacionBdis.java) | `orientador` ([AgenteOrientador.java](../../agentes/src/main/java/Agentes/AgenteOrientador.java)) | Clasifica los conceptos, decide la recomendación y valida los planes del LLM contra las reglas AHA. |
 
@@ -122,33 +122,33 @@ Errores de carga, todos `ErrorDominio` (líneas 72-93):
 
 Este límite es del registro del modelo de usuario. El historial de las creencias BDIS tiene su propio límite, `SMAE_MAX_HISTORIAL` (por defecto 8), descrito en [bdis-mapek.md](bdis-mapek.md).
 
-### 3.6 Ejemplo real: curso `fundamentos-programacion`
+### 3.6 Ejemplo real: curso `programacion-avanzada-ici2241`
 
-Concepto `variables` de [fundamentos-programacion.json](../../agentes/src/main/resources/dominio/fundamentos-programacion.json) (líneas 11-17):
+Concepto `tipos-control-consola` de [programacion-avanzada-ici2241.json](../../agentes/src/main/resources/dominio/programacion-avanzada-ici2241.json):
 
 ```json
 {
-  "id": "variables",
-  "nombre": "Variables y tipos de datos",
-  "requiere": "algoritmos",
-  "genera": ["variables"],
-  "guia": "Una variable es un nombre que guarda un valor ... <!-- if algoritmos -->Relaciona las variables con los datos ... en un algoritmo que el estudiante ya conoce.<!-- else -->Antes de profundizar, conviene repasar qué es un algoritmo, ...<!-- endif --> Usa ejemplos de declaración y de asignación."
+  "id": "tipos-control-consola",
+  "nombre": "Tipos, operadores, control de flujo y consola",
+  "requiere": "plataforma-java-compilacion",
+  "genera": ["tipos-control-consola"],
+  "guia": "Presenta los tipos primitivos ... <!-- if plataforma-java-compilacion -->Escribe los ejemplos dentro del main que el estudiante ya sabe compilar y ejecutar.<!-- else -->Antes de profundizar, conviene repasar cómo se compila y ejecuta un programa con main, porque todos los ejemplos se escriben ahí.<!-- endif --> Ilustra con 10 / 4 ..."
 }
 ```
 
-Otros conceptos del mismo curso usan `and` y paréntesis: `funciones` requiere `variables and (condicionales or ciclos)` (línea 42) y `recursion` anida un `if arreglos` dentro de un `if ciclos` (línea 58).
+Otros conceptos del mismo curso combinan prerrequisitos con `and`: por ejemplo `colecciones-jcf` requiere `arreglos-matrices and objetos-referencias-memoria` y `herencia-super` requiere `clases-atributos-visibilidad and constructores-metodos-this and uml-clases-asociaciones`.
 
-**Traza de un estudiante** (concepto `variables`, estudiante nuevo, `REGISTRAR_ESTUDIO` en cada paso):
+**Traza de un estudiante** (concepto `tipos-control-consola`, estudiante nuevo, `REGISTRAR_ESTUDIO` en cada paso):
 
-| Paso | Evento | `algoritmos` | `variables` | Modelo (conoce / estudió) |
+| Paso | Evento | `plataforma-java-compilacion` | `tipos-control-consola` | Modelo (conoce / estudió) |
 |---|---|---|---|---|
-| 0 | Estudiante nuevo | `bueno` | `malo`, faltante `algoritmos` | vacío / vacío |
-| 1 | Consulta sobre `algoritmos` (era `bueno`): `REGISTRAR_ESTUDIO` aplica `genera` | `neutral` | `bueno` | `algoritmos` / `algoritmos` |
-| 2 | Consulta sobre `variables` (era `bueno`): `REGISTRAR_ESTUDIO` | `neutral` | `neutral` | `algoritmos, variables` / `algoritmos, variables` |
+| 0 | Estudiante nuevo | `bueno` | `malo`, faltante `plataforma-java-compilacion` | vacío / vacío |
+| 1 | Consulta sobre `plataforma-java-compilacion` (era `bueno`): `REGISTRAR_ESTUDIO` aplica `genera` | `neutral` | `bueno` | `plataforma-java-compilacion` / `plataforma-java-compilacion` |
+| 2 | Consulta sobre `tipos-control-consola` (era `bueno`): `REGISTRAR_ESTUDIO` | `neutral` | `neutral` | `plataforma-java-compilacion, tipos-control-consola` / `plataforma-java-compilacion, tipos-control-consola` |
 
-En el paso 0 la guía de `variables` se resuelve con la rama `else` ("conviene repasar qué es un algoritmo"); desde el paso 1 usa la rama `if`. La traza es consecuencia directa de `clasificar` (líneas 25-31) y `registrarEstudio`; las mismas transiciones, con conceptos genéricos `a` y `b`, las cubre [MotorAdaptacionTest](../../agentes/src/test/java/Aha/MotorAdaptacionTest.java) (líneas 26-42 y 63-72). No hay una prueba que recorra exactamente estos ids del curso de ejemplo.
+En el paso 0 la guía de `tipos-control-consola` se resuelve con la rama `else` («conviene repasar cómo se compila y ejecuta un programa con main»); desde el paso 1 usa la rama `if`. La traza es consecuencia directa de `clasificar` (líneas 25-31) y `registrarEstudio`, y está cubierta en `EntornoE2ETest` y con conceptos genéricos `a` y `b` en [MotorAdaptacionTest](../../agentes/src/test/java/Aha/MotorAdaptacionTest.java) (líneas 26-42 y 63-72).
 
-**Variante con duda.** Si el estudiante pregunta por `variables` sin conocer `algoritmos`, el concepto es `malo` y se registra como `REGISTRAR_DUDA` ([AlineacionBdis.decidirRegistro](../../agentes/src/main/java/Aha/AlineacionBdis.java), líneas 112-127): `variables` queda visitado pero no conocido, y sigue `malo` (prueba en líneas 37-38 de `MotorAdaptacionTest`). Si luego estudia `algoritmos`, `variables` pasa a `neutral` porque su requisito se cumple y está visitado, aunque no sea conocido, y por eso `operadores` (que requiere `variables`) seguiría `malo`. Esta variante se deduce del código de `clasificar`; no hay una prueba específica de la secuencia completa.
+**Variante con duda.** Si el estudiante pregunta por `tipos-control-consola` sin conocer `plataforma-java-compilacion`, el concepto es `malo` y se registra como `REGISTRAR_DUDA` ([AlineacionBdis.decidirRegistro](../../agentes/src/main/java/Aha/AlineacionBdis.java), líneas 112-127): `tipos-control-consola` queda visitado pero no conocido, y sigue `malo` (prueba en líneas 37-38 de `MotorAdaptacionTest`). Si luego estudia `plataforma-java-compilacion`, `tipos-control-consola` pasa a `neutral` porque su requisito se cumple y está visitado, aunque no sea conocido, y por eso `arreglos-matrices` (que requiere `tipos-control-consola`) seguiría `malo`. Esta variante se deduce del código de `clasificar`; no hay una prueba específica de la secuencia completa.
 
 ## 4. Extensiones y desviaciones respecto a AHA!
 
@@ -158,7 +158,7 @@ En el paso 0 la guía de `variables` se resuelve con la rama `else` ("conviene r
 | Fragmentos condicionales | El servidor los resuelve al servir la página | Se resuelven antes de que el texto llegue al LLM ([TutoriaServer.java](../../agentes/src/main/java/Comportamientos/TutoriaServer.java), línea 108) | El LLM solo recibe la variante que corresponde al estudiante. |
 | Lectura de un concepto no deseable | No definida | `REGISTRAR_ESTUDIO` o `REGISTRAR_DUDA` | Ver abajo. |
 | Recomendación | Solo anotación de enlaces (guía indirecta) | Habilidades `RECOMENDAR_CONCEPTO` y `SUGERIR_PRERREQUISITO` (guía directa) | Una conversación permite proponer el siguiente paso. |
-| Organización por partes | Espacio plano de conceptos | Agrupación obligatoria en `partes` (`unidad-1`, `unidad-2`, `unidad-3`), manteniendo booleano el modelo de requisitos | Permite organizar el progreso por unidad y acotar la búsqueda documental en C2 (`partId`) sin alterar la evaluación booleana de `requiere`. |
+| Organización por partes | Espacio plano de conceptos | Agrupación obligatoria en `partes` (`unidad-1` a `unidad-6`), manteniendo booleano el modelo de requisitos | Permite organizar el progreso por unidad y acotar la búsqueda documental en C2 (`partId`) sin alterar la evaluación booleana de `requiere`. |
 | Consulta y reinicio de modelo vía HTTP | Estado interno del servidor | `GET /dominio`, `GET /estudiantes/{studentId}/modelo` (instantánea inmutable) y `DELETE /estudiantes/{studentId}/modelo` (serializado por O2A/ACL) | La interfaz del estudiante y la administración consultan el avance por parte y reinician el modelo sin condiciones de carrera. |
 | Conocimiento numérico | No existe | No existe | SMAE mantiene el modelo booleano. |
 

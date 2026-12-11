@@ -75,21 +75,21 @@ async function unusedUrl() {
 }
 
 const DOMAIN_FIXTURE = {
-  course: "Fundamentos de Programación",
+  course: "ICI 2241 Programación Avanzada",
   parts: [
     {
       id: "unidad-1",
-      name: "Unidad 1: Fundamentos",
+      name: "Unidad 1: Introducción",
       concepts: [
-        { id: "algoritmos", name: "Algoritmos" },
-        { id: "variables", name: "Variables y tipos de datos" },
+        { id: "plataforma-java-compilacion", name: "Plataforma Java, bytecode y main" },
       ],
     },
     {
       id: "unidad-2",
-      name: "Unidad 2: Control de flujo",
+      name: "Unidad 2: Clases",
       concepts: [
-        { id: "condicionales", name: "Condicionales" },
+        { id: "tipos-control-consola", name: "Tipos, operadores, control de flujo y consola" },
+        { id: "arreglos-matrices", name: "Arreglos, matriz y arreglos de objetos" },
       ],
     },
   ],
@@ -237,12 +237,12 @@ test("GET y DELETE /api/admin/students/[rut]/progress obtienen y reinician el pr
       return sendJson(res, 200, {
         studentId: "11111111-1",
         concepts: [
-          { id: "algoritmos", name: "Algoritmos", partId: "unidad-1", linkClass: "neutral", known: true, missing: [] },
-          { id: "variables", name: "Variables y tipos de datos", partId: "unidad-1", linkClass: "bueno", known: false, missing: [] },
-          { id: "condicionales", name: "Condicionales", partId: "unidad-2", linkClass: "malo", known: false, missing: ["variables"] },
+          { id: "plataforma-java-compilacion", name: "Plataforma Java, bytecode y main", partId: "unidad-1", linkClass: "neutral", known: true, missing: [] },
+          { id: "tipos-control-consola", name: "Tipos, operadores, control de flujo y consola", partId: "unidad-2", linkClass: "bueno", known: false, missing: [] },
+          { id: "arreglos-matrices", name: "Arreglos, matriz y arreglos de objetos", partId: "unidad-2", linkClass: "malo", known: false, missing: ["tipos-control-consola"] },
         ],
-        known: ["algoritmos"],
-        visited: ["algoritmos"],
+        known: ["plataforma-java-compilacion"],
+        visited: ["plataforma-java-compilacion"],
         log: [],
       });
     }
@@ -262,7 +262,7 @@ test("GET y DELETE /api/admin/students/[rut]/progress obtienen y reinician el pr
     );
     assert.equal(getRes.status, 200);
     const progress = await getRes.json();
-    assert.equal(progress.course, "Fundamentos de Programación");
+    assert.equal(progress.course, "ICI 2241 Programación Avanzada");
     assert.equal(progress.known, 1);
     assert.equal(progress.total, 3);
 
@@ -318,7 +318,7 @@ test("GET /api/admin/course combina el dominio del gateway con el conteo de docu
     const res = await GET(new Request("http://localhost/api/admin/course"));
     assert.equal(res.status, 200);
     const body = await res.json();
-    assert.equal(body.course, "Fundamentos de Programación");
+    assert.equal(body.course, "ICI 2241 Programación Avanzada");
     assert.equal(body.parts.length, 2);
     assert.equal(body.parts[0].id, "unidad-1");
     assert.equal(body.parts[0].documents, 1);

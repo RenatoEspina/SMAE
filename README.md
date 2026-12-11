@@ -125,7 +125,7 @@ Bajo Vite y Cloudflare workerd (`npm run dev`), el servidor de desarrollo del ge
 | `SMAE_JADE_PORT` | Agentes | `1099` | Puerto de la plataforma JADE. |
 | `SMAE_MANAGER_URL` | Agentes | `http://127.0.0.1:3000` | URL del gestor para `/api/rag/search`. Cámbiala si el gestor usa otro `PORT`. |
 | `SMAE_APP_TOKEN` | Agentes | `APP_TOKEN` de `.env.local` | Clave que el tutor envía al gestor cuando `APP_TOKEN` está configurado. |
-| `SMAE_DOMINIO` | Agentes | `dominio/fundamentos-programacion.json` | Archivo JSON del curso (dominio AHA!). |
+| `SMAE_DOMINIO` | Agentes | `dominio/programacion-avanzada-ici2241.json` | Archivo JSON del curso (dominio AHA!). |
 | `SMAE_CONSULTA_TIMEOUT_MS` | Agentes | `120000` | Tiempo máximo de una consulta dentro de los agentes antes de responder `504`. |
 | `SMAE_MAX_HISTORIAL` | Agentes | `8` | Entradas del historial de interacciones que conserva cada agente en sus creencias. |
 | `SMAE_LLM_MAX_TOKENS_RESPUESTA` | Agentes | `512` | Tokens máximos de la respuesta del tutor. |

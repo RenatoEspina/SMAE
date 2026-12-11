@@ -17,7 +17,7 @@ Tres agentes JADE responden las preguntas de un estudiante sobre un curso y le r
 4. Envía una consulta:
    ```bash
    curl -s -X POST http://127.0.0.1:8090/consultas -H 'Content-Type: application/json' \
-     -d '{"studentId":"est-01","question":"¿Qué es un algoritmo?","workspaceId":null,"documentIds":null}'
+     -d '{"studentId":"est-01","question":"¿Qué es el bytecode de Java?","workspaceId":null,"documentIds":null}'
    ```
 
 Pruebas: `mvn -q -f agentes/pom.xml test` (unitarias del núcleo AHA y una de extremo a extremo con JADE, un LLM simulado y un gestor simulado).
@@ -36,7 +36,7 @@ Pruebas: `mvn -q -f agentes/pom.xml test` (unitarias del núcleo AHA y una de ex
 | `SMAE_APP_TOKEN` | sin valor | Se envía como `Authorization: Bearer` al gestor si está definido |
 | `SMAE_MAX_HISTORIAL` | `8` | Entradas del historial que conserva cada BELIEFS |
 | `SMAE_CONSULTA_TIMEOUT_MS` | `120000` | Tiempo máximo por consulta antes de responder 504 |
-| `SMAE_DOMINIO` | curso de ejemplo | Ruta a otro archivo JSON de curso |
+| `SMAE_DOMINIO` | `dominio/programacion-avanzada-ici2241.json` | Ruta a otro archivo JSON de curso |
 | `SMAE_DATA_DIR` | `agentes/data` | Directorio donde `modelo-estudiante` persiste `modelos-estudiantes.json` |
 | `SMAE_TUTOR_IDENTIFICACION` | `lexica-primero` | Modo de identificación de concepto del tutor (`lexica-primero` omite `analyze` y `plan` con el LLM si `AlineacionBdis.identificarLexico` encuentra un concepto; `llm` siempre invoca al LLM) |
 
@@ -75,7 +75,7 @@ Los prerrequisitos faltantes son los conceptos de `requiere` que el estudiante n
 
 ### Requisitos, `genera` y fragmentos condicionales
 
-- **`requiere`**: expresión booleana sobre ids de concepto, por ejemplo `variables and (condicionales or ciclos)`. Precedencia: `not`, luego `and`, luego `or`. Vacía significa siempre deseable.
+- **`requiere`**: expresión booleana sobre ids de concepto, por ejemplo `arreglos-matrices and objetos-referencias-memoria` o `a and (b or c)`. Precedencia: `not`, luego `and`, luego `or`. Vacía significa siempre deseable.
 - **`genera`**: ids que pasan a conocidos cuando el estudiante estudia el concepto (`REGISTRAR_ESTUDIO`). `REGISTRAR_DUDA` marca el concepto como estudiado sin generar conocimiento.
 - **Fragmentos**: la `guia` puede contener `<!-- if EXPR -->…<!-- else -->…<!-- endif -->`, anidables. Se resuelven contra el modelo del estudiante antes de que la guía llegue al LLM.
 
@@ -110,11 +110,11 @@ Cada agente mantiene BELIEFS, DESIRES, INTENTIONS y SKILLS como en la Parte 5 (`
 Ejemplo real del orientador tras la segunda consulta de un estudiante:
 
 ```text
-Curso -> Fundamentos de Programación (8 conceptos) | Consulta en curso -> ninguna
-| Clasificación de enlaces -> est-flujo: algoritmos: neutral; variables: neutral; operadores: bueno;
-  condicionales: malo (faltan [operadores]); ciclos: malo (faltan [condicionales]); …
+Curso -> ICI 2241 Programación Avanzada (22 conceptos) | Consulta en curso -> ninguna
+| Clasificación de enlaces -> est-flujo: plataforma-java-compilacion: neutral; tipos-control-consola: neutral;
+  arreglos-matrices: bueno; clases-atributos-visibilidad: bueno; constructores-metodos-this: malo (faltan [clases-atributos-visibilidad]); …
 | Historial de interacciones -> Consulta 1 recibida de Entorno (O2A) para 'est-flujo'
-| Consulta 1: 'est-flujo' pregunta «¿Qué es un algoritmo?» | Consulta 1 ('est-flujo'): RECOMENDAR_CONCEPTO (variables) | …
+| Consulta 1: 'est-flujo' pregunta «¿Qué es el bytecode de Java?» | Consulta 1 ('est-flujo'): RECOMENDAR_CONCEPTO (tipos-control-consola) | …
 ```
 
 ## Flujo de una consulta (ACL)
@@ -154,7 +154,7 @@ Las consultas se procesan de una en una, en orden FIFO. El tutor consume el cont
 
 ## Cambiar el curso
 
-1. Copia `src/main/resources/dominio/fundamentos-programacion.json` y edítalo:
+1. Copia `src/main/resources/dominio/programacion-avanzada-ici2241.json` y edítalo:
    ```json
    {
      "curso": "Mi curso",

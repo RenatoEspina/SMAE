@@ -68,9 +68,9 @@ S6. Checks.
 
 | ID | Specs | Route | Status | Commit |
 |----|-------|-------|--------|--------|
-| T1 | S1, S2, S3, S4 (agents side), S6 | Orca antigravity `claude-opus-5-5-high` (writer) | pending | |
+| T1 | S1, S2, S3, S4 (agents side), S6 | Orca antigravity `gemini-4-neon-high` (writer; rerouted, see L4) | done | 7915485 |
 | T2 | S4 (manager side and docs), S5, S6 | same writer, after T1 | pending | |
-| T3 | all | Orca antigravity `gemini-4-neon-high` (independent auditor) | pending | |
+| T3 | all | Claude Code subagent, model opus (independent auditor; rerouted, see L4) | pending | |
 
 Route evidence: complex work under the user's routing rule (2026-12-10): one writer and one auditor from different model families. Opus runs through Antigravity to spare the Claude usage limit. One writer runs T1 and T2 in sequence because T2 depends on T1's ids.
 Risk: item 1, because persisted student progress on old concept ids is discarded at load; item 6 for the guides, because no test can judge whether a guide's text is correct, so the T3 audit checks them against the course map.
@@ -80,3 +80,5 @@ Risk: item 1, because persisted student progress on old concept ids is discarded
 L1. 2026-12-10, user: "hace rato no trabajo en este proyecto asique estoy algo perdido, primero esta indexado? si no indexalo, segundo que recuerde no estaba orientado al curso en el que queria en especifico, aqui /home/toge/Descargas/ hay una carpeta llamada contexto curso donde deje clasificado todo el material del curso, tambien para las adaptaciones y trabajos establezcamos ciertas cosas, tu eres solo el orquestador, para trabajo simple puedes sonnet, para carga mediana usa un agente de gemini o antigravity carbon y para trabajo mas complejo puedes usar oh un agente opus o uno antigravity neon usando al otro modelo para auditarlo ahi ya es tu decision como orquestador"
 L2. 2026-12-10, parent: a read-only gemini-4-carbon-high worker mapped the 19 PDFs, saved as `odd/research/ici2241-course-map.md`. The coordinator proposed D1-D4, a writer (Opus via Antigravity) and an auditor (Neon).
 L3. 2026-12-10, user: "dale nomas". This accepts D1-D4 and the routing.
+L4. 2026-12-10, parent: the Opus writer on Antigravity stopped mid-T1 on "5-hour third-party usage limit reached" (reset 2026-12-11 06:24 UTC). It left uncommitted partial work: the new domain JSON, the old domain moved to test resources, 5 Java files changed. Under the user's routing rule the roles swap: Neon writes and continues from that partial work, and Opus audits as a Claude Code subagent.
+L5. 2026-12-10, writer (T1, commit 7915485): completed ICI 2241 domain (`programacion-avanzada-ici2241.json`), renamed test fixture to `agentes/src/test/resources/dominio/curso-prueba.json`, updated remaining Java tests (`EntornoE2ETest`, `HistorialConversacionTutorTest`, `PersistenciaModeloEstudianteTest`, `TutorIdentificacionTest`, `ModeloDominioTest`, `AlineacionBdisTest`), and verified: `mvn -f agentes/pom.xml clean test -Dtest=ModeloDominioTest,AlineacionBdisTest,EntornoE2ETest,HistorialConversacionTutorTest,PersistenciaModeloEstudianteTest,TutorIdentificacionTest` (60/60 pass) and `mvn -q -f agentes/pom.xml test` (exit 0, all 108 tests pass).

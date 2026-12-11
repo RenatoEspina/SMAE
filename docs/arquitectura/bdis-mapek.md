@@ -81,8 +81,8 @@ Equivale al `updatePriceInBeliefs` de Parte 5: refleja estado estructurado en el
 Cada `setBeliefs`, `mutateBeliefs`, `setIntentions` y `mutateIntentions` imprime en consola, como Parte 5:
 
 ```text
-[orientador | Consulta 1 | Mutación BELIEFS]: Curso -> Fundamentos de Programación (8 conceptos) | ...
-[tutor | Consulta 1 | Mutación INTENTIONS]: Ejecutar skill IDENTIFICAR_CONCEPTO|algoritmos y responder la consulta 1 sin RAG
+[orientador | Consulta 1 | Mutación BELIEFS]: Curso -> ICI 2241 Programación Avanzada (22 conceptos) | ...
+[tutor | Consulta 1 | Mutación INTENTIONS]: Ejecutar skill IDENTIFICAR_CONCEPTO|plataforma-java-compilacion y responder la consulta 1 sin RAG
 ```
 
 Los desires no se registran en consola (`setDesires` no llama a `logStateMutation`). Además de las mutaciones, cada fase imprime `[agente | MAPE-K Analyze]`, `[agente | MAPE-K Plan]` y, cuando la Alineación ajusta el plan, `[agente | Alineación BDIS]: Ajustando plan ...`.
@@ -95,12 +95,12 @@ Cada agente fija su BDIS en `setup()`. Las creencias son segmentos `Clave -> val
 
 | Componente | Texto inicial |
 |---|---|
-| Beliefs | `Curso -> Fundamentos de Programación (8 conceptos) \| Consulta en curso -> ninguna \| Clasificación de enlaces -> sin calcular \| Historial de interacciones -> ninguna` |
+| Beliefs | `Curso -> ICI 2241 Programación Avanzada (22 conceptos) \| Consulta en curso -> ninguna \| Clasificación de enlaces -> sin calcular \| Historial de interacciones -> ninguna` |
 | Desires | "Guiar a cada estudiante por el curso según AHA: que reciba respuesta a su pregunta y una recomendación del siguiente concepto deseable (bueno), o del prerrequisito que le falta cuando pregunta por un concepto malo." |
 | Intentions | "Esperar consultas de Entorno (O2A) y coordinar a modelo-estudiante y tutor." |
 | Skills | `RECOMENDAR_CONCEPTO\|<id> (recomendar un concepto bueno: cumple sus requisitos y aún no se estudia, azul en AHA) \| SUGERIR_PRERREQUISITO\|<id> (sugerir un prerrequisito faltante y bueno del concepto de la pregunta, cuando ese concepto es malo) \| RESPONDER (entregar solo la respuesta del tutor, sin recomendar otro concepto)` |
 
-El nombre del curso y el número de conceptos salen del dominio por defecto [fundamentos-programacion.json](../../agentes/src/main/resources/dominio/fundamentos-programacion.json) (`SMAE_DOMINIO` lo reemplaza).
+El nombre del curso y el número de conceptos salen del dominio por defecto [programacion-avanzada-ici2241.json](../../agentes/src/main/resources/dominio/programacion-avanzada-ici2241.json) (`SMAE_DOMINIO` lo reemplaza).
 
 ### Modelo-estudiante ([AgenteModeloEstudiante.java:32-40](../../agentes/src/main/java/Agentes/AgenteModeloEstudiante.java))
 
@@ -115,26 +115,26 @@ El nombre del curso y el número de conceptos salen del dominio por defecto [fun
 
 | Componente | Texto inicial |
 |---|---|
-| Beliefs | `Curso -> Fundamentos de Programación (8 conceptos) \| Concepto identificado -> ninguno \| Contexto RAG -> sin consultar \| Historial de interacciones -> ninguna` |
+| Beliefs | `Curso -> ICI 2241 Programación Avanzada (22 conceptos) \| Concepto identificado -> ninguno \| Contexto RAG -> sin consultar \| Historial de interacciones -> ninguna` |
 | Desires | "Responder cada pregunta con presentación adaptativa (AHA): explicar el concepto según lo que el estudiante ya conoce, apoyarme en sus documentos cuando existan y advertirle de los prerrequisitos que le faltan." |
 | Intentions | "Esperar solicitudes del orientador con preguntas de estudiantes." |
 | Skills | `IDENTIFICAR_CONCEPTO\|<id> (elegir el concepto del curso que trata la pregunta; solo ids del dominio). Tras identificarlo, respondo con la guía del concepto resuelta para el estudiante, el contexto RAG de sus documentos y sus prerrequisitos faltantes` |
 
 ### Evolución durante una consulta
 
-Caso derivado del código y de `EntornoE2ETest` (estudiante `est-flujo` pregunta "¿Qué es un algoritmo?" como consulta 1; el modelo del estudiante está vacío y `algoritmos` no tiene `requiere`, por lo que es `bueno`). El texto exacto de la clasificación depende del orden del dominio; aquí se abrevia con `...`.
+Caso derivado del código y de `EntornoE2ETest` (estudiante `est-flujo` pregunta "¿Qué es el bytecode de Java?" como consulta 1; el modelo del estudiante está vacío y `plataforma-java-compilacion` no tiene `requiere`, por lo que es `bueno`). El texto exacto de la clasificación depende del orden del dominio; aquí se abrevia con `...`.
 
 | Momento | Agente | Cambio en `beliefs` |
 |---|---|---|
 | Llega la consulta por O2A | orientador | Historial pasa de `ninguna` a `Consulta 1 recibida de Entorno (O2A) para 'est-flujo'` ([RecibirConsultasBehaviour.java:38](../../agentes/src/main/java/Comportamientos/RecibirConsultasBehaviour.java)) |
-| Paso 0 | orientador | Se añade `Consulta 1: 'est-flujo' pregunta «¿Qué es un algoritmo?»`; `Consulta en curso -> 1 (est-flujo)` |
+| Paso 0 | orientador | Se añade `Consulta 1: 'est-flujo' pregunta «¿Qué es el bytecode de Java?»`; `Consulta en curso -> 1 (est-flujo)` |
 | `QUERY_REF` | modelo-estudiante | `Modelos de usuario -> 1 estudiantes`; historial `Consulta 1: el orientador pide el modelo de 'est-flujo'`; `Estudiante en curso -> est-flujo: conoce [], estudió []` |
-| `REQUEST` | tutor | Historial `Consulta 1: 'est-flujo' pregunta «...»`; tras ejecutar, `Concepto identificado -> algoritmos` y `Contexto RAG -> 1 fuentes para la consulta 1` (o `sin RAG`) |
-| `INFORM` de estudio | modelo-estudiante | Historial `Consulta 1: 'est-flujo' estudió 'algoritmos' (bueno)`; `Estudiante en curso -> est-flujo: conoce [algoritmos], estudió [algoritmos]` |
-| Paso 6 | orientador | `Clasificación de enlaces -> est-flujo: algoritmos: neutral; variables: bueno; operadores: malo (faltan [variables]); ...`; historial `Consulta 1 ('est-flujo'): RECOMENDAR_CONCEPTO (variables)` |
+| `REQUEST` | tutor | Historial `Consulta 1: 'est-flujo' pregunta «...»`; tras ejecutar, `Concepto identificado -> plataforma-java-compilacion` y `Contexto RAG -> 1 fuentes para la consulta 1` (o `sin RAG`) |
+| `INFORM` de estudio | modelo-estudiante | Historial `Consulta 1: 'est-flujo' estudió 'plataforma-java-compilacion' (bueno)`; `Estudiante en curso -> est-flujo: conoce [plataforma-java-compilacion], estudió [plataforma-java-compilacion]` |
+| Paso 6 | orientador | `Clasificación de enlaces -> est-flujo: plataforma-java-compilacion: neutral; tipos-control-consola: bueno; arreglos-matrices: malo (faltan [tipos-control-consola]); ...`; historial `Consulta 1 ('est-flujo'): RECOMENDAR_CONCEPTO (tipos-control-consola)` |
 | Fin | orientador | `Consulta en curso -> ninguna` ([AgenteOrientador.finalizarConsulta](../../agentes/src/main/java/Agentes/AgenteOrientador.java)) |
 
-La prueba E2E aserta el resultado observable de esta evolución: `algoritmos` queda `neutral` y conocido, `variables` queda `bueno` y `operadores` queda `malo` con `missing: ["variables"]`, y la acción es `RECOMENDAR_CONCEPTO` con `variables` ([EntornoE2ETest.java:105-130](../../agentes/src/test/java/EntornoE2ETest.java)). Las cadenas de creencias no se aseveran en el E2E; solo `BDIAgentTest` fija el formato del historial y los reemplazos.
+La prueba E2E aserta el resultado observable de esta evolución: `plataforma-java-compilacion` queda `neutral` y conocido, `tipos-control-consola` queda `bueno` y `arreglos-matrices` queda `malo` con `missing: ["tipos-control-consola"]`, y la acción es `RECOMENDAR_CONCEPTO` con `tipos-control-consola` ([EntornoE2ETest.java:105-130](../../agentes/src/test/java/EntornoE2ETest.java)). Las cadenas de creencias no se aseveran en el E2E; solo `BDIAgentTest` fija el formato del historial y los reemplazos.
 
 ## 4. El bucle MAPE-K en código
 

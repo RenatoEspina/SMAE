@@ -10,7 +10,7 @@ El subsistema se organiza en tres paquetes con nombre bajo `src/main/java/`, una
 - `Agentes`: Implementación de los agentes cognitivos basados en `BDIAgent`, clientes de red para modelos de lenguaje e indexación RAG, contexto de sesión y contratos de intercambio de mensajes.
 - `Comportamientos`: Ciclos MAPE-K periódicos, receptores O2A y la máquina de estados que orquesta cada consulta estudiantil.
 - Paquete por defecto (`Entorno.java`): Punto de entrada del sistema, inicializador del contenedor JADE, despachador secuencial de consultas y servidor de la pasarela HTTP (contrato C1).
-- Recursos (`dominio/fundamentos-programacion.json`): Archivo base con la estructura conceptual del curso de ejemplo.
+- Recursos (`dominio/programacion-avanzada-ici2241.json`): Archivo base con la estructura conceptual del curso ICI 2241 Programación Avanzada.
 
 ```mermaid
 flowchart TD
@@ -256,42 +256,77 @@ El modelo de curso exige un archivo JSON con la siguiente estructura:
 
 Cualquier archivo sin `partes`, concepto sin parte o duplicado en dos partes, identificador de parte inválido o duplicado, referencia a conceptos inexistentes en `partes`, `requiere`, `genera` o `guia`, expresión booleana mal formada o marcador condicional desbalanceado arroja un `ErrorDominio` durante el inicio del sistema. Para utilizar un curso diferente, basta con definir la variable de entorno `SMAE_DOMINIO=/ruta/al/curso.json`.
 
-### Extracto de `fundamentos-programacion.json`
+### Extracto de `programacion-avanzada-ici2241.json`
 
 ```json
 {
-  "curso": "Fundamentos de Programación",
+  "curso": "ICI 2241 Programación Avanzada",
   "partes": [
     {
       "id": "unidad-1",
-      "nombre": "Unidad 1: Fundamentos",
-      "conceptos": ["algoritmos", "variables", "operadores"]
+      "nombre": "Unidad 1: Introducción",
+      "conceptos": ["plataforma-java-compilacion"]
     },
     {
       "id": "unidad-2",
-      "nombre": "Unidad 2: Control de flujo",
-      "conceptos": ["condicionales", "ciclos"]
+      "nombre": "Unidad 2: Clases",
+      "conceptos": [
+        "tipos-control-consola",
+        "arreglos-matrices",
+        "clases-atributos-visibilidad",
+        "constructores-metodos-this",
+        "objetos-referencias-memoria",
+        "sobrecarga-metodos-constructores",
+        "colecciones-jcf"
+      ]
     },
     {
       "id": "unidad-3",
-      "nombre": "Unidad 3: Modularidad y estructuras",
-      "conceptos": ["funciones", "arreglos", "recursion"]
+      "nombre": "Unidad 3: Relaciones",
+      "conceptos": [
+        "uml-clases-asociaciones",
+        "herencia-super",
+        "sobreescritura-polimorfismo",
+        "clases-abstractas-interfaces",
+        "excepciones-java"
+      ]
+    },
+    {
+      "id": "unidad-4",
+      "nombre": "Unidad 4: Interfaces gráficas",
+      "conceptos": ["swing-ventanas-eventos"]
+    },
+    {
+      "id": "unidad-5",
+      "nombre": "Unidad 5: Principios de diseño OO",
+      "conceptos": ["niveles-encapsulamiento", "principio-abierto-cerrado", "liskov-inversion-dependencia"]
+    },
+    {
+      "id": "unidad-6",
+      "nombre": "Unidad 6: Patrones de diseño",
+      "conceptos": [
+        "grasp-basicos",
+        "grasp-avanzados",
+        "patron-mvc",
+        "patrones-gof-creacionales",
+        "patrones-gof-comportamiento"
+      ]
     }
   ],
   "conceptos": [
     {
-      "id": "algoritmos",
-      "nombre": "Algoritmos",
+      "id": "plataforma-java-compilacion",
+      "nombre": "Plataforma Java, bytecode y main",
       "requiere": "",
-      "genera": ["algoritmos"],
-      "guia": "Un algoritmo es una secuencia finita y ordenada de pasos que resuelve un problema. Pide al estudiante describir un procedimiento cotidiano, por ejemplo preparar una taza de té, como pasos numerados, e identificar sus entradas, su proceso y su salida."
+      "genera": ["plataforma-java-compilacion"],
+      "guia": "Java es un lenguaje orientado a objetos y también una plataforma: javac compila cada archivo .java a bytecode (.class), que ejecuta la máquina virtual de Java (JVM). Toda aplicación simple declara public static void main(String[] arg) y puede recibir argumentos desde la línea de comandos, por ejemplo java Factorial2 3. Muestra el ciclo de editar, compilar con javac y ejecutar con java sobre una clase pequeña. Errores típicos: que el nombre del archivo no coincida con el de la clase y olvidar que Java distingue entre mayúsculas y minúsculas."
     },
     {
-      "id": "variables",
-      "nombre": "Variables y tipos de datos",
-      "requiere": "algoritmos",
-      "genera": ["variables"],
-      "guia": "Una variable es un nombre que guarda un valor que puede cambiar durante la ejecución; su tipo (entero, real, texto o lógico) define qué operaciones admite. <!-- if algoritmos -->Relaciona las variables con los datos que pasan de un paso a otro en un algoritmo que el estudiante ya conoce.<!-- else -->Antes de profundizar, conviene repasar qué es un algoritmo, porque las variables guardan los datos de sus pasos.<!-- endif --> Usa ejemplos de declaración y de asignación."
+      "id": "tipos-control-consola",
+      "nombre": "Tipos, operadores, control de flujo y consola",
+      "requiere": "plataforma-java-compilacion",
+      "genera": ["tipos-control-consola"],
+      "guia": "Presenta los tipos primitivos (de byte a double, char y boolean) y String, la promoción automática, el casting, el control de flujo (if-else, while, do-while) y la lectura por consola con BufferedReader e Integer.parseInt(). <!-- if plataforma-java-compilacion -->Escribe los ejemplos dentro del main que el estudiante ya sabe compilar y ejecutar.<!-- else -->Antes de profundizar, conviene repasar cómo se compila y ejecuta un programa con main, porque todos los ejemplos se escriben ahí.<!-- endif --> Ilustra con 10 / 4 (resultado 2) frente a 10.0 / 4 (resultado 2.5) y con el ciclo del factorial. Errores comunes: truncar con (byte) 200, comparar double con == en vez de Math.abs(a - b) < 0.0000001 y escribir un ; sobrante tras }."
     }
   ]
 }
@@ -366,5 +401,5 @@ mvn -f agentes/pom.xml exec:java
 - Implementación de agentes y clientes de infraestructura: [`agentes/src/main/java/Agentes/`](../../agentes/src/main/java/Agentes/)
 - Comportamientos y orquestación MAPE-K: [`agentes/src/main/java/Comportamientos/`](../../agentes/src/main/java/Comportamientos/)
 - Servidor central y pasarela HTTP C1: [`agentes/src/main/java/Entorno.java`](../../agentes/src/main/java/Entorno.java)
-- Modelo de dominio predeterminado: [`agentes/src/main/resources/dominio/fundamentos-programacion.json`](../../agentes/src/main/resources/dominio/fundamentos-programacion.json)
+- Modelo de dominio predeterminado: [`agentes/src/main/resources/dominio/programacion-avanzada-ici2241.json`](../../agentes/src/main/resources/dominio/programacion-avanzada-ici2241.json)
 - Suite de pruebas y servidores de prueba: [`agentes/src/test/java/`](../../agentes/src/test/java/)

@@ -41,27 +41,27 @@ const SAMPLE_AGENTS_HEALTH = {
     { name: "modelo-estudiante", role: "modelo-usuario", ready: true },
     { name: "tutor", role: "dominio", ready: true },
   ],
-  domain: { course: "Fundamentos de Programación", concepts: 8 },
+  domain: { course: "ICI 2241 Programación Avanzada", concepts: 22 },
 };
 
 const SAMPLE_COURSE = {
-  course: "Fundamentos de Programación",
+  course: "ICI 2241 Programación Avanzada",
   parts: [
     {
       id: "unidad-1",
-      name: "Unidad 1: Fundamentos",
+      name: "Unidad 1: Introducción",
       documents: 2,
       concepts: [
-        { id: "algoritmos", name: "Algoritmos" },
-        { id: "variables", name: "Variables y tipos de datos" },
+        { id: "plataforma-java-compilacion", name: "Plataforma Java, bytecode y main" },
       ],
     },
     {
       id: "unidad-2",
-      name: "Unidad 2: Control de flujo",
+      name: "Unidad 2: Clases",
       documents: 1,
       concepts: [
-        { id: "condicionales", name: "Condicionales" },
+        { id: "tipos-control-consola", name: "Tipos, operadores, control de flujo y consola" },
+        { id: "arreglos-matrices", name: "Arreglos, matriz y arreglos de objetos" },
       ],
     },
   ],
@@ -87,7 +87,7 @@ const SAMPLE_STUDENTS = [
 const SAMPLE_DOCUMENTS = [
   {
     id: "doc-1111-2222-3333",
-    name: "guia-fundamentos.pdf",
+    name: "01-java-intro.pdf",
     partId: "unidad-1",
     pages: 12,
     chunks: 28,
@@ -132,8 +132,8 @@ test("las tarjetas de estado en /admin muestran vLLM y su modelo, embeddings, lo
   assert.match(html, /orientador[\s\S]*?adaptacion/);
   assert.match(html, /modelo-estudiante[\s\S]*?modelo-usuario/);
   assert.match(html, /tutor[\s\S]*?dominio/);
-  assert.match(html, /Fundamentos de Programación/);
-  assert.match(html, /Unidad 1: Fundamentos/);
+  assert.match(html, /ICI 2241 Programación Avanzada/);
+  assert.match(html, /Unidad 1: Introducción/);
 });
 
 test("el panel de comandos en /admin lista comandos.fish e indica que el gestor web no inicia procesos", async () => {
@@ -171,15 +171,15 @@ test("la tabla de estudiantes muestra RUT formateado, nombre, correo, estado act
     confirmingResetRut: "22333444-K",
     selectedProgressRut: "11111111-1",
     selectedProgress: {
-      course: "Fundamentos de Programación",
+      course: "ICI 2241 Programación Avanzada",
       known: 1,
       total: 3,
       parts: [
         {
           id: "unidad-1",
-          name: "Unidad 1: Fundamentos",
+          name: "Unidad 1: Introducción",
           concepts: [
-            { id: "algoritmos", name: "Algoritmos", partId: "unidad-1", linkClass: "neutral", known: true, missing: [] },
+            { id: "plataforma-java-compilacion", name: "Plataforma Java, bytecode y main", partId: "unidad-1", linkClass: "neutral", known: true, missing: [] },
           ],
         },
       ],
@@ -207,7 +207,7 @@ test("la tabla de estudiantes muestra RUT formateado, nombre, correo, estado act
   assert.match(html, /Reiniciar progreso/);
   assert.match(html, /Confirmar eliminación/);
   assert.match(html, /Confirmar reinicio/);
-  assert.match(html, /Unidad 1: Fundamentos/);
+  assert.match(html, /Unidad 1: Introducción/);
 });
 
 test("el panel Contenidos del curso muestra las partes, el formulario con select de parte, los documentos y el selector RAG/CAG", async () => {
@@ -228,12 +228,12 @@ test("el panel Contenidos del curso muestra las partes, el formulario con select
   });
 
   assert.match(html, /Contenidos del curso/);
-  assert.match(html, /Unidad 1: Fundamentos/);
-  assert.match(html, /Algoritmos/);
-  assert.match(html, /Variables y tipos de datos/);
+  assert.match(html, /Unidad 1: Introducción/);
+  assert.match(html, /Plataforma Java, bytecode y main/);
+  assert.match(html, /Tipos, operadores, control de flujo y consola/);
   assert.match(html, /<select\b/);
   assert.match(html, /type="file"/);
-  assert.match(html, /guia-fundamentos\.pdf/);
+  assert.match(html, /01-java-intro\.pdf/);
   assert.match(html, /RAG/);
   assert.match(html, /CAG/);
 });
