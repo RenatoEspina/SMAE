@@ -28,7 +28,7 @@ class ModeloDominioTest {
             new Esperado("plataforma-java-compilacion", "Plataforma Java, bytecode y main", "unidad-1", ""),
             new Esperado("tipos-control-consola", "Tipos, operadores, control de flujo y consola", "unidad-2",
                     "plataforma-java-compilacion"),
-            new Esperado("arreglos-matrices", "Arreglos, matriz y arreglos de objetos", "unidad-2",
+            new Esperado("arreglos-matrices", "Arreglos, matrices (matriz) y arreglos de objetos", "unidad-2",
                     "tipos-control-consola"),
             new Esperado("clases-atributos-visibilidad", "Clases, atributos y visibilidad", "unidad-2", "tipos-control-consola"),
             new Esperado("constructores-metodos-this", "Constructores, métodos, parámetros y this", "unidad-2",
@@ -39,13 +39,13 @@ class ModeloDominioTest {
                     "constructores-metodos-this"),
             new Esperado("colecciones-jcf", "Colecciones JCF (List, Set, Map; ArrayList, HashMap)", "unidad-2",
                     "arreglos-matrices and objetos-referencias-memoria"),
-            new Esperado("uml-clases-asociaciones", "UML de clases, objetos, composición y agregación", "unidad-3",
+            new Esperado("uml-clases-asociaciones", "Diagrama UML de clases, objetos, composición y agregación", "unidad-3",
                     "constructores-metodos-this and sobrecarga-metodos-constructores"),
             new Esperado("herencia-super", "Herencia simple, protected y super", "unidad-3",
                     "clases-atributos-visibilidad and constructores-metodos-this and uml-clases-asociaciones"),
-            new Esperado("sobreescritura-polimorfismo", "Sobreescritura, polimorfismo, instanceof y casting", "unidad-3",
+            new Esperado("sobreescritura-polimorfismo", "Sobreescritura de métodos heredados, polimorfismo, instanceof y casting", "unidad-3",
                     "herencia-super"),
-            new Esperado("clases-abstractas-interfaces", "Clases abstractas e interfaces", "unidad-3",
+            new Esperado("clases-abstractas-interfaces", "Clases abstractas e interfaces (interfaz)", "unidad-3",
                     "sobreescritura-polimorfismo"),
             new Esperado("excepciones-java", "Excepciones (try-catch, throw, throws)", "unidad-3",
                     "herencia-super and sobreescritura-polimorfismo"),
@@ -125,6 +125,19 @@ class ModeloDominioTest {
             String desconocido = c.plantilla().resolver(id -> false);
             assertNotEquals(conocido, desconocido, e.id());
             assertFalse(conocido.contains("<!--") || desconocido.contains("<!--"), e.id());
+        }
+
+        // Java examples must remain visible even when the student lacks the prerequisite (else-branch).
+        var ejemplos = java.util.Map.of(
+                "excepciones-java", "IllegalTemperatureException",
+                "principio-abierto-cerrado", "Dibujador.pinta",
+                "patron-mvc", "controlador.botonPresionado");
+        for (var entry : ejemplos.entrySet()) {
+            Concepto c = d.buscar(entry.getKey()).orElseThrow();
+            String conocido = c.plantilla().resolver(id -> true);
+            String desconocido = c.plantilla().resolver(id -> false);
+            assertTrue(conocido.contains(entry.getValue()), entry.getKey() + " if-branch missing " + entry.getValue());
+            assertTrue(desconocido.contains(entry.getValue()), entry.getKey() + " else-branch missing " + entry.getValue());
         }
     }
 

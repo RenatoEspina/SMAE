@@ -89,7 +89,7 @@ const DOMAIN_FIXTURE = {
       name: "Unidad 2: Clases",
       concepts: [
         { id: "tipos-control-consola", name: "Tipos, operadores, control de flujo y consola" },
-        { id: "arreglos-matrices", name: "Arreglos, matriz y arreglos de objetos" },
+        { id: "arreglos-matrices", name: "Arreglos, matrices (matriz) y arreglos de objetos" },
       ],
     },
   ],
@@ -239,7 +239,7 @@ test("GET y DELETE /api/admin/students/[rut]/progress obtienen y reinician el pr
         concepts: [
           { id: "plataforma-java-compilacion", name: "Plataforma Java, bytecode y main", partId: "unidad-1", linkClass: "neutral", known: true, missing: [] },
           { id: "tipos-control-consola", name: "Tipos, operadores, control de flujo y consola", partId: "unidad-2", linkClass: "bueno", known: false, missing: [] },
-          { id: "arreglos-matrices", name: "Arreglos, matriz y arreglos de objetos", partId: "unidad-2", linkClass: "malo", known: false, missing: ["tipos-control-consola"] },
+          { id: "arreglos-matrices", name: "Arreglos, matrices (matriz) y arreglos de objetos", partId: "unidad-2", linkClass: "malo", known: false, missing: ["tipos-control-consola"] },
         ],
         known: ["plataforma-java-compilacion"],
         visited: ["plataforma-java-compilacion"],

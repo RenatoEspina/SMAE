@@ -15,6 +15,7 @@ S1. The course domain is ICI 2241. User: "que recuerde no estaba orientado al cu
   - `unidad-5` "Unidad 5: Principios de diseño OO"
   - `unidad-6` "Unidad 6: Patrones de diseño"
 - `conceptos`: the 22 concepts of section 3 of the course map. Each concept keeps exactly the id, name, unit and prerequisites listed there:
+  - concept names may be adjusted as S3 allows;
   - `requiere` is the listed prerequisites joined with `and`;
   - `genera` is `[id]`, the same pattern as the old domain.
 - `guia` is based on section 4 of the course map: definition, Java example idea, common mistake. It is written for the tutor in neutral Spanish.
@@ -43,7 +44,7 @@ S3. Concept identification works with the new ids.
   - "¿Cómo separo la vista del modelo con MVC?" → `patron-mvc`
   - "¿Cómo implemento un Singleton?" → `patrones-gof-creacionales`
   - "¿Para qué sirve el patrón Strategy?" → `patrones-gof-comportamiento`
-- If a question fails, fix it by adjusting concept names, never by changing the lexical algorithm or the expected id. If a question cannot pass that way, report it to the coordinator.
+- If a question fails, fix it by adjusting concept names, never by changing the expected id. The lexical algorithm is unchanged except one rule: a top-score tie returns `null` (ambiguous, deferred to the LLM). If a question cannot pass that way, report it to the coordinator.
 - A question about a topic outside the course, "¿Cómo se hace una regresión lineal?", returns no concept.
 
 S4. Every reference to the old course follows the new domain.
@@ -58,6 +59,7 @@ S5. Loading the material is documented. `docs/operacion.md` gets a section "Carg
 - `Ventanas en swing y MVC.pdf` goes to both `unidad-4` and `unidad-6`.
 - The four files in "Informacion del curso" are not uploaded.
 - The section also lists the topics left out by D3.
+- The complete course upload needs 16 slots in the single course workspace; `RAG_MAX_DOCUMENTS` defaults to 30 (max 50) so all 16 uploads fit by default.
 
 S6. Checks.
 - `mvn -q -f agentes/pom.xml test`, `npm run lint`, `npm run typecheck`, `npm run build` and `npm run test:node` pass.

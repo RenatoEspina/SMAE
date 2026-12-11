@@ -69,7 +69,7 @@
     },
     {
       "id": "arreglos-matrices",
-      "nombre": "Arreglos, matriz y arreglos de objetos",
+      "nombre": "Arreglos, matrices (matriz) y arreglos de objetos",
       "requiere": "tipos-control-consola",
       "genera": ["arreglos-matrices"],
       "guia": "Un arreglo guarda elementos del mismo tipo con largo fijo, indexados de 0 a length - 1, y una matriz es un arreglo de arreglos. <!-- if tipos-control-consola -->Recorre arreglos y matrices con los ciclos while que el estudiante ya domina, usando length en la condición de término.<!-- else -->Conviene repasar primero los tipos y los ciclos while, porque los índices son enteros y los recorridos usan ciclos.<!-- endif --> En Valor[] lista = new Valor[100], cada celda necesita su propio new Valor(...). Errores clásicos: ArrayIndexOutOfBoundsException al usar el índice N, escribir length() en vez de length y creer que crear el arreglo crea también sus objetos."
@@ -79,7 +79,7 @@
       "nombre": "Clases, atributos y visibilidad",
       "requiere": "tipos-control-consola",
       "genera": ["clases-atributos-visibilidad"],
-      "guia": "Una clase agrupa atributos, constructores y métodos, y regula el acceso con public, protected, sin modificador o private. <!-- if tipos-control-consola -->Relaciona los atributos con las variables tipadas que el estudiante ya usa: un atributo es una variable que pertenece a cada objeto.<!-- else -->Conviene repasar primero los tipos de datos, porque cada atributo se declara con un tipo.<!-- endif --> Ejemplo: declarar private int saldo en CajaAhorro protege sus invariantes. Errores comunes: dejar atributos public, lo que permite valores no aceptables y objetos inconsistentes, o declarar como atributos variables auxiliares que deberían ser locales, aunque el programa igual funcione."
+      "guia": "Una clase agrupa atributos, constructores y métodos, y regula el acceso con public, protected, sin modificador o private. <!-- if tipos-control-consola -->Relaciona los atributos con las variables tipadas que el estudiante ya usa: un atributo de instancia pertenece a cada objeto (mientras que un atributo static se comparte a nivel de clase).<!-- else -->Conviene repasar primero los tipos de datos, porque cada atributo se declara con un tipo.<!-- endif --> Ejemplo: declarar private int saldo en CajaAhorro protege sus invariantes. Errores comunes: dejar atributos public, lo que permite valores no aceptables y objetos inconsistentes, o declarar como atributos variables auxiliares que deberían ser locales, aunque el programa igual funcione."
     },
     {
       "id": "constructores-metodos-this",
@@ -111,7 +111,7 @@
     },
     {
       "id": "uml-clases-asociaciones",
-      "nombre": "UML de clases, objetos, composición y agregación",
+      "nombre": "Diagrama UML de clases, objetos, composición y agregación",
       "requiere": "constructores-metodos-this and sobrecarga-metodos-constructores",
       "genera": ["uml-clases-asociaciones"],
       "guia": "UML representa cada clase en tres compartimentos con visibilidad (+, #, -), los miembros estáticos subrayados, las asociaciones con multiplicidad y los diagramas de objetos (instancia:Clase). <!-- if constructores-metodos-this -->Dibuja el diagrama de una clase que el estudiante ya implementó, con sus atributos, constructores y métodos.<!-- else -->Conviene repasar primero los atributos, constructores y métodos, porque son lo que el diagrama representa.<!-- endif --> Distingue la composición, con diamante relleno (Avion y Ala: el objeto compuesto no existe sin sus componentes), de la agregación, con diamante vacío (Aeropuerto y Avion). Error común: confundir composición (tiene-un) con herencia (es-un)."
@@ -125,14 +125,14 @@
     },
     {
       "id": "sobreescritura-polimorfismo",
-      "nombre": "Sobreescritura, polimorfismo, instanceof y casting",
+      "nombre": "Sobreescritura de métodos heredados, polimorfismo, instanceof y casting",
       "requiere": "herencia-super",
       "genera": ["sobreescritura-polimorfismo"],
       "guia": "La sobreescritura redefine un método heredado y el enlace dinámico decide en ejecución qué versión se usa: con Persona a = new Alumno(...); a.identificarse(); se compila contra Persona y se ejecuta la versión de Alumno. instanceof comprueba el tipo y ((Alumno) c) habilita los métodos propios de la subclase. <!-- if herencia-super -->Usa una jerarquía que el estudiante ya construyó con extends y super.<!-- else -->Conviene repasar primero la herencia con extends y super, porque el polimorfismo ocurre dentro de una jerarquía.<!-- endif --> Errores típicos: llamar métodos exclusivos del hijo sin casting o hacer casting entre clases incompatibles, como (Alumno) new Profesor()."
     },
     {
       "id": "clases-abstractas-interfaces",
-      "nombre": "Clases abstractas e interfaces",
+      "nombre": "Clases abstractas e interfaces (interfaz)",
       "requiere": "sobreescritura-polimorfismo",
       "genera": ["clases-abstractas-interfaces"],
       "guia": "Una clase abstract ({abstract} en UML) no se puede instanciar y factoriza atributos y código común; una interface (<<interface>>) define un contrato sin estado que una clase puede implementar junto con otros (implements Aereo, Acuatico). <!-- if sobreescritura-polimorfismo -->Muestra que el polimorfismo que el estudiante ya conoce permite usar cualquier implementación a través de la abstracción.<!-- else -->Conviene repasar primero la sobreescritura y el polimorfismo, porque las abstracciones se usan a través de ellos.<!-- endif --> Ejemplos: Poligono y Cuadrado, o Alarma.despertar(Despertable d). Errores comunes: hacer new de una abstracción, declarar atributos de instancia en una interfaz o dejar métodos abstractos sin implementar."
@@ -142,7 +142,7 @@
       "nombre": "Excepciones (try-catch, throw, throws)",
       "requiere": "herencia-super and sobreescritura-polimorfismo",
       "genera": ["excepciones-java"],
-      "guia": "Una excepción (Throwable, Exception, RuntimeException) interrumpe el flujo ante un error y busca un try-catch-finally en la pila de llamadas, o se delega con throws. <!-- if herencia-super -->Aprovecha la herencia que el estudiante ya conoce: una excepción propia para una regla del dominio se declara con extends Exception, como IllegalTemperatureException, y se lanza con throw new.<!-- else -->Conviene repasar primero la herencia, porque las excepciones propias se declaran con extends Exception.<!-- endif --> Errores advertidos: poner catch (Exception e) antes del catch de una subclase y devolver constantes mágicas como 999999999 en lugar de lanzar una excepción."
+      "guia": "Una excepción (Throwable, Exception, RuntimeException) interrumpe el flujo ante un error y busca un try-catch-finally en la pila de llamadas, o se delega con throws. Para reglas de dominio se declaran excepciones propias con extends Exception, como IllegalTemperatureException, lanzadas con throw new. <!-- if herencia-super -->Conecta esto con la herencia que el estudiante ya maneja para explicar la jerarquía de excepciones.<!-- else -->Conviene repasar primero la herencia, porque las excepciones propias se declaran con extends Exception.<!-- endif --> Errores advertidos: poner catch (Exception e) antes del catch de una subclase y devolver constantes mágicas como 999999999 en lugar de lanzar una excepción."
     },
     {
       "id": "swing-ventanas-eventos",
@@ -163,7 +163,7 @@
       "nombre": "Principio Abierto-Cerrado (OCP)",
       "requiere": "sobreescritura-polimorfismo and niveles-encapsulamiento",
       "genera": ["principio-abierto-cerrado"],
-      "guia": "El principio abierto-cerrado (OCP, de Meyer) pide módulos abiertos para extensión y cerrados para modificación, mediante abstracción y polimorfismo. <!-- if sobreescritura-polimorfismo -->Apóyate en el polimorfismo que el estudiante ya conoce: Dibujador.pinta(Personaje p) delega en p.pinta() y admite un nuevo Mago sin editar Dibujador.<!-- else -->Conviene repasar primero la sobreescritura y el polimorfismo, porque el principio se cumple delegando en métodos redefinidos.<!-- endif --> Error típico: encadenar condiciones if (p instanceof Heroe), que obligan a modificar el método por cada nuevo subtipo."
+      "guia": "El principio abierto-cerrado (OCP, de Meyer) pide módulos abiertos para extensión y cerrados para modificación, mediante abstracción y polimorfismo. Ejemplo: Dibujador.pinta(Personaje p) delega en p.pinta() y admite un nuevo Mago sin editar Dibujador. <!-- if sobreescritura-polimorfismo -->Apóyate en el enlace dinámico que el estudiante ya conoce para explicar cómo se extiende el comportamiento sin tocar el método existente.<!-- else -->Conviene repasar primero la sobreescritura y el polimorfismo, porque el principio se cumple delegando en métodos redefinidos.<!-- endif --> Error típico: encadenar condiciones if (p instanceof Heroe), que obligan a modificar el método por cada nuevo subtipo."
     },
     {
       "id": "liskov-inversion-dependencia",
@@ -191,7 +191,7 @@
       "nombre": "Patrón Modelo-Vista-Controlador (MVC)",
       "requiere": "swing-ventanas-eventos and grasp-basicos",
       "genera": ["patron-mvc"],
-      "guia": "MVC separa los datos (Modelo), la interfaz (Vista) y la coordinación (Controlador): el controlador actúa como intermediario entre la vista y el modelo. <!-- if swing-ventanas-eventos -->Parte de una ventana Swing que el estudiante ya construyó: actionPerformed llama a controlador.botonPresionado(t1, t2), que actualiza el Modelo y abre VentanaDeResultados.<!-- else -->Conviene repasar primero las ventanas y eventos en Swing, porque el ejemplo del curso parte de una ventana con un botón.<!-- endif --> Error habitual: modificar datos o calcular operaciones de negocio dentro del JFrame."
+      "guia": "MVC separa los datos (Modelo), la interfaz (Vista) y la coordinación (Controlador): el controlador actúa como intermediario entre la vista y el modelo. En Swing, actionPerformed llama a controlador.botonPresionado(t1, t2), que actualiza el Modelo y abre VentanaDeResultados. <!-- if swing-ventanas-eventos -->Parte de una ventana con botón que el estudiante ya construyó y extrae su lógica a una clase controlador.<!-- else -->Conviene repasar primero las ventanas y eventos en Swing, porque el ejemplo del curso parte de una ventana con un botón.<!-- endif --> Error habitual: modificar datos o calcular operaciones de negocio dentro del JFrame."
     },
     {
       "id": "patrones-gof-creacionales",

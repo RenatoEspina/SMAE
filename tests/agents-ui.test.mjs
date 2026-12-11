@@ -22,24 +22,24 @@ const load = (path) => vite.ssrLoadModule(path);
 const render = (component, props) => renderToStaticMarkup(React.createElement(component, props));
 
 const CONCEPTS = [
-  { id: "plataforma-java-compilacion", name: "Plataforma Java, bytecode y main", linkClass: "neutral", known: true, missing: [] },
-  { id: "tipos-control-consola", name: "Tipos, operadores, control de flujo y consola", linkClass: "bueno", known: false, missing: [] },
+  { id: "tipos-control-consola", name: "Tipos, operadores, control de flujo y consola", linkClass: "neutral", known: true, missing: [] },
+  { id: "arreglos-matrices", name: "Arreglos, matrices (matriz) y arreglos de objetos", linkClass: "bueno", known: false, missing: [] },
   { id: "colecciones-jcf", name: "Colecciones JCF (List, Set, Map; ArrayList, HashMap)", linkClass: "malo", known: false, missing: ["arreglos-matrices", "objetos-referencias-memoria"] },
-  { id: "arreglos-matrices", name: "Arreglos, matriz y arreglos de objetos", linkClass: "malo", known: false, missing: ["tipos-control-consola"] },
+  { id: "objetos-referencias-memoria", name: "Instanciación, referencias, null y GC", linkClass: "malo", known: false, missing: ["constructores-metodos-this"] },
 ];
 
 const TRACE = [
   { agent: "orientador", phase: "monitor", text: "Consulta 1 recibida." },
   { agent: "tutor", phase: "analyze", text: "Concepto identificado: colecciones-jcf." },
-  { agent: "orientador", phase: "plan", text: "SUGERIR_PRERREQUISITO|tipos-control-consola" },
+  { agent: "orientador", phase: "plan", text: "SUGERIR_PRERREQUISITO|arreglos-matrices" },
   { agent: "modelo-estudiante", phase: "execute", text: "REGISTRAR_DUDA|colecciones-jcf" },
 ];
 
 const RESPONSE = {
-  answer: "Antes de colecciones conviene repasar tipos y control de flujo.",
+  answer: "Antes de colecciones conviene repasar arreglos y matrices.",
   concept: { id: "colecciones-jcf", name: "Colecciones JCF (List, Set, Map; ArrayList, HashMap)" },
   action: "SUGERIR_PRERREQUISITO",
-  recommendation: { conceptId: "tipos-control-consola", name: "Tipos, operadores, control de flujo y consola", reason: "Es un prerrequisito pendiente." },
+  recommendation: { conceptId: "arreglos-matrices", name: "Arreglos, matrices (matriz) y arreglos de objetos", reason: "Es un prerrequisito pendiente." },
   concepts: CONCEPTS,
   sources: [{ documentId: "doc-1", documentName: "guia.pdf", page: 2, chunkId: "doc-1-0", snippet: "…", score: 0.5 }],
   ragUsed: true,
@@ -98,10 +98,10 @@ test("el mapa AHA usa las clases de enlace y lista los prerrequisitos faltantes"
   const html = render(ConceptMap, { concepts: CONCEPTS, currentId: "colecciones-jcf" });
 
   assert.match(html, /aria-label="Mapa de conceptos \(AHA\)"/);
-  assert.match(html, /class="concept-link is-neutral"[^>]*>.*Plataforma Java, bytecode y main.*ya estudiado/);
-  assert.match(html, /class="concept-link is-bueno"[^>]*>.*Tipos, operadores, control de flujo y consola.*recomendado/);
-  assert.match(html, /class="concept-link is-malo is-current"[^>]*>.*Colecciones JCF.*requiere: Arreglos, matriz y arreglos de objetos, objetos-referencias-memoria/);
-  assert.match(html, /Arreglos, matriz y arreglos de objetos.*requiere: Tipos, operadores, control de flujo y consola/);
+  assert.match(html, /class="concept-link is-neutral"[^>]*>.*Tipos, operadores, control de flujo y consola.*ya estudiado/);
+  assert.match(html, /class="concept-link is-bueno"[^>]*>.*Arreglos, matrices \(matriz\) y arreglos de objetos.*recomendado/);
+  assert.match(html, /class="concept-link is-malo is-current"[^>]*>.*Colecciones JCF.*requiere: Arreglos, matrices \(matriz\) y arreglos de objetos, Instanciación, referencias, null y GC/);
+  assert.match(html, /Instanciación, referencias, null y GC.*requiere: constructores-metodos-this/);
 });
 
 test("la traza MAPE-K es colapsable y muestra cada fase en español", async () => {
@@ -112,7 +112,7 @@ test("la traza MAPE-K es colapsable y muestra cada fase en español", async () =
   assert.doesNotMatch(html, /<details[^>]* open/);
   assert.match(html, /<summary>Traza MAPE-K · 4 pasos<\/summary>/);
   assert.equal((html.match(/class="mapek-agent"/g) ?? []).length, 3);
-  assert.match(html, /orientador.*Monitorear.*Consulta 1 recibida.*Planificar.*SUGERIR_PRERREQUISITO\|tipos-control-consola/);
+  assert.match(html, /orientador.*Monitorear.*Consulta 1 recibida.*Planificar.*SUGERIR_PRERREQUISITO\|arreglos-matrices/);
   assert.match(html, /modelo-estudiante.*Ejecutar.*REGISTRAR_DUDA\|colecciones-jcf/);
 });
 
@@ -121,7 +121,7 @@ test("el resultado de los agentes muestra la acción, la recomendación, el mapa
   const html = render(AgentResult, { result: RESPONSE });
 
   assert.match(html, /Prerrequisito sugerido/);
-  assert.match(html, /Tipos, operadores, control de flujo y consola.*Es un prerrequisito pendiente\./);
+  assert.match(html, /Arreglos, matrices \(matriz\) y arreglos de objetos.*Es un prerrequisito pendiente\./);
   assert.match(html, /consulta #3/);
   assert.match(html, /RAG · documentos consultados/);
   assert.match(html, /class="concept-map"/);

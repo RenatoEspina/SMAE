@@ -38,7 +38,7 @@ Pruebas: `mvn -q -f agentes/pom.xml test` (unitarias del núcleo AHA y una de ex
 | `SMAE_CONSULTA_TIMEOUT_MS` | `120000` | Tiempo máximo por consulta antes de responder 504 |
 | `SMAE_DOMINIO` | `dominio/programacion-avanzada-ici2241.json` | Ruta a otro archivo JSON de curso |
 | `SMAE_DATA_DIR` | `agentes/data` | Directorio donde `modelo-estudiante` persiste `modelos-estudiantes.json` |
-| `SMAE_TUTOR_IDENTIFICACION` | `lexica-primero` | Modo de identificación de concepto del tutor (`lexica-primero` omite `analyze` y `plan` con el LLM si `AlineacionBdis.identificarLexico` encuentra un concepto; `llm` siempre invoca al LLM) |
+| `SMAE_TUTOR_IDENTIFICACION` | `lexica-primero` | Modo de identificación de concepto del tutor (`lexica-primero` omite `analyze` y `plan` con el LLM si `AlineacionBdis.identificarLexico` encuentra un único concepto ganador; ante empate en el puntaje máximo devuelve `null` y delega al LLM; `llm` siempre invoca al LLM) |
 
 JADE escribe su `APDescription.txt` en `${java.io.tmpdir}/smae-jade/`, fuera del repositorio. Las llamadas al LLM tienen un tiempo máximo de 60 s y las del RAG de 30 s. Si el LLM o el gestor fallan, ningún agente se detiene: se aplica la regla determinista y la traza lo explica.
 
@@ -93,7 +93,7 @@ Como en la Parte 5, el LLM propone un comando `SKILL|arg` y EXECUTE lo valida co
 | modelo-estudiante | `INFORMAR_MODELO` | consulta determinista, sin LLM | — |
 | modelo-estudiante | `REGISTRAR_ESTUDIO\|id` | `id` es el concepto estudiado y no era `malo` | `REGISTRAR_ESTUDIO`, salvo que el concepto fuera `malo`: entonces `REGISTRAR_DUDA` |
 | modelo-estudiante | `REGISTRAR_DUDA\|id` | `id` es el concepto estudiado | (la misma) |
-| tutor | `IDENTIFICAR_CONCEPTO\|id` | `id` pertenece al dominio | Coincidencia léxica entre la pregunta y el id o el nombre de cada concepto; si no hay, ningún concepto (`concept: null`) |
+| tutor | `IDENTIFICAR_CONCEPTO\|id` | `id` pertenece al dominio | Coincidencia léxica entre la pregunta y el id o el nombre de cada concepto; ante empate en el puntaje máximo o sin coincidencia devuelve `null` (`concept: null`) |
 
 Si el LLM no responde, el tutor entrega la guía resuelta del curso, los prerrequisitos faltantes y, si hay RAG, fragmentos de los documentos.
 

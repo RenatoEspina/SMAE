@@ -206,8 +206,10 @@ class AlineacionBdisTest {
             ¿Cómo recorro una matriz?                                | arreglos-matrices
             ¿Para qué sirve this en un constructor?                  | constructores-metodos-this
             ¿Qué diferencia hay entre un ArrayList y un HashMap?     | colecciones-jcf
+            ¿Cómo hago un diagrama de clases?                        | uml-clases-asociaciones
             ¿Cómo funciona super en la herencia?                     | herencia-super
             ¿Cuándo uso una interfaz en vez de una clase abstracta?  | clases-abstractas-interfaces
+            ¿Qué es una interfaz?                                    | clases-abstractas-interfaces
             ¿Cómo creo mi propia excepción?                          | excepciones-java
             ¿Cómo manejo el evento de un botón en Swing?             | swing-ventanas-eventos
             ¿Qué dice el principio abierto-cerrado?                  | principio-abierto-cerrado
@@ -218,6 +220,22 @@ class AlineacionBdisTest {
             """)
     void lexicalIdentificationFindsTheIci2241Concept(String pregunta, String esperado) {
         assertEquals(esperado, AlineacionBdis.identificarLexico(ICI2241, pregunta));
+    }
+
+    @Test
+    void lexicalIdentificationReturnsNullOnTopScoreTieToDeferToLlm() {
+        // Ties constructores-metodos-this (id 'metodos' -> 2) and sobreescritura-polimorfismo (name 'métodos heredados' -> 2);
+        // must return null so lexica-primero defers to the LLM instead of misclassifying as constructores-metodos-this.
+        assertNull(AlineacionBdis.identificarLexico(ICI2241, "¿Cómo sobrescribo un método heredado?"));
+
+        // Generic tie check on a minimal two-concept domain.
+        ModeloDominio empate = ModeloDominio.desdeJson("""
+                {"curso":"Empate","partes":[{"id":"u1","nombre":"U1","conceptos":["tema-alfa","tema-beta"]}],
+                 "conceptos":[
+                   {"id":"tema-alfa","nombre":"Tema alfa","requiere":"","genera":["tema-alfa"],"guia":""},
+                   {"id":"tema-beta","nombre":"Tema beta","requiere":"","genera":["tema-beta"],"guia":""}
+                 ]}""", "empate");
+        assertNull(AlineacionBdis.identificarLexico(empate, "¿Qué es un tema?"));
     }
 
     @Test

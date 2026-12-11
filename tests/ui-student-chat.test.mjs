@@ -41,7 +41,7 @@ const SAMPLE_PROGRESS = {
         { id: "tipos-control-consola", name: "Tipos, operadores, control de flujo y consola", partId: "unidad-2", linkClass: "bueno", known: false, missing: [] },
         {
           id: "arreglos-matrices",
-          name: "Arreglos, matriz y arreglos de objetos",
+          name: "Arreglos, matrices (matriz) y arreglos de objetos",
           partId: "unidad-2",
           linkClass: "malo",
           known: false,
@@ -216,7 +216,7 @@ test("el panel Tu progreso agrupa por parte y usa las etiquetas Recomendado, Est
   assert.match(html, /Unidad 2: Clases/);
   assert.match(html, /Plataforma Java, bytecode y main[\s\S]*?Estudiado/);
   assert.match(html, /Tipos, operadores, control de flujo y consola[\s\S]*?Recomendado/);
-  assert.match(html, /Arreglos, matriz y arreglos de objetos[\s\S]*?Bloqueado/);
+  assert.match(html, /Arreglos, matrices \(matriz\) y arreglos de objetos[\s\S]*?Bloqueado/);
   assert.match(html, /Requiere: Plataforma Java, bytecode y main, Tipos, operadores, control de flujo y consola/);
 });
 

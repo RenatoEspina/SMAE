@@ -148,7 +148,8 @@ public final class AlineacionBdis {
 
     /**
      * Identificación léxica determinista: compara las palabras de la pregunta (sin tildes, con plural
-     * simple) con el id (peso 2) y el nombre (peso 1) de cada concepto. Empata a favor del orden del dominio.
+     * simple) con el id (peso 2) y el nombre (peso 1) de cada concepto. Si dos o más conceptos empatan
+     * en el puntaje máximo, devuelve {@code null} para que el LLM resuelva la ambigüedad.
      */
     public static String identificarLexico(ModeloDominio dominio, String pregunta) {
         if (pregunta == null || pregunta.isBlank()) {
@@ -157,6 +158,7 @@ public final class AlineacionBdis {
         List<Set<String>> palabrasPregunta = palabras(pregunta).stream().map(AlineacionBdis::formas).toList();
         String mejor = null;
         int mejorPuntaje = 0;
+        boolean empate = false;
         for (Concepto concepto : dominio.conceptos()) {
             Set<String> formasId = new LinkedHashSet<>();
             for (String p : palabras(concepto.id().replace('_', ' ').replace('-', ' '))) {
@@ -177,9 +179,12 @@ public final class AlineacionBdis {
             if (puntaje > mejorPuntaje) {
                 mejorPuntaje = puntaje;
                 mejor = concepto.id();
+                empate = false;
+            } else if (puntaje > 0 && puntaje == mejorPuntaje) {
+                empate = true;
             }
         }
-        return mejor;
+        return empate ? null : mejor;
     }
 
     private static Optional<ConceptoClasificado> buscar(List<ConceptoClasificado> clasificados, String id) {

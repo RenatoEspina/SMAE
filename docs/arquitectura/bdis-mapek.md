@@ -213,7 +213,7 @@ Regla común del orientador cuando el plan no vale: (1) si el concepto de la pre
 
 | Skill | Formato | Condición que debe cumplir el plan | Fallback determinista |
 |---|---|---|---|
-| `IDENTIFICAR_CONCEPTO` | `IDENTIFICAR_CONCEPTO\|id` | `ModeloDominio.idCanonico(id)` resuelve a un id del dominio | Coincidencia léxica (`identificarLexico`): puntaje 2 por coincidir con el id y 1 por coincidir con el nombre; empate a favor del orden del dominio. Sin coincidencia, concepto `null` (el comando se muestra como `IDENTIFICAR_CONCEPTO\|null`) |
+| `IDENTIFICAR_CONCEPTO` | `IDENTIFICAR_CONCEPTO\|id` | `ModeloDominio.idCanonico(id)` resuelve a un id del dominio | Coincidencia léxica (`identificarLexico`): puntaje 2 por coincidir con el id y 1 por coincidir con el nombre; si dos o más conceptos empatan en el puntaje máximo, devuelve `null` (ambiguo, queda a cargo del LLM). Sin coincidencia, concepto `null` (el comando se muestra como `IDENTIFICAR_CONCEPTO\|null`) |
 
 La respuesta del tutor no pasa por una skill con argumento: si `answerLlm` devuelve vacío o `ERROR`, `respuestaDeterminista` entrega la guía resuelta del curso, los prerrequisitos faltantes y los fragmentos RAG, con la nota "(Respuesta generada sin el modelo de lenguaje.)" ([TutoriaServer.java:111-119](../../agentes/src/main/java/Comportamientos/TutoriaServer.java)).
 

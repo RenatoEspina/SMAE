@@ -238,9 +238,9 @@ Implementado en [Entorno.java](../agentes/src/main/java/Entorno.java) bajo el co
 
 ## 8. Cargar el material del curso
 
-El dominio por defecto corresponde a **ICI 2241 Programación Avanzada** (`dominio/programacion-avanzada-ici2241.json`). Para que el tutor disponga del material oficial del curso en RAG/CAG, sube los PDF desde `/home/toge/Descargas/Contexto curso/` en la vista de administración `/admin/estudiantes` («Contenidos del curso»), asignando cada archivo a su unidad:
+El dominio por defecto corresponde a **ICI 2241 Programación Avanzada** (`dominio/programacion-avanzada-ici2241.json`). Para que el tutor disponga del material oficial del curso en RAG/CAG, sube los PDF desde `~/Descargas/Contexto curso/` en la vista de administración `/admin/estudiantes` («Contenidos del curso»), asignando cada archivo a su unidad:
 
-| Unidad (`partId`) | Archivos PDF desde `/home/toge/Descargas/Contexto curso/` |
+| Unidad (`partId`) | Archivos PDF desde `~/Descargas/Contexto curso/` |
 |---|---|
 | `unidad-1` — Unidad 1: Introducción | `Material de java/01 Java-Intro y Aplicacion Simple (40).pptx.pdf` |
 | `unidad-2` — Unidad 2: Clases | `Material de java/02 Java-Arreglos y Lector (47).pptx.pdf`<br/>`Material de java/03 Java-Clases (42).pptx.pdf`<br/>`Material de java/04 Java-SobrecragaYColecciones (25).ppt.pptx.pdf` |
@@ -249,6 +249,7 @@ El dominio por defecto corresponde a **ICI 2241 Programación Avanzada** (`domin
 | `unidad-5` — Unidad 5: Principios de diseño OO | `Orientacion A Objetos/10 POO-Encapsulación(16).pptx (1).pdf`<br/>`Orientacion A Objetos/11 POO-Principios (38).pptx.pdf` |
 | `unidad-6` — Unidad 6: Patrones de diseño | `Orientacion A Objetos/GRASP V_FINAL.pdf`<br/>`Material de java/Ventanas en swing y MVC.pdf` *(cargar también en `unidad-4`)*<br/>`Orientacion A Objetos/12 POO DesignPatterns I .pdf`<br/>`Orientacion A Objetos/12_POO_DesignPatterns_2026.pdf` |
 
+- **Capacidad del espacio del curso:** todas las cargas del curso entran al único espacio `smae-curso-principal` y el conjunto completo requiere **16 ranuras** (15 PDF distintos, con `Ventanas en swing y MVC.pdf` cargado dos veces). Por eso `RAG_MAX_DOCUMENTS` tiene valor por defecto **30** (máximo **50**); si defines `RAG_MAX_DOCUMENTS` en `.env.local`, asegúrate de que sea al menos `16`.
 - **Archivo compartido entre unidades:** `Material de java/Ventanas en swing y MVC.pdf` cubre ventanas y eventos en Swing (pp. 1–15, 19–20, 22–23) y el patrón MVC (pp. 16–24), por lo que debe subirse en **ambas** unidades: `unidad-4` y `unidad-6`.
 - **Archivos administrativos que no se suben:** los cuatro documentos de `Informacion del curso/` no se asocian a ninguna unidad teórica y no deben cargarse en `/admin/estudiantes`:
   - `Informacion del curso/00 - Intro S2-2026.pptx.pdf`

@@ -61,7 +61,7 @@ const SAMPLE_COURSE = {
       documents: 1,
       concepts: [
         { id: "tipos-control-consola", name: "Tipos, operadores, control de flujo y consola" },
-        { id: "arreglos-matrices", name: "Arreglos, matriz y arreglos de objetos" },
+        { id: "arreglos-matrices", name: "Arreglos, matrices (matriz) y arreglos de objetos" },
       ],
     },
   ],

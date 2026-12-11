@@ -100,7 +100,7 @@ Para impedir que textos maliciosos dentro de los documentos alteren el comportam
 | Tamaño máximo de PDF | `RAG_MAX_PDF_BYTES` | 10 MB (10.485.760 B) | 1.024 B – 25 MB |
 | Páginas máximas de PDF | `RAG_MAX_PDF_PAGES` | 100 páginas | 1 – 500 páginas |
 | Caracteres máximos por documento | `RAG_MAX_DOCUMENT_CHARACTERS` | 400.000 caracteres | 10.000 – 2.000.000 |
-| Documentos por espacio | `RAG_MAX_DOCUMENTS` | 10 documentos | 1 – 50 |
+| Documentos por espacio | `RAG_MAX_DOCUMENTS` | 30 documentos | 1 – 50 |
 | Espacios de trabajo concurrentes | `RAG_MAX_WORKSPACES` | 16 espacios | 1 – 100 |
 | Tamaño del fragmento (*chunk*) | `RAG_CHUNK_SIZE` | 1.200 caracteres | 400 – 4.000 |
 | Solapamiento de fragmentos | `RAG_CHUNK_OVERLAP` | 180 caracteres | 0 – 800 |
