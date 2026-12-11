@@ -484,8 +484,15 @@ function show_status
     return 0
 end
 
+function load_material
+    # Sube a /api/admin/documents los PDF de material-curso/<unidad>/ (ver docs/operacion.md, sección 8).
+    require_command node
+    export_from_env_file APP_TOKEN
+    node scripts/load-course-material.mjs
+end
+
 function show_help
-    echo "Uso: ./comandos.fish {vllm|ollama|embeddings|agentes|agentes-stop|agentes-status|status|stop|down} [argumentos]"
+    echo "Uso: ./comandos.fish {vllm|ollama|embeddings|agentes|agentes-stop|agentes-status|material|status|stop|down} [argumentos]"
     echo
     echo "  vllm [modelo]        Inicia vLLM y los embeddings de Ollama en CPU."
     echo "  ollama [modelo]      Detiene vLLM e inicia Ollama como generador."
@@ -493,6 +500,7 @@ function show_help
     echo "  agentes              Compila e inicia en segundo plano los agentes JADE."
     echo "  agentes-stop         Detiene los agentes."
     echo "  agentes-status       Muestra el PID y el estado del gateway de agentes."
+    echo "  material             Carga en el gestor los PDF de material-curso/<unidad>/ (requiere npm run dev)."
     echo "  status               Muestra los contenedores, sus endpoints y los agentes."
     echo "  stop                 Detiene vLLM y Ollama."
     echo "  down                 Elimina los contenedores; los modelos descargados se conservan."
@@ -525,6 +533,9 @@ switch $argv[1]
     case agentes-status
         show_agents_status
 
+    case material
+        load_material
+
     case status
         show_status
 
@@ -538,6 +549,6 @@ switch $argv[1]
 
     case '*'
         echo "Acción desconocida: $argv[1]" >&2
-        echo "Acciones: vllm, ollama, embeddings, agentes, agentes-stop, agentes-status, status, stop, down, help"
+        echo "Acciones: vllm, ollama, embeddings, agentes, agentes-stop, agentes-status, material, status, stop, down, help"
         exit 1
 end

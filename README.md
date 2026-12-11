@@ -25,6 +25,7 @@ npm ci
 ./comandos.fish vllm       # Ollama (embeddings) + vLLM; sincroniza LLM_MODEL en .env.local
 npm run dev                # gestor en http://127.0.0.1:3000
 ./comandos.fish agentes    # compila e inicia los agentes; espera GET /health
+./comandos.fish material   # carga los PDF de material-curso/<unidad>/ (carpeta ignorada por git); idempotente
 ```
 
 > [!NOTE]

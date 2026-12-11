@@ -46,6 +46,9 @@ flowchart TD
    - Registra el identificador de proceso en `.smae/agentes.pid`.
    - Sondea la pasarela HTTP en `http://127.0.0.1:8090/health` (tiempo límite: 180 s) hasta comprobar el registro satisfactorio de los agentes.
 
+4. **Material del curso (una vez, o al añadir PDF):** `./comandos.fish material`
+   - Con el gestor activo, sube los PDF de `material-curso/<unidad>/` a su unidad; es idempotente (sección 8).
+
 ### Secuencia de parada
 
 Para detener el sistema sin dejar procesos huérfanos ni puertos bloqueados:
@@ -69,6 +72,7 @@ Todas las operaciones locales se gestionan mediante [comandos.fish](../comandos.
 | `embeddings [modelo]` | Inicia únicamente el contenedor Ollama y comprueba la inferencia del modelo de embeddings (por defecto `qwen3-embedding:4b`). | Inicia el contenedor `ollama`; descarga el modelo si no existe. | `0` en éxito; `1` ante fallos o timeout. |
 | `agentes` | Compila `agentes/pom.xml`, exporta variables desde `.env.local`, inicia los agentes en segundo plano y espera `GET :8090/health`. | Genera el directorio `.smae/`; crea `.smae/agentes.pid` y `.smae/agentes.log`; inicia proceso Java en segundo plano. | `0` cuando responde 200; `1` si ya están corriendo, falla la compilación o vence el timeout (180 s). |
 | `agentes-stop` | Detiene el proceso Java de agentes registrado en el archivo de estado. | Envía `SIGTERM`, espera hasta 15 s, aplica `SIGKILL` si persiste y remueve `.smae/agentes.pid`. | `0` (incluso si no se encontraban en ejecución). |
+| `material` | Carga en el gestor los PDF de `material-curso/<unidad>/` con su `partId` (ver sección 8). Requiere el gestor en marcha. | Envía `POST /api/admin/documents` por cada PDF nuevo; usa `APP_TOKEN` de `.env.local` sin imprimirlo. | `0` si no hay fallos; `1` si el gestor no responde, rechaza la clave o alguna carga falla. |
 | `agentes-status` | Comprueba si el PID de los agentes sigue activo e imprime la respuesta JSON de `GET :8090/health`. | Ninguno. | `0` si la pasarela responde; `1` si la pasarela no responde o está apagada. |
 | `status` | Muestra el estado de los contenedores (`docker compose ps`), endpoints de inferencia y estado de los agentes. | Ninguno. | `0` (o `1` si Docker no está disponible). |
 | `stop` | Detiene los contenedores de vLLM y Ollama. | Pasa los contenedores a estado detenido. | `0` (o `1` si falla Docker). |
@@ -241,25 +245,39 @@ Implementado en [Entorno.java](../agentes/src/main/java/Entorno.java) bajo el co
 
 ## 8. Cargar el material del curso
 
-El dominio por defecto corresponde a **ICI 2241 Programación Avanzada** (`dominio/programacion-avanzada-ici2241.json`). Para que el tutor disponga del material oficial del curso en RAG/CAG, sube los PDF desde `~/Descargas/Contexto curso/` en la vista de administración `/admin/estudiantes` («Contenidos del curso»), asignando cada archivo a su unidad:
+El dominio por defecto corresponde a **ICI 2241 Programación Avanzada** (`dominio/programacion-avanzada-ici2241.json`). El material oficial se guarda ordenado por unidad en `material-curso/<unidad>/`, donde el nombre de cada carpeta es el `partId` de la unidad. Esa carpeta está en `.gitignore` porque los PDF son material con derechos de autor y el repositorio es público: nunca se versionan.
 
-| Unidad (`partId`) | Archivos PDF desde `~/Descargas/Contexto curso/` |
+Con el gestor en marcha (`npm run dev`), carga todo el material con:
+
+```bash
+./comandos.fish material     # equivale a: npm run material:load
+```
+
+El comando envía cada PDF a `POST /api/admin/documents` con el `partId` de su carpeta, de modo que el tutor solo recupera de la unidad que corresponde al concepto consultado. Funciona así:
+
+- **Idempotente:** antes de subir consulta `GET /api/admin/documents` y omite los archivos ya almacenados con el mismo nombre y `partId`. Se puede ejecutar de nuevo sin duplicar nada.
+- **Informe por archivo:** muestra `cargado`, `omitido` o `fallido` (con el mensaje del servidor) y un resumen final. Termina con código distinto de cero si alguna carga falla.
+- **Solo unidades:** únicamente se cargan las carpetas que son partes del curso (se consultan en `/api/admin/course`; si no están disponibles, se acepta el patrón `unidad-N` y el servidor valida). Las demás carpetas se informan como omitidas.
+- **Autenticación:** `comandos.fish` toma `APP_TOKEN` de `.env.local` (o del entorno) y lo envía como `Authorization: Bearer`; nunca lo imprime. Si el gestor responde 401 o 403, revisa `APP_TOKEN` en `.env.local`.
+- **Gestor inaccesible:** si no hay respuesta, el comando indica «No se pudo conectar con el gestor» y termina con error; inicia el gestor con `npm run dev`.
+- **Variables opcionales:** `SMAE_MANAGER_URL` (por defecto `http://127.0.0.1:3000`) y `SMAE_MATERIAL_DIR` (por defecto `material-curso`).
+
+También es posible subir un PDF suelto desde la vista de administración `/admin/estudiantes` («Contenidos del curso»).
+
+| Carpeta (`partId`) | Archivos PDF |
 |---|---|
-| `unidad-1` — Unidad 1: Introducción | `Material de java/01 Java-Intro y Aplicacion Simple (40).pptx.pdf` |
-| `unidad-2` — Unidad 2: Clases | `Material de java/02 Java-Arreglos y Lector (47).pptx.pdf`<br/>`Material de java/03 Java-Clases (42).pptx.pdf`<br/>`Material de java/04 Java-SobrecragaYColecciones (25).ppt.pptx.pdf` |
-| `unidad-3` — Unidad 3: Relaciones | `Material de java/05 UML - Clases (32).pptx.pdf`<br/>`Material de java/06 Java-Herencia (48).pptx.pdf`<br/>`Material de java/07 UML - Herencia (7).pptx.pdf`<br/>`Material de java/09 Java-Clases Abstractas e Interfaces (20).pdf`<br/>`Material de java/08 Java-Excepciones (27).pptx.pdf` |
-| `unidad-4` — Unidad 4: Interfaces gráficas | `Material de java/Ventanas en swing y MVC.pdf` *(cargar también en `unidad-6`)* |
-| `unidad-5` — Unidad 5: Principios de diseño OO | `Orientacion A Objetos/10 POO-Encapsulación(16).pptx (1).pdf`<br/>`Orientacion A Objetos/11 POO-Principios (38).pptx.pdf` |
-| `unidad-6` — Unidad 6: Patrones de diseño | `Orientacion A Objetos/GRASP V_FINAL.pdf`<br/>`Material de java/Ventanas en swing y MVC.pdf` *(cargar también en `unidad-4`)*<br/>`Orientacion A Objetos/12 POO DesignPatterns I .pdf`<br/>`Orientacion A Objetos/12_POO_DesignPatterns_2026.pdf` |
+| `unidad-1` — Unidad 1: Introducción | `01 Java-Intro y Aplicacion Simple (40).pptx.pdf` |
+| `unidad-2` — Unidad 2: Clases | `02 Java-Arreglos y Lector (47).pptx.pdf`<br/>`03 Java-Clases (42).pptx.pdf`<br/>`04 Java-SobrecragaYColecciones (25).ppt.pptx.pdf` |
+| `unidad-3` — Unidad 3: Relaciones | `05 UML - Clases (32).pptx.pdf`<br/>`06 Java-Herencia (48).pptx.pdf`<br/>`07 UML - Herencia (7).pptx.pdf`<br/>`08 Java-Excepciones (27).pptx.pdf`<br/>`09 Java-Clases Abstractas e Interfaces (20).pdf` |
+| `unidad-4` — Unidad 4: Interfaces gráficas | `Ventanas en swing y MVC.pdf` |
+| `unidad-5` — Unidad 5: Principios de diseño OO | `10 POO-Encapsulación(16).pptx (1).pdf`<br/>`11 POO-Principios (38).pptx.pdf` |
+| `unidad-6` — Unidad 6: Patrones de diseño | `GRASP V_FINAL.pdf`<br/>`Ventanas en swing y MVC.pdf`<br/>`12 POO DesignPatterns I .pdf`<br/>`12_POO_DesignPatterns_2026.pdf` |
+| `informacion-curso` | Programa, planificación, bases de proyectos e introducción del curso. **No se carga**. |
 
-- **Capacidad del espacio del curso:** todas las cargas del curso entran al único espacio `smae-curso-principal` y el conjunto completo requiere **16 ranuras** (15 PDF distintos, con `Ventanas en swing y MVC.pdf` cargado dos veces). Por eso `RAG_MAX_DOCUMENTS` tiene valor por defecto **30** (máximo **50**); si defines `RAG_MAX_DOCUMENTS` en `.env.local`, asegúrate de que sea al menos `16`.
-- **Archivo compartido entre unidades:** `Material de java/Ventanas en swing y MVC.pdf` cubre ventanas y eventos en Swing (pp. 1–15, 19–20, 22–23) y el patrón MVC (pp. 16–24), por lo que debe subirse en **ambas** unidades: `unidad-4` y `unidad-6`.
-- **Archivos administrativos que no se suben:** los cuatro documentos de `Informacion del curso/` no se asocian a ninguna unidad teórica y no deben cargarse en `/admin/estudiantes`:
-  - `Informacion del curso/00 - Intro S2-2026.pptx.pdf`
-  - `Informacion del curso/Programa S2-2026.docx.pdf`
-  - `Informacion del curso/Planificacion S2-2026.xlsx - ICI 2241.pdf`
-  - `Informacion del curso/Bases Proyectos S1-2026.pdf`
-- **Temas dejados fuera por ahora:** los siguientes temas del programa o planificación no cuentan con PDF en la carpeta y quedaron excluidos del dominio hasta contar con material: Ley de Demeter, LibGDX, persistencia (`SIA-11`), Git/GitHub, patrones estructurales GoF y los capítulos 2 y 18 de Joyanes.
+- **Capacidad del espacio del curso:** todas las cargas entran al único espacio `smae-curso-principal` y el conjunto completo requiere **16 ranuras** (15 PDF distintos, con `Ventanas en swing y MVC.pdf` cargado dos veces). Por eso `RAG_MAX_DOCUMENTS` tiene valor por defecto **30** (máximo **50**); si lo defines en `.env.local`, asegúrate de que sea al menos `16`.
+- **Archivo compartido entre unidades:** `Ventanas en swing y MVC.pdf` cubre ventanas y eventos en Swing (pp. 1–15, 19–20, 22–23) y el patrón MVC (pp. 16–24), por lo que existe una copia en `unidad-4` y otra en `unidad-6`. El cargador la sube en ambas unidades porque la idempotencia distingue por nombre y `partId`.
+- **Archivos administrativos:** `informacion-curso/` no corresponde a ninguna unidad teórica, por lo que el cargador la omite.
+- **Temas dejados fuera por ahora:** los siguientes temas del programa o planificación no cuentan con PDF y quedaron excluidos del dominio hasta contar con material: Ley de Demeter, LibGDX, persistencia (`SIA-11`), Git/GitHub, patrones estructurales GoF y los capítulos 2 y 18 de Joyanes.
 
 ## 9. Pruebas e integración continua
 
