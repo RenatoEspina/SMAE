@@ -118,7 +118,7 @@ Errores de carga, todos `ErrorDominio` (líneas 72-93):
 
 ### 3.5 Registro de accesos acotado
 
-`ModeloUsuario.registrarAcceso` agrega una entrada al final y descarta las más antiguas cuando se superan `MAX_REGISTRO = 20` ([ModeloUsuario.java](../../agentes/src/main/java/Aha/ModeloUsuario.java), líneas 17 y 56-61). [RegistrarEstudioServer](../../agentes/src/main/java/Comportamientos/RegistrarEstudioServer.java) (línea 89) escribe `Consulta N: <comando>` en cada registro. La prueba `elRegistroDeAccesosEstaAcotado` verifica que con 25 entradas quedan 20, de la 6 a la 25.
+`ModeloUsuario.registrarAcceso` agrega una entrada al final y descarta las más antiguas cuando se superan `MAX_REGISTRO = 20` ([ModeloUsuario.java](../../agentes/src/main/java/Aha/ModeloUsuario.java), líneas 17 y 56-61). [RegistrarEstudioServer](../../agentes/src/main/java/Comportamientos/RegistrarEstudioServer.java) escribe `Consulta N: <comando>` en cada registro. La prueba `elRegistroDeAccesosEstaAcotado` verifica que con 25 entradas quedan 20, de la 6 a la 25.
 
 Este límite es del registro del modelo de usuario. El historial de las creencias BDIS tiene su propio límite, `SMAE_MAX_HISTORIAL` (por defecto 8), descrito en [bdis-mapek.md](bdis-mapek.md).
 
@@ -148,7 +148,7 @@ Otros conceptos del mismo curso combinan prerrequisitos con `and`: por ejemplo `
 
 En el paso 0 la guía de `tipos-control-consola` se resuelve con la rama `else` («conviene repasar cómo se compila y ejecuta un programa con main»); desde el paso 1 usa la rama `if`. La traza es consecuencia directa de `clasificar` (líneas 25-31) y `registrarEstudio`, y está cubierta en `EntornoE2ETest` y con conceptos genéricos `a` y `b` en [MotorAdaptacionTest](../../agentes/src/test/java/Aha/MotorAdaptacionTest.java) (líneas 26-42 y 63-72).
 
-**Variante con duda.** Si el estudiante pregunta por `tipos-control-consola` sin conocer `plataforma-java-compilacion`, el concepto es `malo` y se registra como `REGISTRAR_DUDA` ([AlineacionBdis.decidirRegistro](../../agentes/src/main/java/Aha/AlineacionBdis.java), líneas 112-127): `tipos-control-consola` queda visitado pero no conocido, y sigue `malo` (prueba en líneas 37-38 de `MotorAdaptacionTest`). Si luego estudia `plataforma-java-compilacion`, `tipos-control-consola` pasa a `neutral` porque su requisito se cumple y está visitado, aunque no sea conocido, y por eso `arreglos-matrices` (que requiere `tipos-control-consola`) seguiría `malo`. Esta variante se deduce del código de `clasificar`; no hay una prueba específica de la secuencia completa.
+**Variante con duda.** Si el estudiante pregunta por `tipos-control-consola` sin conocer `plataforma-java-compilacion`, el concepto es `malo` y se registra como `REGISTRAR_DUDA` ([AlineacionBdis.decidirRegistro](../../agentes/src/main/java/Aha/AlineacionBdis.java)): `tipos-control-consola` queda visitado pero no conocido, y sigue `malo` (prueba en líneas 37-38 de `MotorAdaptacionTest`). Si luego estudia `plataforma-java-compilacion`, `tipos-control-consola` pasa a `neutral` porque su requisito se cumple y está visitado, aunque no sea conocido, y por eso `arreglos-matrices` (que requiere `tipos-control-consola`) seguiría `malo`. Esta variante se deduce del código de `clasificar`; no hay una prueba específica de la secuencia completa.
 
 ## 4. Extensiones y desviaciones respecto a AHA!
 
@@ -164,9 +164,9 @@ En el paso 0 la guía de `tipos-control-consola` se resuelve con la rama `else` 
 
 **Lecturas no deseables.** El artículo no define actualización para ellas. SMAE lo resuelve así, y es una suposición declarada ([S4](../../odd/tasks/smae-student-support-agents.md)):
 
-- Quien decide es el LLM de `modelo-estudiante`, que propone `REGISTRAR_ESTUDIO|id` o `REGISTRAR_DUDA|id`.
-- [AlineacionBdis.decidirRegistro](../../agentes/src/main/java/Aha/AlineacionBdis.java) valida el plan: `REGISTRAR_DUDA` se acepta siempre (incluso sobre un concepto `bueno`), y `REGISTRAR_ESTUDIO` se rechaza sobre un concepto `malo`.
-- Si el plan es inválido, la regla determinista es `REGISTRAR_ESTUDIO`, salvo que el concepto fuera `malo`, en cuyo caso `REGISTRAR_DUDA`. Estudiar un concepto `malo` cae entonces en `REGISTRAR_DUDA`.
+- Se aplica la regla clásica de AHA!: toda pregunta sobre un tema disponible cuenta como estudiada. La decisión es determinista y no usa LLM: [AlineacionBdis.decidirRegistro](../../agentes/src/main/java/Aha/AlineacionBdis.java) devuelve `REGISTRAR_ESTUDIO|id` para un concepto `bueno` o `neutral` y `REGISTRAR_DUDA|id` para uno `malo`.
+- `REGISTRAR_ESTUDIO` marca el concepto como visitado y aplica `genera`; `REGISTRAR_DUDA` solo lo marca como visitado. Un concepto sin prerrequisitos (`bueno`) nunca queda solo como duda.
+- Si el mensaje del orientador no trae la clase de enlace o es desconocida, `modelo-estudiante` la calcula localmente con `MotorAdaptacion.clasificar` antes de registrar.
 
 **Recomendación como guía directa.** [AlineacionBdis.decidirRecomendacion](../../agentes/src/main/java/Aha/AlineacionBdis.java) (líneas 58-103) valida el plan del `orientador`:
 

@@ -45,7 +45,6 @@ flowchart TD
     Tutor -->|"C2: POST /api/rag/search (partId)"| Gestor
     Tutor -->|"v1/chat/completions"| vLLM
     Orientador -->|"v1/chat/completions"| vLLM
-    ModeloEst -->|"v1/chat/completions"| vLLM
 ```
 
 ### Puertos y variables de entorno
@@ -162,9 +161,8 @@ sequenceDiagram
     Note over Orientador: Paso 4: Informar estudio de concepto
     Orientador->>Modelo: ACL INFORM (conceptoId, clase de enlace previa)
     Note over Modelo: Paso 5: RegistrarEstudioServer (MAPE-K)
-    Modelo->>vLLM: Inferencia REGISTRAR_ESTUDIO / REGISTRAR_DUDA
-    vLLM-->>Modelo: Propuesta de registro
-    Note over Modelo: Validación AHA (Alineación BDIS) y mutación de estado
+    Note over Modelo: Regla AHA! determinista (sin LLM), bueno o neutral = REGISTRAR_ESTUDIO, malo = REGISTRAR_DUDA
+    Note over Modelo: Mutación del modelo de usuario
     Modelo-->>Orientador: ACL INFORM (modeloActual + traza)
 
     Note over Orientador: Paso 6: Decidir recomendación (MAPE-K)
@@ -189,8 +187,8 @@ sequenceDiagram
    - Envía `INFORM` de vuelta al `orientador` con la respuesta, el concepto identificado, las fuentes y si se usó RAG.
 5. **Paso 4 (`informarEstudio`)**: `orientador` determina la clase de enlace AHA previa del concepto (`bueno`, `neutral` o `malo`) y envía `INFORM` a `modelo-estudiante`.
 6. **Paso 5 (`recibirRegistro`)**: `modelo-estudiante` ejecuta su ciclo MAPE-K:
-   - *Analyze/Plan*: propone registrar estudio o duda.
-   - *Execute*: `AlineacionBdis` aplica la regla AHA estricta: si el concepto era `malo` (prerrequisitos incumplidos), fuerza `REGISTRAR_DUDA` (se visita pero no genera conocimiento); si era `bueno` o `neutral`, aplica `REGISTRAR_ESTUDIO` (incorpora los conceptos de `genera`). Actualiza el modelo de usuario y devuelve `INFORM` con el nuevo estado (`modeloActual`).
+   - *Analyze/Plan*: texto determinista que nombra la regla AHA (`Regla AHA: concepto bueno -> REGISTRAR_ESTUDIO|<id>`), sin llamada al LLM.
+   - *Execute*: `AlineacionBdis.decidirRegistro` aplica la regla clásica de AHA!: si el concepto era `malo` (prerrequisitos incumplidos), `REGISTRAR_DUDA` (se visita pero no genera conocimiento); si era `bueno` o `neutral`, `REGISTRAR_ESTUDIO` (incorpora los conceptos de `genera`). Si el mensaje no trae la clase de enlace, se calcula localmente. Actualiza el modelo de usuario y devuelve `INFORM` con el nuevo estado (`modeloActual`).
 7. **Paso 6 (`decidirRecomendacion`)**: `orientador` clasifica todos los conceptos del curso con el modelo actualizado. Verifica que la consulta no haya sido cancelada, ejecuta MAPE-K para elegir la recomendación (`RECOMENDAR_CONCEPTO`, `SUGERIR_PRERREQUISITO` o `RESPONDER`) y `AlineacionBdis` ajusta la acción si el plan propuesto contradice las reglas AHA. Confecciona el JSON de salida y completa el `CompletableFuture`.
 
 ## 5. Concurrencia y tiempos de espera

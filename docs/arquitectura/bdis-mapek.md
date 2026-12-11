@@ -199,15 +199,16 @@ El LLM solo interviene en los rombos de Analyze y Plan (y en la respuesta del tu
 
 Regla común del orientador cuando el plan no vale: (1) si el concepto de la pregunta es `malo`, `SUGERIR_PRERREQUISITO` con el primer faltante cuya clase sea `bueno`; (2) si no, `RECOMENDAR_CONCEPTO` con el primer concepto `bueno` en el orden del dominio; (3) si no hay ninguno, `RESPONDER`.
 
-### Modelo-estudiante (`decidirRegistro`, líneas 112-128)
+### Modelo-estudiante (`decidirRegistro`)
 
-| Skill | Formato | Condición que debe cumplir el plan | Fallback determinista |
-|---|---|---|---|
-| `INFORMAR_MODELO` | `INFORMAR_MODELO` | No pasa por el plan: es una consulta determinista sin LLM ([InformarModeloServer.java](../../agentes/src/main/java/Comportamientos/InformarModeloServer.java)) | No aplica |
-| `REGISTRAR_ESTUDIO` | `REGISTRAR_ESTUDIO\|id` | El id coincide con el concepto estudiado y la clase previa no es `malo` | `REGISTRAR_ESTUDIO` si la clase no era `malo` |
-| `REGISTRAR_DUDA` | `REGISTRAR_DUDA\|id` | El id coincide con el concepto estudiado (se acepta aunque el concepto fuera `bueno`) | `REGISTRAR_DUDA` si la clase era `malo` |
+El registro no pasa por el LLM: `RegistrarEstudioServer` aplica la regla clásica de AHA!, en la que toda lectura de un tema disponible cuenta como estudiada. `analyze` y `plan` producen texto determinista que nombra la regla (por ejemplo `Regla AHA: concepto bueno -> REGISTRAR_ESTUDIO|<id>`) y `execute` ejecuta la decisión de `AlineacionBdis.decidirRegistro(clase, id)`.
 
-`REGISTRAR_ESTUDIO` aplica `genera` del concepto (los conceptos generados pasan a conocidos) y marca el concepto como visitado; `REGISTRAR_DUDA` solo lo marca como visitado ([MotorAdaptacion.java:38-48](../../agentes/src/main/java/Aha/MotorAdaptacion.java)). La regla para conceptos `malo` es una suposición del proyecto, porque el artículo AHA de 1998 no define actualización para lecturas indeseables (feature document, S4 y L4).
+| Clase de enlace | Comando | Efecto |
+|---|---|---|
+| `bueno` o `neutral` | `REGISTRAR_ESTUDIO\|id` | Marca el concepto como visitado y aplica `genera` (los conceptos generados pasan a conocidos) |
+| `malo` | `REGISTRAR_DUDA\|id` | Solo marca el concepto como visitado, sin generar conocimiento |
+
+`INFORMAR_MODELO` tampoco usa LLM ([InformarModeloServer.java](../../agentes/src/main/java/Comportamientos/InformarModeloServer.java)). La clase la informa el orientador en el `INFORM`; si falta o es desconocida, `AlineacionBdis.claseDeRegistro` la calcula localmente con `MotorAdaptacion.clasificar` antes de registrar. `REGISTRAR_ESTUDIO` y `REGISTRAR_DUDA` reutilizan `MotorAdaptacion.registrarEstudio` y `registrarDuda` ([MotorAdaptacion.java](../../agentes/src/main/java/Aha/MotorAdaptacion.java)). La regla para conceptos `malo` es una suposición del proyecto, porque el artículo AHA de 1998 no define actualización para lecturas indeseables (feature document, S4 y L4).
 
 ### Tutor (`decidirConcepto`, líneas 133-147)
 
@@ -235,7 +236,7 @@ Cada agente acumula `EntradaTraza(agent, phase, text)` ([EntradaTraza.java](../.
 4. El gateway devuelve la respuesta de la consulta como cuerpo C1 (ver [sistema.md](sistema.md)); el proxy del gestor la relaya sin cambios.
 5. [parse.ts](../../lib/agents/parse.ts) valida cada paso (agent, phase, text) y [mapek-trace.tsx](../../components/smae/mapek-trace.tsx) lo muestra en un panel plegable "Traza MAPE-K" agrupado por agente, con las etiquetas de fase `Monitorear`, `Analizar`, `Planificar` y `Ejecutar` ([agents-view.ts:31-36](../../lib/ui/agents-view.ts)). [agent-result.tsx](../../components/smae/agent-result.tsx) lo incluye en el resultado de cada consulta.
 
-Orden típico de la traza de una consulta con concepto identificado: orientador `monitor`, modelo-estudiante `monitor` y `execute` (`INFORMAR_MODELO`), tutor `monitor`, `analyze`, `plan` y `execute`, modelo-estudiante `monitor`, `analyze`, `plan` y `execute`, y por último orientador `monitor`, `analyze`, `plan` y `execute`. `EntornoE2ETest` fija la forma (agente, fase, texto) y que aparezcan los tres agentes ([líneas 395-410](../../agentes/src/test/java/EntornoE2ETest.java)).
+Orden típico de la traza de una consulta con concepto identificado: orientador `monitor`, modelo-estudiante `monitor` y `execute` (`INFORMAR_MODELO`), tutor `monitor`, `analyze`, `plan` y `execute`, modelo-estudiante `monitor`, `analyze`, `plan` y `execute` (las dos intermedias con texto de la regla AHA, sin LLM), y por último orientador `monitor`, `analyze`, `plan` y `execute`. `EntornoE2ETest` fija la forma (agente, fase, texto) y que aparezcan los tres agentes ([líneas 395-410](../../agentes/src/test/java/EntornoE2ETest.java)).
 
 ## 7. Ajustes del LLM
 
@@ -258,7 +259,7 @@ Variables de entorno: `LLM_BASE_URL` (por defecto `http://127.0.0.1:8000`), `LLM
 
 **Por qué existe el fallback determinista.** Los modelos pequeños (de 0.8B a 4B parámetros, cuantizados o no) rompen con frecuencia el formato `SKILL|arg`: añaden texto, eligen un id inexistente o devuelven un concepto `malo`. Si el plan del LLM fuera la verdad, un formato roto produciría una recomendación inválida o una actualización incorrecta del modelo del estudiante. Por eso el LLM propone y la Alineación BDIS dispone: el plan solo se ejecuta si cumple las reglas AHA y, si no, una regla determinista produce una decisión equivalente. El servicio sigue respondiendo aunque el LLM esté caído (los tres agentes caen al fallback con `ERROR`).
 
-**Costo de latencia.** Una consulta con concepto identificado hace hasta 7 llamadas al LLM de forma secuencial: 2 del tutor (analyze y plan), 1 del tutor para responder, 2 del modelo-estudiante y 2 del orientador. Sin concepto identificado se omite el paso del modelo-estudiante (5 llamadas). Cada llamada tiene un timeout de 60 s y las consultas se procesan una a una, de modo que el tiempo total depende del vLLM local. Este número sale del código; no hay mediciones de latencia en el repositorio.
+**Costo de latencia.** Una consulta con concepto identificado hace hasta 5 llamadas al LLM de forma secuencial: 2 del tutor (analyze y plan), 1 del tutor para responder y 2 del orientador. El registro del modelo-estudiante es determinista y no llama al LLM (antes sumaba 2 llamadas). Cada llamada tiene un timeout de 60 s y las consultas se procesan una a una, de modo que el tiempo total depende del vLLM local. Este número sale del código; no hay mediciones de latencia en el repositorio.
 
 **Historial acotado.** `SMAE_MAX_HISTORIAL` limita las creencias porque el servicio no termina; sin límite, el prompt crecería con cada consulta y se saturaría el contexto del modelo. También se acota el registro de accesos del modelo de usuario (`ModeloUsuario.MAX_REGISTRO = 20`).
 

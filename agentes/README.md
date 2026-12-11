@@ -83,7 +83,7 @@ Supuesto propio: el artículo de 1998 no define qué ocurre al leer una página 
 
 ## Skills y regla determinista ("Alineación BDIS")
 
-Como en la Parte 5, el LLM propone un comando `SKILL|arg` y EXECUTE lo valida contra las creencias y las reglas AHA. Si el plan no es válido (texto libre, `ERROR`, un id fuera del conjunto permitido), se aplica la regla determinista y se imprime `[agente | Alineación BDIS]`.
+Como en la Parte 5, el LLM propone un comando `SKILL|arg` y EXECUTE lo valida contra las creencias y las reglas AHA. La excepción es el registro de `modelo-estudiante`, que aplica la regla clásica de AHA! sin LLM (concepto `bueno` o `neutral` -> `REGISTRAR_ESTUDIO`; `malo` -> `REGISTRAR_DUDA`). Si el plan no es válido (texto libre, `ERROR`, un id fuera del conjunto permitido), se aplica la regla determinista y se imprime `[agente | Alineación BDIS]`.
 
 | Agente | Skill | Válido si | Regla determinista |
 |--------|-------|-----------|--------------------|
@@ -91,8 +91,8 @@ Como en la Parte 5, el LLM propone un comando `SKILL|arg` y EXECUTE lo valida co
 | orientador | `SUGERIR_PRERREQUISITO\|id` | `id` es un prerrequisito faltante del concepto de la pregunta y es `bueno` | (la misma) |
 | orientador | `RESPONDER` | siempre | (la misma) |
 | modelo-estudiante | `INFORMAR_MODELO` | consulta determinista, sin LLM | — |
-| modelo-estudiante | `REGISTRAR_ESTUDIO\|id` | `id` es el concepto estudiado y no era `malo` | `REGISTRAR_ESTUDIO`, salvo que el concepto fuera `malo`: entonces `REGISTRAR_DUDA` |
-| modelo-estudiante | `REGISTRAR_DUDA\|id` | `id` es el concepto estudiado | (la misma) |
+| modelo-estudiante | `REGISTRAR_ESTUDIO\|id` | Sin LLM: regla AHA, concepto `bueno` o `neutral` | — |
+| modelo-estudiante | `REGISTRAR_DUDA\|id` | Sin LLM: regla AHA, concepto `malo` | — |
 | tutor | `IDENTIFICAR_CONCEPTO\|id` | `id` pertenece al dominio | Coincidencia léxica entre la pregunta y el id o el nombre de cada concepto; ante empate en el puntaje máximo o sin coincidencia devuelve `null` (`concept: null`) |
 
 Si el LLM no responde, el tutor entrega la guía resuelta del curso, los prerrequisitos faltantes y, si hay RAG, fragmentos de los documentos.

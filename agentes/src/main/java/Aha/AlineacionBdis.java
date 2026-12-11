@@ -21,13 +21,12 @@ public final class AlineacionBdis {
     public static final String IDENTIFICAR_CONCEPTO = "IDENTIFICAR_CONCEPTO";
 
     private static final List<String> SKILLS_ORIENTADOR = List.of(RECOMENDAR_CONCEPTO, SUGERIR_PRERREQUISITO, RESPONDER);
-    private static final List<String> SKILLS_REGISTRO = List.of(REGISTRAR_ESTUDIO, REGISTRAR_DUDA);
     private static final List<String> SKILLS_TUTOR = List.of(IDENTIFICAR_CONCEPTO);
 
     /**
      * Decisión ejecutada.
      *
-     * @param ajustada verdadero si el plan del LLM no era válido y se aplicó la regla determinista
+     * @param ajustada verdadero si el plan del LLM no era válido y se aplicó la regla determinista (siempre falso en el registro)
      * @param motivo   explicación en español para la traza
      */
     public record Decision(String skill, String conceptoId, boolean ajustada, String motivo) {
@@ -105,26 +104,31 @@ public final class AlineacionBdis {
     // --- Modelo estudiante (modelo de usuario) ---
 
     /**
-     * REGISTRAR_ESTUDIO|id y REGISTRAR_DUDA|id exigen el id del concepto estudiado; REGISTRAR_ESTUDIO
-     * no se acepta sobre un concepto malo. Regla determinista: REGISTRAR_ESTUDIO salvo que el concepto
-     * fuera malo, en cuyo caso REGISTRAR_DUDA.
+     * Regla clásica de AHA! para el registro, sin LLM: un concepto bueno o neutral cuenta como estudiado
+     * (REGISTRAR_ESTUDIO, aplica 'genera') y uno malo solo se registra como duda (REGISTRAR_DUDA).
      */
-    public static Decision decidirRegistro(String plan, String conceptoId, ClaseEnlace clase) {
-        Optional<ComandoPlan> comando = ComandoPlan.analizar(plan, SKILLS_REGISTRO);
-        if (comando.isPresent() && conceptoId != null && conceptoId.equals(comando.get().argumento())) {
-            String skill = comando.get().skill();
-            if (skill.equals(REGISTRAR_DUDA)) {
-                return new Decision(REGISTRAR_DUDA, conceptoId, false, "Plan del LLM válido: registrar duda sin generar conocimiento.");
-            }
-            if (clase != ClaseEnlace.MALO) {
-                return new Decision(REGISTRAR_ESTUDIO, conceptoId, false, "Plan del LLM válido: el concepto era " + (clase != null ? clase.valor() : "sin clase") + ", se aplica 'genera'.");
-            }
-        }
-        String rechazo = "El plan '" + resumir(plan) + "' no es válido para '" + conceptoId + "' (" + (clase != null ? clase.valor() : "sin clase") + "); ";
+    public static Decision decidirRegistro(ClaseEnlace clase, String conceptoId) {
         if (clase == ClaseEnlace.MALO) {
-            return new Decision(REGISTRAR_DUDA, conceptoId, true, rechazo + "un concepto malo solo se registra como duda.");
+            return new Decision(REGISTRAR_DUDA, conceptoId, false,
+                    "Regla AHA: concepto malo (prerrequisitos sin cumplir), se registra como duda sin generar conocimiento.");
         }
-        return new Decision(REGISTRAR_ESTUDIO, conceptoId, true, rechazo + "se registra el estudio y se aplica 'genera'.");
+        return new Decision(REGISTRAR_ESTUDIO, conceptoId, false,
+                "Regla AHA: concepto " + (clase != null ? clase.valor() : "sin clase") + ", se registra el estudio y se aplica 'genera'.");
+    }
+
+    /**
+     * Clase de enlace para el registro: la que informó el orientador si es válida; si falta o es
+     * desconocida, la clasifica el motor sobre el modelo actual (antes de registrar el estudio).
+     */
+    public static ClaseEnlace claseDeRegistro(String valorRecibido, Concepto concepto, ModeloUsuario modelo, MotorAdaptacion motor) {
+        if (valorRecibido != null) {
+            try {
+                return ClaseEnlace.desdeValor(valorRecibido);
+            } catch (IllegalArgumentException e) {
+                // clase desconocida: se clasifica localmente
+            }
+        }
+        return motor.clasificar(concepto, modelo).clase();
     }
 
     // --- Tutor (modelo de dominio) ---
