@@ -1,0 +1,82 @@
+# smae-ici2241-domain
+Objective: replace the placeholder course "Fundamentos de Programación" with the user's real course, ICI 2241 Programación Avanzada, built from the user's material and mapped in `odd/research/ici2241-course-map.md`.
+Branch: feat/smae-ici2241-domain, stacked on feat/smae-persistence-login-chat at 6e0a61f. Delivery: two work-unit commits (T1 agents, T2 manager and docs); push and pull requests are the user's decision. Test runners: JUnit 5 (`mvn -q -f agentes/pom.xml test`) and node:test (`npm run test:node`).
+
+## Specs
+
+S1. The course domain is ICI 2241. User: "que recuerde no estaba orientado al curso en el que queria en especifico, aqui /home/toge/Descargas/ hay una carpeta llamada contexto curso donde deje clasificado todo el material del curso".
+- A new domain file, `agentes/src/main/resources/dominio/programacion-avanzada-ici2241.json`, replaces `fundamentos-programacion.json` as the shipped default. The old file leaves `src/main`; tests that need a small, stable fixture may keep a copy under `agentes/src/test/resources/`.
+- `curso`: "ICI 2241 Programación Avanzada".
+- `partes`: the six units of the program, in program order:
+  - `unidad-1` "Unidad 1: Introducción"
+  - `unidad-2` "Unidad 2: Clases"
+  - `unidad-3` "Unidad 3: Relaciones"
+  - `unidad-4` "Unidad 4: Interfaces gráficas"
+  - `unidad-5` "Unidad 5: Principios de diseño OO"
+  - `unidad-6` "Unidad 6: Patrones de diseño"
+- `conceptos`: the 22 concepts of section 3 of the course map. Each concept keeps exactly the id, name, unit and prerequisites listed there:
+  - `requiere` is the listed prerequisites joined with `and`;
+  - `genera` is `[id]`, the same pattern as the old domain.
+- `guia` is based on section 4 of the course map: definition, Java example idea, common mistake. It is written for the tutor in neutral Spanish.
+  - Every concept with prerequisites has one conditional fragment `<!-- if <prerequisite> -->…<!-- else -->…<!-- endif -->` over its main prerequisite. The `if` branch connects the topic to the known prerequisite; the `else` branch suggests reviewing it first, as the old `variables` guide did.
+  - Guides stay under 900 characters.
+- The domain loads with the existing `ModeloDominio` validation: no unknown ids, no cycles, every concept in exactly one part.
+
+S2. Decisions accepted by the user on 2026-12-10 ("dale nomas"), as proposed by the coordinator:
+- D1. Parts follow the six units of the program. Prerequisites follow the weekly planning, so GRASP does not require the SOLID principles.
+- D2. `excepciones-java` and `uml-clases-asociaciones` belong to `unidad-3`.
+- D3. Topics without material in the folder are left out for now: Ley de Demeter, LibGDX, persistence, Git, GoF structural patterns and the Joyanes chapters.
+- D4. "Bases Proyectos S1-2026" is treated as valid for this semester.
+
+S3. Concept identification works with the new ids.
+- With `SMAE_TUTOR_IDENTIFICACION=lexica-primero` (the default), `AlineacionBdis.identificarLexico` over the new domain must return the expected concept for each question below. Add them as one parameterized test:
+  - "¿Qué es el bytecode y cómo compilo con javac?" → `plataforma-java-compilacion`
+  - "¿Cómo recorro una matriz?" → `arreglos-matrices`
+  - "¿Para qué sirve this en un constructor?" → `constructores-metodos-this`
+  - "¿Qué diferencia hay entre un ArrayList y un HashMap?" → `colecciones-jcf`
+  - "¿Cómo funciona super en la herencia?" → `herencia-super`
+  - "¿Cuándo uso una interfaz en vez de una clase abstracta?" → `clases-abstractas-interfaces`
+  - "¿Cómo creo mi propia excepción?" → `excepciones-java`
+  - "¿Cómo manejo el evento de un botón en Swing?" → `swing-ventanas-eventos`
+  - "¿Qué dice el principio abierto-cerrado?" → `principio-abierto-cerrado`
+  - "¿Qué es el patrón Information Expert de GRASP?" → `grasp-basicos`
+  - "¿Cómo separo la vista del modelo con MVC?" → `patron-mvc`
+  - "¿Cómo implemento un Singleton?" → `patrones-gof-creacionales`
+  - "¿Para qué sirve el patrón Strategy?" → `patrones-gof-comportamiento`
+- If a question fails, fix it by adjusting concept names, never by changing the lexical algorithm or the expected id. If a question cannot pass that way, report it to the coordinator.
+- A question about a topic outside the course, "¿Cómo se hace una regresión lineal?", returns no concept.
+
+S4. Every reference to the old course follows the new domain.
+- The default domain path in `Entorno` and in `comandos.fish`.
+- The manager fallback in `lib/course/progress.ts` (`DEFAULT_PART_NAMES`, the fallback course name).
+- Tests that use the shipped domain, or that assert ids or names of it, use ICI 2241 ids. Tests of the generic engine (`AnalizadorExpresiones`, `PlantillaGuia`, `ModeloDominio` validation) may keep their own fixtures.
+- Documentation examples in `README.md`, `agentes/README.md`, `docs/operacion.md`, `docs/dominios/agentes.md`, `docs/arquitectura/aha.md` and `docs/arquitectura/bdis-mapek.md`.
+- Final check: `grep -rIn --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=dist --exclude-dir=target --exclude-dir=odd --exclude-dir=.wrangler --exclude-dir=.smae -E "Fundamentos de Programación|fundamentos-programacion" .` finds nothing outside `agentes/src/test/resources/`.
+- Saved student models that refer to old concept ids are pruned at load by the existing S2 rule of `smae-persistence-login-chat`; nothing else migrates them.
+
+S5. Loading the material is documented. `docs/operacion.md` gets a section "Cargar el material del curso". It lists, per unit, the PDFs from `/home/toge/Descargas/Contexto curso/` to upload in `/admin/estudiantes`, following section 5 of the course map:
+- `Ventanas en swing y MVC.pdf` goes to both `unidad-4` and `unidad-6`.
+- The four files in "Informacion del curso" are not uploaded.
+- The section also lists the topics left out by D3.
+
+S6. Checks.
+- `mvn -q -f agentes/pom.xml test`, `npm run lint`, `npm run typecheck`, `npm run build` and `npm run test:node` pass.
+- The S4 grep and the forbidden grep of earlier features both find nothing: `grep -rIn -i -E "fine-?tun|lora|axolotl|terraria|trainer/" --exclude-dir=node_modules --exclude-dir=.git --exclude-dir=odd --exclude-dir=dist --exclude-dir=target --exclude-dir=.sites-runtime .`
+- Test first: S1's domain-load test and S3's question table fail before the new domain exists.
+
+## Tasks
+
+| ID | Specs | Route | Status | Commit |
+|----|-------|-------|--------|--------|
+| T1 | S1, S2, S3, S4 (agents side), S6 | Orca antigravity `claude-opus-5-5-high` (writer) | pending | |
+| T2 | S4 (manager side and docs), S5, S6 | same writer, after T1 | pending | |
+| T3 | all | Orca antigravity `gemini-4-neon-high` (independent auditor) | pending | |
+
+Route evidence: complex work under the user's routing rule (2026-12-10): one writer and one auditor from different model families. Opus runs through Antigravity to spare the Claude usage limit. One writer runs T1 and T2 in sequence because T2 depends on T1's ids.
+Risk: item 1, because persisted student progress on old concept ids is discarded at load; item 6 for the guides, because no test can judge whether a guide's text is correct, so the T3 audit checks them against the course map.
+
+## Log
+
+L1. 2026-12-10, user: "hace rato no trabajo en este proyecto asique estoy algo perdido, primero esta indexado? si no indexalo, segundo que recuerde no estaba orientado al curso en el que queria en especifico, aqui /home/toge/Descargas/ hay una carpeta llamada contexto curso donde deje clasificado todo el material del curso, tambien para las adaptaciones y trabajos establezcamos ciertas cosas, tu eres solo el orquestador, para trabajo simple puedes sonnet, para carga mediana usa un agente de gemini o antigravity carbon y para trabajo mas complejo puedes usar oh un agente opus o uno antigravity neon usando al otro modelo para auditarlo ahi ya es tu decision como orquestador"
+L2. 2026-12-10, parent: a read-only gemini-4-carbon-high worker mapped the 19 PDFs, saved as `odd/research/ici2241-course-map.md`. The coordinator proposed D1-D4, a writer (Opus via Antigravity) and an auditor (Neon).
+L3. 2026-12-10, user: "dale nomas". This accepts D1-D4 and the routing.
