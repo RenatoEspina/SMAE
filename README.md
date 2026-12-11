@@ -28,6 +28,8 @@ npm run dev                # gestor en http://127.0.0.1:3000
 ./comandos.fish material   # carga los PDF de material-curso/<unidad>/ (carpeta ignorada por git); idempotente
 ```
 
+Para acelerar la carga inicial de los PDF calculando sus embeddings en la GPU (pausa vLLM temporalmente y restaura los contenedores a CPU + vLLM al terminar), usa `./comandos.fish material --gpu`.
+
 > [!NOTE]
 > **Conflicto de puerto en Ollama (puerto 11434):**
 > Si el sistema host ya ejecuta un servicio Ollama (por ejemplo, el servicio systemd `ollama.service`), este mantiene ocupado `127.0.0.1:11434`, impidiendo que el contenedor Ollama de Docker compose pueda enlazar el puerto. `./comandos.fish` (`vllm`, `ollama` y `embeddings`) detecta esta colisión y se detiene con error. La solución consiste en detener el servicio host con `sudo systemctl stop ollama` o liberar el puerto 11434 de otra manera antes de ejecutar `./comandos.fish`.

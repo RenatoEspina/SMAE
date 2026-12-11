@@ -72,7 +72,7 @@ Todas las operaciones locales se gestionan mediante [comandos.fish](../comandos.
 | `embeddings [modelo]` | Inicia únicamente el contenedor Ollama y comprueba la inferencia del modelo de embeddings (por defecto `qwen3-embedding:4b`). | Inicia el contenedor `ollama`; descarga el modelo si no existe. | `0` en éxito; `1` ante fallos o timeout. |
 | `agentes` | Compila `agentes/pom.xml`, exporta variables desde `.env.local`, inicia los agentes en segundo plano y espera `GET :8090/health`. | Genera el directorio `.smae/`; crea `.smae/agentes.pid` y `.smae/agentes.log`; inicia proceso Java en segundo plano. | `0` cuando responde 200; `1` si ya están corriendo, falla la compilación o vence el timeout (180 s). |
 | `agentes-stop` | Detiene el proceso Java de agentes registrado en el archivo de estado. | Envía `SIGTERM`, espera hasta 15 s, aplica `SIGKILL` si persiste y remueve `.smae/agentes.pid`. | `0` (incluso si no se encontraban en ejecución). |
-| `material` | Carga en el gestor los PDF de `material-curso/<unidad>/` con su `partId` (ver sección 8). Requiere el gestor en marcha. | Envía `POST /api/admin/documents` por cada PDF nuevo; usa `APP_TOKEN` de `.env.local` sin imprimirlo. | `0` si no hay fallos; `1` si el gestor no responde, rechaza la clave o alguna carga falla. |
+| `material [--gpu]` | Carga en el gestor los PDF de `material-curso/<unidad>/` con su `partId` y reindexa los documentos sin embeddings (ver sección 8). Con `--gpu` calcula los embeddings temporalmente en la GPU. Requiere el gestor en marcha. | Envía `POST /api/admin/documents` por cada PDF pendiente y usa `APP_TOKEN` de `.env.local` sin imprimirlo. Con `--gpu` pausa `vllm` (dejando el chat no disponible durante la carga), recrea `ollama` en GPU mediante [docker-compose.ollama-gpu.yml](../docker-compose.ollama-gpu.yml) y restaura `ollama` a CPU y `vllm` a su estado previo al finalizar o interrumpirse. | `0` si no hay fallos; `1` si el gestor no responde, falta VRAM libre (< 4096 MiB), Ollama no usa la GPU, la clave se rechaza o falla alguna carga; `130` ante `Ctrl + C`. |
 | `agentes-status` | Comprueba si el PID de los agentes sigue activo e imprime la respuesta JSON de `GET :8090/health`. | Ninguno. | `0` si la pasarela responde; `1` si la pasarela no responde o está apagada. |
 | `status` | Muestra el estado de los contenedores (`docker compose ps`), endpoints de inferencia y estado de los agentes. | Ninguno. | `0` (o `1` si Docker no está disponible). |
 | `stop` | Detiene los contenedores de vLLM y Ollama. | Pasa los contenedores a estado detenido. | `0` (o `1` si falla Docker). |
@@ -250,8 +250,22 @@ El dominio por defecto corresponde a **ICI 2241 Programación Avanzada** (`domin
 Con el gestor en marcha (`npm run dev`), carga todo el material con:
 
 ```bash
-./comandos.fish material     # equivale a: npm run material:load
+./comandos.fish material         # indexa con Ollama en CPU (equivale a: npm run material:load)
+./comandos.fish material --gpu   # pausa vLLM, indexa con Ollama en GPU y restaura al terminar
 ```
+
+### Modo acelerado en GPU (`--gpu`)
+
+En el perfil estándar, `ollama` se ejecuta en CPU para reservar los 8 GB de VRAM a `vllm`, por lo que indexar los 16 PDF del curso en CPU toma alrededor de 25 a 30 minutos. Con `./comandos.fish material --gpu` el script acelera esa carga inicial ejecutando en orden:
+
+1. Comprueba que el gestor responda antes de tocar ningún contenedor; si no está accesible, termina de inmediato indicando que se inicie con `npm run dev`.
+2. Registra si el contenedor `vllm` está en ejecución y, de estarlo, lo pausa con `docker compose stop vllm` (nunca lo recrea ni ejecuta `down`, conservando intacto su entorno original). Después comprueba con `nvidia-smi` que haya al menos ~4 GB (`4096 MiB`) de VRAM libre; si otro proceso ocupa la GPU, cancela la operación, restaura el estado previo e informa el motivo.
+3. Recrea `ollama` con acceso a la GPU añadiendo [docker-compose.ollama-gpu.yml](../docker-compose.ollama-gpu.yml), espera su estado saludable, verifica el modelo de embeddings y confirma con `ollama ps` que realmente se ejecute en la GPU (si quedara en CPU, falla de forma explícita en lugar de continuar en CPU).
+4. Ejecuta el mismo cargador idempotente que `./comandos.fish material`.
+5. **Restauración garantizada:** incluso si falla una subida o se interrumpe con `Ctrl + C`, vuelve a recrear `ollama` solo con [docker-compose.yml](../docker-compose.yml) (en CPU) esperando su healthcheck, vuelve a iniciar con `start` el contenedor `vllm` si estaba activo antes esperando `/health`, e imprime la duración de la carga.
+
+- **Disponibilidad del chat:** mientras `./comandos.fish material --gpu` está en curso, el chat estudiantil y las pruebas generativas de `/admin` no están disponibles porque `vllm` permanece detenido para ceder la VRAM a `ollama`.
+- **Compatibilidad de vectores:** los embeddings calculados en GPU son compatibles con las consultas posteriores en CPU, ya que ambos modos ejecutan exactamente el mismo modelo (`qwen3-embedding:4b`).
 
 El comando envía cada PDF a `POST /api/admin/documents` con el `partId` de su carpeta, de modo que el tutor solo recupera de la unidad que corresponde al concepto consultado. Funciona así:
 
