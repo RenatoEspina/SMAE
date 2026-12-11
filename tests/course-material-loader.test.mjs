@@ -20,8 +20,15 @@ async function readBody(request) {
   return Buffer.concat(parts);
 }
 
-async function startMock({ existing = [], failFile = null, authStatus = null, parts = ["unidad-1", "unidad-2"] } = {}) {
+async function startMock({
+  existing = [],
+  failFile = null,
+  authStatus = null,
+  parts = ["unidad-1", "unidad-2"],
+  embeddingsEnabled,
+} = {}) {
   const uploads = [];
+  const deletes = [];
   const seenAuth = [];
   const server = createServer(async (request, response) => {
     seenAuth.push(request.headers.authorization ?? "");
@@ -34,7 +41,14 @@ async function startMock({ existing = [], failFile = null, authStatus = null, pa
       return json(200, { course: "x", parts: parts.map((id) => ({ id })) });
     }
     if (request.url === "/api/admin/documents" && request.method === "GET") {
-      return json(200, { documents: existing });
+      return json(200, {
+        documents: existing,
+        ...(embeddingsEnabled === undefined ? {} : { embeddingsEnabled }),
+      });
+    }
+    if (request.method === "DELETE" && request.url?.startsWith("/api/admin/documents/")) {
+      deletes.push(decodeURIComponent(request.url.split("/").pop()));
+      return json(200, { ok: true });
     }
     if (request.url === "/api/admin/documents" && request.method === "POST") {
       const raw = await readBody(request);
@@ -52,6 +66,7 @@ async function startMock({ existing = [], failFile = null, authStatus = null, pa
   return {
     url: `http://127.0.0.1:${port}`,
     uploads,
+    deletes,
     seenAuth,
     close: () => new Promise((resolve) => server.close(resolve)),
   };
@@ -120,6 +135,52 @@ describe("course material loader", () => {
       mock.uploads.map((u) => `${u.partId}/${u.fileName}`).sort(),
       ["unidad-2/b.pdf", "unidad-2/c.pdf"],
     );
+  });
+
+  test("deletes and re-uploads a stored document that has no embeddings", async () => {
+    const mock = await startMock({
+      embeddingsEnabled: true,
+      existing: [
+        { id: "id-a", name: "a.pdf", partId: "unidad-1", embeddingModel: null },
+        { id: "id-b", name: "b.pdf", partId: "unidad-2", embeddingModel: "qwen3-embedding:4b" },
+        { id: "id-c", name: "c.pdf", partId: "unidad-2", embeddingModel: "qwen3-embedding:4b" },
+      ],
+    });
+    const result = await run(mock);
+    await mock.close();
+    assert.equal(result.code, 0);
+    assert.deepEqual(mock.deletes, ["id-a"]);
+    assert.deepEqual(mock.uploads, [{ partId: "unidad-1", fileName: "a.pdf" }]);
+    assert.match(result.out, /reindexado: unidad-1\/a\.pdf/);
+    assert.match(result.out, /omitido \(ya cargado\): unidad-2\/b\.pdf/);
+    assert.match(result.out, /1 reindexados/);
+  });
+
+  test("does not reindex when the server reports embeddings disabled", async () => {
+    const mock = await startMock({
+      embeddingsEnabled: false,
+      existing: [
+        { id: "id-a", name: "a.pdf", partId: "unidad-1", embeddingModel: null },
+        { id: "id-b", name: "b.pdf", partId: "unidad-2", embeddingModel: null },
+        { id: "id-c", name: "c.pdf", partId: "unidad-2", embeddingModel: null },
+      ],
+    });
+    const result = await run(mock);
+    await mock.close();
+    assert.equal(result.code, 0);
+    assert.deepEqual(mock.deletes, []);
+    assert.deepEqual(mock.uploads, []);
+    assert.match(result.out, /embeddings (están )?desactivados/i);
+  });
+
+  test("a document without a known embeddings flag from an older server is skipped", async () => {
+    const mock = await startMock({
+      existing: [{ id: "id-a", name: "a.pdf", partId: "unidad-1" }],
+    });
+    const result = await run(mock);
+    await mock.close();
+    assert.deepEqual(mock.deletes, []);
+    assert.ok(!mock.uploads.some((u) => u.fileName === "a.pdf"));
   });
 
   test("a failed upload is reported with the server message and exits non-zero", async () => {

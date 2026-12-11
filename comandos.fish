@@ -500,7 +500,7 @@ function show_help
     echo "  agentes              Compila e inicia en segundo plano los agentes JADE."
     echo "  agentes-stop         Detiene los agentes."
     echo "  agentes-status       Muestra el PID y el estado del gateway de agentes."
-    echo "  material             Carga en el gestor los PDF de material-curso/<unidad>/ (requiere npm run dev)."
+    echo "  material             Carga en el gestor los PDF de material-curso/<unidad>/ y reindexa los que quedaron sin embeddings (requiere npm run dev)."
     echo "  status               Muestra los contenedores, sus endpoints y los agentes."
     echo "  stop                 Detiene vLLM y Ollama."
     echo "  down                 Elimina los contenedores; los modelos descargados se conservan."

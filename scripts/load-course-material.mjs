@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Uploads the course PDFs in material-curso/<partId>/ to the running manager.
-// Idempotent: files already stored with the same name and partId are skipped.
+// Idempotent: files already stored with the same name and partId are skipped,
+// except documents stored without embeddings, which are deleted and uploaded again.
 import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -81,11 +82,12 @@ export async function loadCourseMaterial({
       return 1;
     }
     const listed = await listing.json();
-    const stored = new Set(
-      (Array.isArray(listed?.documents) ? listed.documents : []).map((doc) => `${doc.partId}\u0000${doc.name}`),
+    const storedDocs = new Map(
+      (Array.isArray(listed?.documents) ? listed.documents : []).map((doc) => [`${doc.partId}\u0000${doc.name}`, doc]),
     );
+    const embeddingsDisabled = listed?.embeddingsEnabled === false;
 
-    const totals = { uploaded: 0, skipped: 0, failed: 0 };
+    const totals = { uploaded: 0, reindexed: 0, skipped: 0, failed: 0 };
     for (const folder of folders) {
       if (!isPart(folder)) {
         say(`Carpeta omitida (no es una unidad del curso): ${folder}`);
@@ -96,10 +98,31 @@ export async function loadCourseMaterial({
         .sort();
       for (const name of files) {
         const label = `${folder}/${name}`;
-        if (stored.has(`${folder}\u0000${name}`)) {
-          totals.skipped += 1;
-          say(`omitido (ya cargado): ${label}`);
-          continue;
+        const existing = storedDocs.get(`${folder}\u0000${name}`);
+        let reindexing = false;
+        if (existing) {
+          // Only an explicit null means "stored without embeddings"; older servers omit the field.
+          const lacksEmbeddings = existing.embeddingModel === null;
+          if (lacksEmbeddings && embeddingsDisabled) {
+            totals.skipped += 1;
+            say(`omitido (sin embeddings; los embeddings están desactivados en el gestor): ${label}`);
+            continue;
+          }
+          if (!lacksEmbeddings || typeof existing.id !== "string") {
+            totals.skipped += 1;
+            say(`omitido (ya cargado): ${label}`);
+            continue;
+          }
+          const removal = await request(fetchImpl, `${base}/api/admin/documents/${encodeURIComponent(existing.id)}`, {
+            method: "DELETE",
+            headers,
+          });
+          if (!removal.ok) {
+            totals.failed += 1;
+            complain(`fallido: ${label}: no se pudo eliminar el documento sin embeddings: ${await errorMessage(removal)}`);
+            continue;
+          }
+          reindexing = true;
         }
         const bytes = await readFile(path.join(materialDir, folder, name));
         const form = new FormData();
@@ -111,8 +134,13 @@ export async function loadCourseMaterial({
           body: form,
         });
         if (response.ok) {
-          totals.uploaded += 1;
-          say(`cargado: ${label}`);
+          if (reindexing) {
+            totals.reindexed += 1;
+            say(`reindexado: ${label}`);
+          } else {
+            totals.uploaded += 1;
+            say(`cargado: ${label}`);
+          }
         } else {
           totals.failed += 1;
           complain(`fallido: ${label}: ${await errorMessage(response)}`);
@@ -120,7 +148,7 @@ export async function loadCourseMaterial({
       }
     }
 
-    say(`Resumen: ${totals.uploaded} cargados, ${totals.skipped} omitidos, ${totals.failed} fallidos.`);
+    say(`Resumen: ${totals.uploaded} cargados, ${totals.reindexed} reindexados, ${totals.skipped} omitidos, ${totals.failed} fallidos.`);
     return totals.failed > 0 ? 1 : 0;
   } catch (error) {
     if (error instanceof AuthError) {

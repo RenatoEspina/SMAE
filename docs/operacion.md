@@ -47,7 +47,7 @@ flowchart TD
    - Sondea la pasarela HTTP en `http://127.0.0.1:8090/health` (tiempo límite: 180 s) hasta comprobar el registro satisfactorio de los agentes.
 
 4. **Material del curso (una vez, o al añadir PDF):** `./comandos.fish material`
-   - Con el gestor activo, sube los PDF de `material-curso/<unidad>/` a su unidad; es idempotente (sección 8).
+   - Con el gestor activo, sube los PDF de `material-curso/<unidad>/` a su unidad; es idempotente y reindexa los que quedaron sin embeddings (sección 8).
 
 ### Secuencia de parada
 
@@ -256,6 +256,8 @@ Con el gestor en marcha (`npm run dev`), carga todo el material con:
 El comando envía cada PDF a `POST /api/admin/documents` con el `partId` de su carpeta, de modo que el tutor solo recupera de la unidad que corresponde al concepto consultado. Funciona así:
 
 - **Idempotente:** antes de subir consulta `GET /api/admin/documents` y omite los archivos ya almacenados con el mismo nombre y `partId`. Se puede ejecutar de nuevo sin duplicar nada.
+- **Reindexado:** si un documento quedó almacenado sin embeddings (por ejemplo, porque el proveedor tardó más que `EMBEDDING_TIMEOUT_MS` en un lote), el comando lo elimina con `DELETE /api/admin/documents/<id>` y lo sube de nuevo, e informa `reindexado: <unidad>/<archivo>`. Los documentos que ya tienen embeddings se siguen omitiendo. Si el gestor tiene `EMBEDDING_ENABLED=false`, los documentos sin embeddings se informan y se omiten, para no reindexar en vano. `GET /api/admin/documents` expone `embeddingModel` (nulo si no hay embeddings) y `embeddingsEnabled`.
+- **Tiempo límite por lote:** `EMBEDDING_TIMEOUT_MS` se aplica a cada lote de `EMBEDDING_BATCH_SIZE` fragmentos y no al PDF completo, de modo que un PDF largo puede tardar más que ese valor en total sin perder los embeddings.
 - **Informe por archivo:** muestra `cargado`, `omitido` o `fallido` (con el mensaje del servidor) y un resumen final. Termina con código distinto de cero si alguna carga falla.
 - **Solo unidades:** únicamente se cargan las carpetas que son partes del curso (se consultan en `/api/admin/course`; si no están disponibles, se acepta el patrón `unidad-N` y el servidor valida). Las demás carpetas se informan como omitidas.
 - **Autenticación:** `comandos.fish` toma `APP_TOKEN` de `.env.local` (o del entorno) y lo envía como `Authorization: Bearer`; nunca lo imprime. Si el gestor responde 401 o 403, revisa `APP_TOKEN` en `.env.local`.

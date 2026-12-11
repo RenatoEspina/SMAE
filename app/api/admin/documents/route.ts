@@ -1,5 +1,6 @@
 import { AgentsGatewayError, getDomain } from "@/lib/agents/client";
 import { PART_ID_PATTERN } from "@/lib/course";
+import { getEmbeddingConfig } from "@/lib/embeddings";
 import {
   addDocument,
   getDocumentConfig,
@@ -40,6 +41,7 @@ export async function GET(request: Request) {
   const summaries = await listDocuments(COURSE_WORKSPACE_ID);
   const responseBody: CourseDocumentListResponse = {
     documents: summaries.map(toCourseDocument),
+    embeddingsEnabled: getEmbeddingConfig().enabled,
   };
   return Response.json(responseBody, { status: 200 });
 }
