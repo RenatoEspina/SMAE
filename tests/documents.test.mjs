@@ -52,7 +52,7 @@ test("RAG recupera el fragmento relevante y CAG reutiliza su caché", async () =
     }],
   };
 
-  addDocument(workspaceId, document);
+  await addDocument(workspaceId, document);
 
   const rag = await buildKnowledgeContext(workspaceId, "rag", "¿Qué conserva la memoria caché?", [documentId]);
   assert.equal(rag?.mode, "rag");
@@ -90,7 +90,7 @@ test("RAG combina embeddings con búsqueda léxica", async () => {
   };
 
   try {
-    addDocument(workspaceId, {
+    await addDocument(workspaceId, {
       id: documentId,
       name: "semantica.pdf",
       sizeBytes: 500,
@@ -163,7 +163,7 @@ test("RAG conserva un candidato semántico sin coincidencias léxicas", async ()
   };
 
   try {
-    addDocument(workspaceId, {
+    await addDocument(workspaceId, {
       id: documentId,
       name: "distractores.pdf",
       sizeBytes: 500,
@@ -265,7 +265,7 @@ test("RAG conserva el fallback léxico si la configuración semántica es invál
   };
 
   try {
-    addDocument(workspaceId, {
+    await addDocument(workspaceId, {
       id: documentId,
       name: "fallback.pdf",
       sizeBytes: 500,
@@ -304,5 +304,59 @@ test("RAG conserva el fallback léxico si la configuración semántica es invál
     else process.env.EMBEDDING_ENABLED = previousEmbeddingEnvironment.enabled;
     if (previousEmbeddingEnvironment.provider === undefined) delete process.env.EMBEDDING_PROVIDER;
     else process.env.EMBEDDING_PROVIDER = previousEmbeddingEnvironment.provider;
+  }
+});
+
+test("RAG_MAX_DOCUMENTS defaults to 30 (allowing 16 course uploads), stays capped at 50 and can be overridden", async () => {
+  const { getDocumentConfig } = await vite.ssrLoadModule("/lib/documents/config.ts");
+  const { addDocument, listDocuments } = await vite.ssrLoadModule("/lib/documents/store.ts");
+  const previousMaxDocuments = process.env.RAG_MAX_DOCUMENTS;
+
+  const makeDoc = (index) => {
+    const id = crypto.randomUUID();
+    return {
+      id,
+      name: `curso-${index}.pdf`,
+      sizeBytes: 300,
+      pages: 1,
+      characters: 60,
+      createdAt: Date.now() + index,
+      chunks: [{
+        id: `${id}-0`,
+        documentId: id,
+        documentName: `curso-${index}.pdf`,
+        page: 1,
+        index: 0,
+        text: `Contenido del documento ${index} del curso ICI 2241.`,
+      }],
+    };
+  };
+
+  try {
+    delete process.env.RAG_MAX_DOCUMENTS;
+    assert.equal(getDocumentConfig().maxDocuments, 30);
+
+    const workspaceId = crypto.randomUUID();
+    for (let i = 1; i <= 16; i += 1) {
+      await addDocument(workspaceId, makeDoc(i));
+    }
+    const stored = await listDocuments(workspaceId);
+    assert.equal(stored.length, 16);
+
+    process.env.RAG_MAX_DOCUMENTS = "2";
+    assert.equal(getDocumentConfig().maxDocuments, 2);
+    const cappedWorkspace = crypto.randomUUID();
+    await addDocument(cappedWorkspace, makeDoc(1));
+    await addDocument(cappedWorkspace, makeDoc(2));
+    await assert.rejects(
+      () => addDocument(cappedWorkspace, makeDoc(3)),
+      /límite|documentos/i,
+    );
+
+    process.env.RAG_MAX_DOCUMENTS = "999";
+    assert.equal(getDocumentConfig().maxDocuments, 50);
+  } finally {
+    if (previousMaxDocuments === undefined) delete process.env.RAG_MAX_DOCUMENTS;
+    else process.env.RAG_MAX_DOCUMENTS = previousMaxDocuments;
   }
 });

@@ -1,7 +1,7 @@
 import vinext from "vinext";
 import { defineConfig } from "vite";
 import hostingConfig from "./.openai/hosting.json";
-import { resolveDevServerAddress } from "./build/dev-server-address";
+import { resolveAllowedHosts, resolveDevServerAddress } from "./build/dev-server-address";
 import { sites } from "./build/sites-vite-plugin";
 
 const SITE_CREATOR_PLACEHOLDER_DATABASE_ID =
@@ -44,16 +44,15 @@ export default defineConfig(async ({ mode }) => {
   // Wrangler snapshots its log path while the Cloudflare plugin is imported.
   const { cloudflare } = await import("@cloudflare/vite-plugin");
   const { host, port } = resolveDevServerAddress(mode, process.cwd());
+  // Public tunnel domains live in ALLOWED_HOSTS (.env.local), never in this file.
+  const allowedHosts = resolveAllowedHosts(mode, process.cwd());
 
   return {
     server: {
       host,
       port,
       strictPort: true,
-      allowedHosts: [
-        "terminal.local",
-        "llmtest.kokorosoft.cl",
-      ],
+      allowedHosts: ["terminal.local", ...allowedHosts],
       ...(isCodexSeatbeltSandbox
         ? { watch: { useFsEvents: false, usePolling: true } }
         : {}),

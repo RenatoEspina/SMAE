@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test, { after } from "node:test";
@@ -20,6 +20,7 @@ after(async () => vite.close());
 const MANAGED_ENV = [
   "HOST",
   "PORT",
+  "ALLOWED_HOSTS",
   "APP_TOKEN",
   "LLM_PROVIDER",
   "LLM_BASE_URL",
@@ -89,6 +90,39 @@ test("sin configuración el servidor de desarrollo conserva 127.0.0.1:3000", asy
   await withEnv({}, async () => {
     assert.deepEqual(resolveDevServerAddress("development", dir), { host: "127.0.0.1", port: 3000 });
   });
+});
+
+test("ALLOWED_HOSTS de .env.local llega como lista sin espacios, vacíos ni duplicados", async () => {
+  const { resolveAllowedHosts } = await vite.ssrLoadModule("/build/dev-server-address.ts");
+  const dir = await envDir("ALLOWED_HOSTS= llmtest.example.org , otro.example.org,,llmtest.example.org\n");
+  await withEnv({}, async () => {
+    assert.deepEqual(resolveAllowedHosts("development", dir), ["llmtest.example.org", "otro.example.org"]);
+  });
+});
+
+test("ALLOWED_HOSTS del proceso tiene prioridad sobre .env.local", async () => {
+  const { resolveAllowedHosts } = await vite.ssrLoadModule("/build/dev-server-address.ts");
+  const dir = await envDir("ALLOWED_HOSTS=desde-archivo.example.org\n");
+  await withEnv({ ALLOWED_HOSTS: "desde-proceso.example.org" }, async () => {
+    assert.deepEqual(resolveAllowedHosts("development", dir), ["desde-proceso.example.org"]);
+  });
+});
+
+test("sin ALLOWED_HOSTS o con el valor vacío no se agregan hostnames", async () => {
+  const { resolveAllowedHosts } = await vite.ssrLoadModule("/build/dev-server-address.ts");
+  const empty = await envDir("ALLOWED_HOSTS=\n");
+  const missing = await mkdtemp(path.join(tmpdir(), "llm-bridge-env-"));
+  await withEnv({}, async () => {
+    assert.deepEqual(resolveAllowedHosts("development", empty), []);
+    assert.deepEqual(resolveAllowedHosts("development", missing), []);
+  });
+});
+
+test("vite.config.ts toma los hostnames del entorno y no fija dominios públicos", async () => {
+  const config = await readFile(new URL("../vite.config.ts", import.meta.url), "utf8");
+  assert.match(config, /resolveAllowedHosts\(mode, process\.cwd\(\)\)/);
+  assert.match(config, /allowedHosts: \["terminal\.local", \.\.\.allowedHosts\]/);
+  assert.doesNotMatch(config, /kokorosoft/);
 });
 
 test("HOST= y PORT= vacíos en .env.local conservan 127.0.0.1:3000", async () => {
@@ -208,35 +242,9 @@ test("la etiqueta distingue embeddings habilitados de disponibles", async () => 
   assert.equal(embeddingStatusLabel(true, false), "embeddings no disponibles");
 });
 
-test("RAG o CAG sin documentos seleccionados piden seleccionar uno", async () => {
-  const { knowledgeHint } = await vite.ssrLoadModule("/lib/ui/knowledge-status.ts");
-  assert.equal(
-    knowledgeHint("rag", 0),
-    "Selecciona al menos un documento para usar RAG. Mientras tanto, el chat responderá sin consultar los PDF.",
-  );
-  assert.equal(
-    knowledgeHint("cag", 0),
-    "Selecciona al menos un documento para usar CAG. Mientras tanto, el chat responderá sin consultar los PDF.",
-  );
-});
-
-test("las pistas de modo existentes se conservan con documentos seleccionados", async () => {
-  const { knowledgeHint } = await vite.ssrLoadModule("/lib/ui/knowledge-status.ts");
-  assert.equal(
-    knowledgeHint("rag", 1),
-    "RAG combina embeddings semánticos y coincidencia léxica para recuperar los fragmentos más relacionados.",
-  );
-  assert.equal(
-    knowledgeHint("cag", 2),
-    "CAG reutiliza el contexto documental en orden y lo trunca si supera el límite configurado.",
-  );
-  assert.equal(knowledgeHint("none", 0), "El chat responderá sin consultar los PDF.");
-});
-
-test("page.tsx usa la etiqueta y la pista centralizadas", async () => {
+test("el estado de /admin usa la etiqueta centralizada de embeddings", async () => {
   const { readFile } = await import("node:fs/promises");
-  const page = await readFile(path.join(root, "app/page.tsx"), "utf8");
-  assert.match(page, /embeddingStatusLabel\(/);
-  assert.match(page, /knowledgeHint\(knowledgeMode, selectedDocumentIds\.length\)/);
-  assert.doesNotMatch(page, /embeddings \{config\?\.embedding\.enabled \? "activos"/);
+  const cards = await readFile(path.join(root, "components/admin/status-cards.tsx"), "utf8");
+  assert.match(cards, /embeddingStatusLabel\(/);
+  assert.doesNotMatch(cards, /embeddings \{config\?\.embedding\.enabled \? "activos"/);
 });

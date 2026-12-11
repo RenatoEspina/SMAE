@@ -1,73 +1,141 @@
-# LLM Bridge Chat
+# SMAE — Gestor de vLLM y agentes de apoyo estudiantil
 
-Aplicación local-first para conversar con un LLM alojado en el computador del usuario. El navegador llama únicamente al gateway propio; el gateway se comunica con el engine de inferencia y mantiene URLs y claves fuera del cliente.
+SMAE (Sistema Multi-Agente de apoyo Estudiantil) ayuda a estudiantes a resolver dudas de un curso. Tres agentes JADE identifican el concepto de cada pregunta, revisan el progreso del estudiante y le recomiendan qué estudiar, siguiendo la arquitectura AHA! de De Bra y Calvi. Un gestor web local sirve el LLM con vLLM, indexa los PDF del curso (RAG) y ofrece la interfaz.
 
-El perfil principal del proyecto es:
+Todo corre en el computador del usuario: el navegador solo habla con el gestor, y el gestor mantiene las URLs y las claves de vLLM, Ollama y los agentes fuera del cliente.
 
-- **Generación:** vLLM.
-- **Embeddings:** Ollama en CPU con `qwen3-embedding:4b`.
-- **Documentos:** PDF con RAG híbrido o CAG.
-- **Fine-tuning:** SFT + QLoRA con adaptadores LoRA cargados dinámicamente en vLLM.
-- **Exposición remota:** Cloudflare Tunnel apuntando al gateway, nunca directamente a vLLM/Ollama.
+| Pieza | Tecnología | Puerto (loopback) |
+|-------|------------|-------------------|
+| Gestor web y API | Next.js sobre vinext/Vite | `3000` |
+| Generación | vLLM con `Qwen/Qwen3.5-0.8B` | `8000` |
+| Embeddings | Ollama en CPU con `qwen3-embedding:4b` | `11434` |
+| Agentes | JADE + gateway HTTP del JDK (`agentes/`) | `8090` (JADE en `1099`) |
 
-Las decisiones deliberadamente diferidas están registradas en [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md).
+Esta versión incluye solo el módulo documental (RAG/CAG) del gestor. Las decisiones deliberadamente diferidas están en [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md).
+
+La documentación completa (arquitecturas AHA y BDIS + MAPE-K, dominios del código y operación) está en [`docs/README.md`](docs/README.md).
+
+## Inicio rápido
+
+Requisitos: Linux, Node.js `>=22.13.0`, Docker con NVIDIA Container Toolkit, un JDK y Maven (`java`, `mvn`) para los agentes, `fish`, `curl`, `flock` y GNU `timeout`.
+
+```bash
+cp .env.example .env.local
+npm ci
+./comandos.fish vllm       # Ollama (embeddings) + vLLM; sincroniza LLM_MODEL en .env.local
+npm run dev                # gestor en http://127.0.0.1:3000
+./comandos.fish agentes    # compila e inicia los agentes; espera GET /health
+```
+
+> [!NOTE]
+> **Conflicto de puerto en Ollama (puerto 11434):**
+> Si el sistema host ya ejecuta un servicio Ollama (por ejemplo, el servicio systemd `ollama.service`), este mantiene ocupado `127.0.0.1:11434`, impidiendo que el contenedor Ollama de Docker compose pueda enlazar el puerto. `./comandos.fish` (`vllm`, `ollama` y `embeddings`) detecta esta colisión y se detiene con error. La solución consiste en detener el servicio host con `sudo systemctl stop ollama` o liberar el puerto 11434 de otra manera antes de ejecutar `./comandos.fish`.
+
+Abre `http://127.0.0.1:3000` para ingresar al chat estudiantil iniciando sesión con un RUT de prueba (por ejemplo `11.111.111-1`), o abre `http://127.0.0.1:3000/admin` y `http://127.0.0.1:3000/admin/estudiantes` para administrar el modelo, los agentes, los estudiantes y los PDF de cada parte del curso.
+
+Para comprobar que todo responde:
+
+```fish
+./comandos.fish status          # contenedores, endpoints y agentes
+./comandos.fish agentes-status  # PID de los agentes y cuerpo de GET /health
+```
 
 ## Arquitectura
 
 ```text
 Navegador
    │
-   ▼
-Gateway web :3000
-   ├── /api/chat ───────────────► vLLM :8000
-   ├── /api/documents
-   │      ├── extracción PDF
-   │      ├── chunking multipágina
-   │      └── embeddings ───────► Ollama :11434
-   └── RAG / CAG
+   ├── / (estudiante, cookie smae_session)
+   │     ├── /api/session
+   │     ├── /api/student/consulta ───────────► Gateway de agentes :8090 (C1)
+   │     └── /api/student/progress ───────────► GET /dominio + /estudiantes/{rut}/modelo
+   │
+   └── /admin y /admin/estudiantes (administración, Bearer APP_TOKEN)
+         ├── /api/chat ───────────────────────► vLLM :8000
+         ├── /api/agents/consulta ────────────► POST :8090/consultas (C3 → C1)
+         ├── /api/admin/students, /course, /knowledge
+         └── /api/admin/documents ────────────► Ollama :11434 (embeddings)
+                                                  ▲
+   tutor (JADE) ──► POST /api/rag/search (C2) ────┘
 ```
 
-La GUI administrativa de fine-tuning es un proceso separado que solo escucha en loopback:
+Cada agente corresponde a un modelo de AHA! y conserva la estructura de creencias BDIS y el ciclo MAPE-K (monitorear, analizar, planificar, ejecutar):
 
-```text
-Navegador local ─► trainer/gui_server.py :3031
-                      ├── datasets
-                      ├── trainer QLoRA
-                      ├── Docker/vLLM
-                      └── load/unload LoRA
-```
+| Agente | Modelo AHA! | Qué hace |
+|--------|-------------|----------|
+| `orientador` | Motor de adaptación | Recibe la consulta, coordina a los otros dos, clasifica cada concepto (`bueno`, `neutral`, `malo`) y decide la recomendación. |
+| `modelo-estudiante` | Modelo de usuario | Guarda por estudiante qué conceptos conoce y cuáles estudió, y registra cada estudio o duda. |
+| `tutor` | Modelo de dominio + RAG | Identifica el concepto y su parte del curso, recupera fragmentos de los PDF con `/api/rag/search` y redacta la respuesta adaptada. |
 
-## Requisitos
+El detalle del mapeo AHA!, del dominio del curso y de las creencias BDIS está en [`agentes/README.md`](agentes/README.md).
 
-- Node.js `>=22.13.0`
-- Linux
-- Docker + NVIDIA Container Toolkit para el flujo actual de vLLM
-- `curl`, `flock` y GNU `timeout`
-- Python para fine-tuning
+## Interfaces web (GUIs)
 
-## Inicio rápido
+La aplicación se divide en tres interfaces con paleta blanca y azul. El detalle de pantallas, componentes y navegación se documenta en [`docs/interfaz.md`](docs/interfaz.md):
 
-```bash
-cp .env.example .env.local
-npm ci
-./comandos.fish vllm
-npm run dev
-```
+| Ruta | Audiencia | Autenticación | Qué ofrece |
+|------|-----------|---------------|------------|
+| `/` | Estudiante | Sesión por RUT (cookie `HttpOnly` `smae_session`) y PIN opcional | Chat de estudio con historial persistente, memoria conversacional, formato Markdown, respuesta adaptada, fuentes documentales desplegables, siguiente tema recomendado y panel «Tu progreso» por parte del curso (`Recomendado`, `Estudiado`, `Bloqueado`). No incluye chat libre ni expone nombres de agentes, acciones internas ni trazas MAPE-K. |
+| `/admin` | Administración técnica | `APP_TOKEN` (`Authorization: Bearer`) | Estado de vLLM, embeddings, gateway de agentes y estructura del curso; comandos operativos (`./comandos.fish …`); cuadro para probar el modelo (`/api/chat`) y cuadro para probar consultas a los agentes (`/api/agents/consulta`) con su traza MAPE-K completa. |
+| `/admin/estudiantes` | Administración académica | `APP_TOKEN` (`Authorization: Bearer`) | Gestión de estudiantes (listar, crear, importar CSV, editar, asignar o quitar PIN, activar/desactivar y eliminar), consulta y reinicio del progreso por parte, carga y eliminación de PDF asignados a partes del curso (`smae-curso-principal`) y selector de estrategia documental (`rag` o `cag`). |
 
-Abre:
+Estudiantes de prueba precargados cuando la tabla `students` está vacía:
+- `11.111.111-1` — Estudiante Demo (activo)
+- `20.456.789-1` — Camila Rojas Soto (activo)
+- `19.876.543-0` — Matías González Pérez (activo)
+- `21.345.678-4` — Valentina Muñoz Díaz (activo)
+- `18.765.432-7` — Benjamín Silva Torres (activo)
+- `22.333.444-K` — Inactivo Prueba (`active: false`)
 
-```text
-http://127.0.0.1:3000
-```
+> [!WARNING]
+> **El RUT por sí solo es una credencial débil:**
+> Los números de RUT no son secretos. Este esquema de inicio de sesión solo con RUT está diseñado para pruebas y entornos controlados de laboratorio. Antes de exponer el sistema a una red abierta o entorno productivo, debe complementarse con una contraseña, código temporal (OTP) o proveedor de identidad institucional.
 
-El comando `./comandos.fish vllm` inicia:
+## Endpoints de integración
 
-1. Ollama para embeddings;
-2. descarga/verifica `qwen3-embedding:4b`;
-3. inicia vLLM;
-4. espera sus health checks.
+| Contrato / Grupo | Endpoint | Resumen |
+|------------------|----------|---------|
+| C1 | `GET :8090/health` (agentes) | `200` con los tres agentes y el dominio; `503` mientras alguno no está registrado. |
+| C1 | `GET :8090/dominio` (agentes) | `200` con `{course, parts: [{id, name, concepts: [{id, name}]}]}`. |
+| C1 | `GET :8090/estudiantes/{studentId}/modelo` (agentes) | `200` con el modelo AHA del estudiante (`concepts` con `partId`, `known`, `visited`, `log`); `400` si el id no es válido, `503` si los agentes no están listos. |
+| C1 | `DELETE :8090/estudiantes/{studentId}/modelo` (agentes) | `200` con `{studentId, reset: true}` tras reiniciar el modelo del estudiante de forma serializada en el agente. |
+| C1 | `POST :8090/consultas` (agentes) | `{studentId, question, workspaceId, documentIds}` → respuesta, concepto (con `partId`), acción, recomendación, mapa de conceptos (con `partId`), fuentes, `ragUsed`, traza y número de consulta. |
+| C2 | `POST /api/rag/search` (gestor) | Requiere `x-workspace-id` y, con `APP_TOKEN`, `Authorization: Bearer`. `{query, partId?, documentIds?}` → `{context, sources, embeddingUsed, truncated, strategy, scope, partId}`. Si `partId` tiene documentos en esa parte, consulta solo esos documentos con la estrategia configurada (`rag` o `cag`, `scope: "part"`); si la parte no tiene documentos o no se envía `partId`, hace fallback a todo el curso con `rag` (`scope: "course"`, o `"none"` si no hay documentos indexados). Un `documentIds` explícito restringe ambas búsquedas. |
+| C3 | `POST /api/agents/consulta` (gestor, admin) | Protegido con `APP_TOKEN`. Reenvía a `POST /consultas` y devuelve el `200` íntegro con la traza MAPE-K para pruebas en `/admin`. |
+| Sesión | `POST / GET / DELETE /api/session` | Inicio, verificación y cierre de sesión estudiantil mediante cookie `smae_session` firmada con HMAC-SHA-256. Nunca exige `APP_TOKEN`. |
+| Estudiante | `POST /api/student/consulta` | Exige sesión estudiantil (y nunca `APP_TOKEN`). Consulta a los agentes con el RUT canónico y el espacio `smae-curso-principal`, y devuelve `{answer, concept, recommendation, sources, progress}` omitiendo trazas, acciones y nombres de agentes. |
+| Estudiante | `GET /api/student/progress` | Exige sesión estudiantil. Combina `GET /dominio` y `GET /estudiantes/{rut}/modelo` en `{course, parts, known, total}`. |
+| Estudiante | `GET / DELETE /api/student/history` | Exige sesión estudiantil. Devuelve el historial de chat del estudiante (hasta 50 mensajes) o lo limpia (`Nueva conversación`). |
+| Admin | `/api/admin/students`, `/api/admin/students/import`, `/api/admin/students/{rut}`, `/api/admin/students/{rut}/progress` | CRUD e importación masiva CSV de estudiantes persistidos en D1 (`lib/storage`) y consulta/reinicio de su progreso en los agentes. Exigen `APP_TOKEN` (una sesión estudiantil no autoriza). |
+| Admin | `GET /api/admin/course` | Dominio del curso desde el gateway más el conteo de documentos indexados por parte. |
+| Admin | `GET / POST /api/admin/documents`, `DELETE /api/admin/documents/{id}` | Gestión de PDF del curso por parte (`partId` validado contra el dominio del gateway) en `smae-curso-principal`. |
+| Admin | `GET / PUT /api/admin/knowledge` | Lee o cambia la estrategia de conocimiento del curso (`rag` por defecto, o `cag`). |
+| Admin | `GET /api/health`, `GET /api/config`, `POST /api/chat` | Salud del sistema, configuración y prueba directa del modelo generativo. Sin autorización, `GET /api/config` solo responde `{"authRequired":true}`. |
 
-La configuración principal correspondiente es:
+## Variables de entorno
+
+Bajo Vite y Cloudflare workerd (`npm run dev`), el servidor de desarrollo del gestor lee `SMAE_AGENTS_URL`, `SMAE_AGENTS_TIMEOUT_MS`, `APP_TOKEN` y `LLM_*` exclusivamente desde `.env.local`, y **no** desde la shell padre. Los agentes leen las del proceso que inicia `./comandos.fish agentes`; ese comando exporta las variables `SMAE_*`, `LLM_BASE_URL` y `LLM_MODEL` desde `.env.local` cuando no vienen ya definidas en el entorno, y usa `APP_TOKEN` como `SMAE_APP_TOKEN`. `.env.example` no lista las variables `SMAE_*`: esta tabla es la referencia.
+
+| Variable | La usa | Valor por defecto | Para qué sirve |
+|----------|--------|-------------------|----------------|
+| `SMAE_AGENTS_URL` | Gestor | `http://127.0.0.1:8090` | URL del gateway de agentes para `/api/agents/consulta` y `/api/health`. |
+| `SMAE_AGENTS_TIMEOUT_MS` | Gestor | `130000` | Tiempo máximo de una consulta antes de responder `504`. Es mayor que `SMAE_CONSULTA_TIMEOUT_MS` para que llegue el `504` propio de los agentes. |
+| `SMAE_AGENTS_HOST` | Agentes, `comandos.fish` | `127.0.0.1` | Interfaz donde escucha el gateway de agentes. |
+| `SMAE_AGENTS_PORT` | Agentes, `comandos.fish` | `8090` | Puerto del gateway de agentes. |
+| `SMAE_JADE_PORT` | Agentes | `1099` | Puerto de la plataforma JADE. |
+| `SMAE_MANAGER_URL` | Agentes | `http://127.0.0.1:3000` | URL del gestor para `/api/rag/search`. Cámbiala si el gestor usa otro `PORT`. |
+| `SMAE_APP_TOKEN` | Agentes | `APP_TOKEN` de `.env.local` | Clave que el tutor envía al gestor cuando `APP_TOKEN` está configurado. |
+| `SMAE_DOMINIO` | Agentes | `dominio/programacion-avanzada-ici2241.json` | Archivo JSON del curso (dominio AHA!). |
+| `SMAE_CONSULTA_TIMEOUT_MS` | Agentes | `120000` | Tiempo máximo de una consulta dentro de los agentes antes de responder `504`. |
+| `SMAE_MAX_HISTORIAL` | Agentes | `8` | Entradas del historial de interacciones que conserva cada agente en sus creencias. |
+| `SMAE_LLM_MAX_TOKENS_RESPUESTA` | Agentes | `512` | Tokens máximos de la respuesta del tutor. |
+| `LLM_BASE_URL`, `LLM_MODEL` | Gestor y agentes | `http://127.0.0.1:8000`, `Qwen/Qwen3.5-0.8B` | vLLM y modelo compartidos por el chat y los agentes. |
+| `APP_TOKEN` | Gestor | vacío | Clave de administración del gestor (`/admin*`, `/api/admin/**`, `/api/chat`, `/api/agents/consulta`, `/api/health`, `/api/rag/search`). **Vacía, esas rutas solo responden a peticiones locales** (host `127.0.0.1`, `localhost` o `::1`, sin las cabeceras `cf-connecting-ip` ni `x-forwarded-for`); por el túnel de Cloudflare responden `401`. Defínela igual antes de exponer el gestor. |
+| `SMAE_SESSION_SECRET` | Gestor | secreto efímero por proceso (con aviso en consola) | Secreto HMAC-SHA-256 para firmar la cookie `smae_session` de los estudiantes. Define un valor largo y aleatorio en `.env.local`. |
+| `SMAE_SESSION_TTL_SECONDS` | Gestor | `28800` (8 h) | Tiempo de vida en segundos de la sesión estudiantil (`Max-Age` y expiración firmada). |
+| `ALLOWED_HOSTS` | Gestor (servidor de desarrollo) | vacío | Hostnames extra que acepta `npm run dev`, separados por coma (por ejemplo, el dominio de un túnel Cloudflare). Defínelo en `.env.local`; se suman a `terminal.local`. |
+
+La configuración principal del gestor es:
 
 ```dotenv
 LLM_PROVIDER=vllm
@@ -85,12 +153,28 @@ EMBEDDING_MODEL=qwen3-embedding:4b
 ```fish
 ./comandos.fish vllm [modelo]
 ./comandos.fish embeddings [modelo]
+./comandos.fish ollama [modelo]
+./comandos.fish agentes
+./comandos.fish agentes-stop
+./comandos.fish agentes-status
 ./comandos.fish status
 ./comandos.fish stop
 ./comandos.fish down
+./comandos.fish help
 ```
 
-El soporte para Ollama como engine generativo se conserva como alternativa, pero el flujo probado y prioritario del proyecto utiliza vLLM para generación y Ollama para embeddings.
+| Comando | Comportamiento |
+|---------|----------------|
+| `vllm` | Inicia Ollama para embeddings, descarga o verifica `qwen3-embedding:4b`, inicia vLLM y espera sus health checks. |
+| `agentes` | Compila `agentes/` (`mvn -q -f agentes/pom.xml -DskipTests package`), inicia los agentes en segundo plano con log en `.smae/agentes.log` y PID en `.smae/agentes.pid`, y espera hasta 180 s a `GET /health`. Se niega a iniciar una segunda vez si el PID sigue vivo. |
+| `agentes-stop` | Envía `TERM` a los agentes, espera 15 s, fuerza `KILL` si siguen vivos y borra el PID. Nunca detiene un PID reutilizado por otro programa. |
+| `agentes-status` | Muestra el PID y el cuerpo de `GET /health`; sale con código 1 si el gateway no responde. |
+| `status` | Muestra los contenedores, sus endpoints y el estado de los agentes. |
+| `stop` / `down` | Detienen o eliminan los contenedores de vLLM y Ollama; `down` conserva los modelos descargados. |
+
+El soporte para Ollama como engine generativo (`./comandos.fish ollama`) se conserva como alternativa, pero el flujo probado y prioritario utiliza vLLM para generación y Ollama para embeddings.
+
+Los contenedores pertenecen al proyecto Compose `smae`. Los volúmenes de modelos conservan sus nombres anteriores (`llm-bridge_hf-cache` y `llm-bridge_ollama-data`), así que los modelos ya descargados se reutilizan. Si siguen en ejecución contenedores del proyecto anterior `llm-bridge`, `vllm`, `ollama`, `embeddings` y `status` lo advierten e indican cómo detenerlos (`docker compose -p llm-bridge down`); el script no los detiene por su cuenta.
 
 ## RAG
 
@@ -137,7 +221,7 @@ Las consultas a workspaces inexistentes no crean espacios vacíos. Solo una escr
 
 ## CAG
 
-CAG mantiene un contexto documental estable en orden de documento y lo reutiliza entre preguntas.
+CAG mantiene un contexto documental estable en orden de documento y lo reutiliza entre preguntas. Para el curso, la estrategia (`rag` o `cag`) se elige en `/admin/estudiantes` y se aplica a la búsqueda por parte de `/api/rag/search`.
 
 Con vLLM el Compose habilita:
 
@@ -159,7 +243,7 @@ Los defaults se encuentran en `.env.example`:
 RAG_MAX_PDF_BYTES=10485760
 RAG_MAX_PDF_PAGES=100
 RAG_MAX_DOCUMENT_CHARACTERS=400000
-RAG_MAX_DOCUMENTS=10
+RAG_MAX_DOCUMENTS=30
 RAG_MAX_WORKSPACES=16
 RAG_CHUNK_SIZE=1200
 RAG_CHUNK_OVERLAP=180
@@ -173,7 +257,7 @@ CAG_MAX_CONTEXT_CHARACTERS=8000
 
 `RAG_MIN_SEMANTIC_SCORE=0.2` corresponde al perfil actual con `qwen3-embedding:4b`. Si se cambia el modelo de embeddings, este umbral debe volver a validarse junto con el resto del índice.
 
-El índice es temporal y vive en memoria. Reiniciar el gateway elimina documentos, chunks, embeddings y caché CAG.
+Los documentos, fragmentos (`document_chunks`, una fila por chunk con sus vectores de embedding), estudiantes, sesiones, estrategia RAG/CAG e historial de chat persisten en Cloudflare D1 (binding `DB` en `.openai/hosting.json`, esquema Drizzle en `db/schema.ts` y adaptadores en `lib/storage/`), mientras que la caché de contexto CAG permanece en memoria. Las tablas se crean automáticamente en el primer uso sin pasos manuales; si el binding `DB` no está disponible, el gestor usa el adaptador en memoria y emite una única advertencia.
 
 ## Docker
 
@@ -181,100 +265,19 @@ El perfil actual de vLLM está orientado al entorno de investigación y usa, por
 
 ```text
 vllm/vllm-openai:v0.29.0
-GPU memory utilization: 0.80
+GPU memory utilization: 0.70
 max model len: 4096
 max num seqs: 1
 max num batched tokens: 2048
 enforce eager: activo
 prefix caching: activo
-LoRA: activo
 ```
 
-Ollama se fuerza a CPU en Compose para reservar la GPU al engine generativo.
-
-Los servicios quedan publicados únicamente en loopback:
-
-```text
-vLLM   127.0.0.1:8000
-Ollama 127.0.0.1:11434
-```
-
-## Fine-tuning QLoRA
-
-El flujo administrativo oficial está separado del chat público.
-
-Inicia la GUI local con:
-
-```bash
-./fine-tune-gui
-```
-
-La GUI permite:
-
-- preparar `trainer/.venv`;
-- comprobar CUDA y NF4;
-- subir/validar datasets;
-- entrenar SFT + QLoRA;
-- iniciar/detener vLLM;
-- cargar/descargar adaptadores LoRA dinámicamente.
-
-La comprobación del entorno está centralizada en:
-
-```text
-trainer/check_environment.py
-```
-
-El validador canónico de datasets está en:
-
-```text
-trainer/dataset_validation.py
-```
-
-El entrenador publica primero en un directorio temporal y solo crea `adapters/<nombre>/` cuando pesos, tokenizer y manifiesto se guardaron correctamente. Un entrenamiento fallido no deja un adaptador parcial bloqueando el nombre.
-
-La carga dinámica usa los endpoints locales de vLLM. La GUI mantiene sincronizada la allowlist `LLM_ADAPTER_MODELS` al cargar y descargar adaptadores.
-
-La guía completa está en:
-
-- [`docs/FINE_TUNING.md`](docs/FINE_TUNING.md)
-- [`docs/FINE_TUNING_GUI.md`](docs/FINE_TUNING_GUI.md)
-
-### Corpus de control y replay
-
-`dolly-training.jsonl` es una adaptación de `databricks/databricks-dolly-15k`
-(CC BY-SA 3.0, escrito por humanos) que no enseña un dominio: sirve para
-comprobar que el pipeline produce modelos sanos antes de culpar a un corpus de
-dominio, y como datos de replay contra el olvido catastrófico.
-
-```bash
-python trainer/corpora/dolly/build.py
-
-python trainer/mix_replay.py \
-  --domain trainer/examples/terraria-training.jsonl \
-  --name terraria-dolly-mix --ratio 0.2
-```
-
-La investigación que llevó a elegirlo, el presupuesto medido para 6 GB de VRAM y
-el diagnóstico de por qué un adapter de dominio pequeño degrada el modelo están
-en [`docs/FINE_TUNING_DATASETS.md`](docs/FINE_TUNING_DATASETS.md); el detalle del
-corpus, en [`trainer/corpora/dolly/README.md`](trainer/corpora/dolly/README.md).
-
-### CLI
-
-```fish
-./comandos.fish fine-tune-setup
-./comandos.fish fine-tune-check
-./comandos.fish fine-tune-validate dataset.jsonl
-./comandos.fish fine-tune-train dataset.jsonl qwen-dominio-v1 --rank 16 --epochs 3
-./comandos.fish fine-tune-list
-./comandos.fish fine-tune-evaluate evaluacion.jsonl MODELO salida.json
-```
-
-El antiguo flujo manual basado en editar `--lora-modules` fue retirado del camino normal; la carga/descarga runtime se administra desde la GUI local.
+Ollama se fuerza a CPU en Compose para reservar la GPU al engine generativo. vLLM atiende una secuencia a la vez, por eso los agentes procesan las consultas en orden, una por una.
 
 ## Seguridad y exposición pública
 
-No expongas directamente los puertos `8000` ni `11434`.
+No expongas directamente los puertos `8000`, `11434`, `8090` ni `1099`. El gateway de agentes no exige clave: el navegador llega a él solo a través de `/api/agents/consulta`, que aplica `APP_TOKEN`.
 
 Para usar Cloudflare Tunnel:
 
@@ -284,13 +287,14 @@ Para usar Cloudflare Tunnel:
    APP_TOKEN=una-clave-larga-y-aleatoria
    ```
 
-2. inicia la aplicación:
+2. inicia la aplicación y los agentes (los agentes reciben la misma clave como `SMAE_APP_TOKEN`):
 
    ```bash
    npm run dev
+   ./comandos.fish agentes
    ```
 
-3. abre el túnel hacia el gateway:
+3. abre el túnel hacia el gestor:
 
    ```bash
    npm run tunnel
@@ -302,29 +306,18 @@ El destino debe ser siempre:
 http://127.0.0.1:3000
 ```
 
-La GUI de fine-tuning no se publica mediante el túnel y permanece en loopback.
-
 ## Verificación
 
-El flujo completo de comprobación local es:
-
 ```bash
-npm run verify
+npm run verify                 # lint, typecheck, build y tests Node del gestor
+mvn -q -f agentes/pom.xml test # tests JUnit de los agentes
 ```
 
-Incluye:
-
-- lint;
-- typecheck;
-- build;
-- tests Node;
-- tests Python de la GUI administrativa.
-
-GitHub Actions ejecuta la misma verificación para los pull requests. Las comprobaciones que requieren GPU/CUDA siguen siendo locales y se ejecutan mediante `trainer/check_environment.py`.
+GitHub Actions ejecuta `npm run verify` en los pull requests. Las pruebas de `comandos.fish` se omiten si `fish` no está instalado. Las comprobaciones que requieren GPU/CUDA siguen siendo locales: `./comandos.fish vllm` espera los health checks de vLLM y Ollama.
 
 ## Estado y limitaciones
 
-[`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md) es el registro central de limitaciones aceptadas, errores conocidos pendientes y correcciones recientes, tanto del gateway como del fine-tuning. Entre las limitaciones deliberadas están:
+[`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md) es el registro central de limitaciones aceptadas, errores conocidos pendientes y correcciones recientes del gestor. Entre las limitaciones deliberadas están:
 
 - cambio del modelo de embeddings con un índice ya creado;
 - engines alternativos a vLLM;

@@ -19,7 +19,7 @@ export function getDocumentConfig() {
     maxPdfBytes: readNumber("RAG_MAX_PDF_BYTES", 10 * 1024 * 1024, 1_024, 25 * 1024 * 1024),
     maxPdfPages: readNumber("RAG_MAX_PDF_PAGES", 100, 1, 500),
     maxDocumentCharacters: readNumber("RAG_MAX_DOCUMENT_CHARACTERS", 400_000, 10_000, 2_000_000),
-    maxDocuments: readNumber("RAG_MAX_DOCUMENTS", 10, 1, 50),
+    maxDocuments: readNumber("RAG_MAX_DOCUMENTS", 30, 1, 50),
     maxWorkspaces: readNumber("RAG_MAX_WORKSPACES", 16, 1, 100),
     chunkSize: readNumber("RAG_CHUNK_SIZE", 1_200, 400, 4_000),
     chunkOverlap: readNumber("RAG_CHUNK_OVERLAP", 180, 0, 800),

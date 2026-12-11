@@ -1,16 +1,15 @@
 #!/usr/bin/env fish
 
-# Arranque local de vLLM/Ollama para LLM Bridge Chat.
+# Arranque local de SMAE (Sistema Multi-Agente de apoyo Estudiantil): vLLM
+# genera, Ollama calcula embeddings y los tres agentes JADE de agentes/
+# atienden las consultas de los estudiantes.
 # Uso:
 #   ./comandos.fish vllm [modelo]       # vLLM + embeddings de Ollama
 #   ./comandos.fish ollama [modelo]
 #   ./comandos.fish embeddings [modelo]
-#   ./comandos.fish fine-tune-setup
-#   ./comandos.fish fine-tune-check
-#   ./comandos.fish fine-tune-validate DATASET.jsonl
-#   ./comandos.fish fine-tune-train DATASET.jsonl NOMBRE [opciones]
-#   ./comandos.fish fine-tune-list
-#   ./comandos.fish fine-tune-evaluate DATASET.jsonl MODELO SALIDA.json [opciones]
+#   ./comandos.fish agentes             # compila e inicia los agentes JADE
+#   ./comandos.fish agentes-stop
+#   ./comandos.fish agentes-status
 #   ./comandos.fish status
 #   ./comandos.fish stop
 #   ./comandos.fish down
@@ -18,9 +17,16 @@
 set -g project_dir (dirname (status --current-filename))
 cd "$project_dir"; or exit 1
 
-set -g compose_project "llm-bridge"
+set -g compose_project "smae"
 set -g default_ollama_model "llama3.2:1b-instruct-fp16"
 set -g default_embedding_model "qwen3-embedding:4b"
+
+# Estado local de los agentes (PID y log), ignorado por git.
+set -g state_dir "$project_dir/.smae"
+set -g agents_pid_file "$state_dir/agentes.pid"
+set -g agents_log_file "$state_dir/agentes.log"
+set -g agents_start_seconds 180
+set -g agents_stop_grace_seconds 15
 
 function compose
     docker compose -p $compose_project $argv
@@ -42,172 +48,6 @@ end
 function require_docker
     require_command docker
     docker_ready
-end
-
-function trainer_python
-    if set -q FINE_TUNE_PYTHON; and test -n "$FINE_TUNE_PYTHON"; and test -x "$FINE_TUNE_PYTHON"
-        echo "$FINE_TUNE_PYTHON"
-    else if test -x "$project_dir/trainer/.venv/bin/python"
-        echo "$project_dir/trainer/.venv/bin/python"
-    else if test -x "$project_dir/.venv/bin/python"
-        # Permite reutilizar el venv raíz que ya tenga el usuario, pero el
-        # entorno documentado y preferido sigue siendo trainer/.venv.
-        echo "$project_dir/.venv/bin/python"
-    else
-        echo "$project_dir/trainer/.venv/bin/python"
-    end
-end
-
-function require_trainer
-    set -l python_path (trainer_python)
-    test -x "$python_path"; or fail \
-        "No existe el entorno de fine-tuning. Ejecuta: ./comandos.fish fine-tune-setup"
-end
-
-function fine_tune_help
-    echo "Uso del CLI de fine-tuning:"
-    echo
-    echo "  ./comandos.fish fine-tune-setup"
-    echo "      Crea trainer/.venv e instala las dependencias fijadas."
-    echo
-    echo "  ./comandos.fish fine-tune-check"
-    echo "      Comprueba PyTorch, CUDA, GPU y una operación NF4 de bitsandbytes."
-    echo
-    echo "  ./comandos.fish fine-tune-validate DATASET.jsonl"
-    echo "      Valida el formato conversacional sin iniciar Docker."
-    echo
-    echo "  ./comandos.fish fine-tune-train DATASET.jsonl NOMBRE [opciones]"
-    echo "      Entrena QLoRA; si vLLM está activo, el script libera la GPU y lo restaura después."
-    echo
-    echo "  ./comandos.fish fine-tune-list"
-    echo "      Lista los adaptadores terminados que contienen manifest.json."
-    echo
-    echo "  ./comandos.fish fine-tune-evaluate DATASET.jsonl MODELO SALIDA.json [opciones]"
-    echo "      Evalúa un modelo ya servido por vLLM."
-    echo "      Para comparar base y LoRA añade: --compare-model OTRO_MODELO"
-    echo
-    echo "La carga y descarga dinámica de adaptadores se administra desde la GUI local de fine-tuning."
-end
-
-function fine_tune_setup
-    set -l python_command ""
-
-    if command -sq python3.13
-        set python_command python3.13
-    else if command -sq python3
-        set python_command python3
-    else if command -sq python
-        set python_command python
-    else
-        fail "No se encontró Python 3 para crear trainer/.venv."
-    end
-
-    set -l existing_python (trainer_python)
-    if test -x "$existing_python"
-        echo "Ya existe un entorno Python en $existing_python; se actualizarán sus dependencias."
-    else
-        echo "Creando trainer/.venv con $python_command..."
-        $python_command -m venv trainer/.venv; or fail \
-            "No fue posible crear el entorno virtual con $python_command."
-    end
-
-    set -l python_path (trainer_python)
-    "$python_path" -m pip install --upgrade pip; or fail \
-        "No fue posible actualizar pip."
-    "$python_path" -m pip install -r trainer/requirements.txt; or fail \
-        "No fue posible instalar las dependencias de fine-tuning."
-
-    echo
-    fine_tune_check
-end
-
-function fine_tune_check
-    require_trainer
-    set -l python_path (trainer_python)
-    "$python_path" trainer/check_environment.py
-    if test $status -ne 0
-        fail "La comprobación CUDA/bitsandbytes falló. No inicies el entrenamiento."
-    end
-end
-
-function fine_tune_validate
-    if test (count $argv) -ne 1
-        fail "Uso: ./comandos.fish fine-tune-validate DATASET.jsonl"
-    end
-    require_trainer
-    test -f "$argv[1]"; or fail "No existe el dataset '$argv[1]'."
-    set -l python_path (trainer_python)
-    "$python_path" trainer/validate_dataset.py "$argv[1]"
-end
-
-function fine_tune_train
-    if test (count $argv) -lt 2
-        fail "Uso: ./comandos.fish fine-tune-train DATASET.jsonl NOMBRE [opciones]"
-    end
-    require_trainer
-    require_command bash
-    test -f "$argv[1]"; or fail "No existe el dataset '$argv[1]'."
-
-    set -l dataset "$argv[1]"
-    set -l adapter_name "$argv[2]"
-    set -l extra_args $argv[3..-1]
-    set -lx FINE_TUNE_PYTHON (trainer_python)
-    set -lx COMPOSE_PROJECT_NAME $compose_project
-    echo "Iniciando entrenamiento de '$adapter_name'..."
-    bash scripts/train-adapter.sh "$dataset" "$adapter_name" $extra_args; or fail \
-        "El entrenamiento terminó con error. Revisa el log anterior."
-
-    if test -f "adapters/$adapter_name/manifest.json"
-        echo
-        echo "Adaptador creado: adapters/$adapter_name"
-        echo "Manifiesto: adapters/$adapter_name/manifest.json"
-    end
-end
-
-function fine_tune_list
-    if not test -d adapters
-        echo "No existe adapters/. Todavía no hay adaptadores entrenados."
-        return 0
-    end
-
-    set -l python_command python
-    if test -x (trainer_python)
-        set python_command (trainer_python)
-    end
-
-    set -l found false
-    for manifest in adapters/*/manifest.json
-        if not test -f "$manifest"
-            continue
-        end
-        set found true
-        set -l adapter_dir (path dirname "$manifest")
-        set -l adapter_name (path basename "$adapter_dir")
-        set -l summary ("$python_command" -c 'import json,sys; m=json.load(open(sys.argv[1], encoding="utf-8")); p=m.get("parameters",{}); print("base={} | ejemplos={} | rank={} | creado={}".format(m.get("baseModel","?"),m.get("examples","?"),p.get("rank","?"),m.get("createdAt","?")))' "$manifest" 2>/dev/null)
-        if test (count $summary) -eq 0
-            set summary "manifest.json inválido"
-        end
-        echo "$adapter_name · $summary"
-    end
-
-    if test "$found" = false
-        echo "No se encontraron manifest.json dentro de adapters/."
-    end
-end
-
-function fine_tune_evaluate
-    if test (count $argv) -lt 3
-        fail "Uso: ./comandos.fish fine-tune-evaluate DATASET.jsonl MODELO SALIDA.json [opciones]"
-    end
-    require_trainer
-    test -f "$argv[1]"; or fail "No existe el dataset '$argv[1]'."
-    set -l extra_args $argv[4..-1]
-    set -l python_path (trainer_python)
-    "$python_path" trainer/evaluate.py \
-        --dataset "$argv[1]" \
-        --model "$argv[2]" \
-        --output "$argv[3]" \
-        $extra_args
 end
 
 function service_running
@@ -250,6 +90,65 @@ function stop_service
     compose stop $argv[1] >/dev/null 2>&1
 end
 
+function warn_legacy_project
+    # Antes de SMAE el proyecto compose se llamaba llm-bridge. Sus contenedores
+    # no aparecen en status/stop/down y ocupan los puertos 8000 y 11434.
+    set -l legacy (docker ps -q --filter "label=com.docker.compose.project=llm-bridge" 2>/dev/null)
+    if test (count $legacy) -gt 0
+        echo "Aviso: hay contenedores del proyecto anterior 'llm-bridge' en ejecución." >&2
+        echo "Ocupan los puertos de vLLM y Ollama, y este script no los administra." >&2
+        echo "Detenlos con: docker compose -p llm-bridge down" >&2
+    end
+end
+
+function check_ollama_port
+    # Detecta si el puerto 11434 ya está ocupado por algo que no sea el contenedor de este proyecto compose.
+    set -l our_ollama (docker ps -q --filter "label=com.docker.compose.project=$compose_project" --filter "label=com.docker.compose.service=ollama" 2>/dev/null)
+    if test (count $our_ollama) -gt 0
+        return 0
+    end
+
+    set -l busy 0
+    if command -sq ss
+        ss -ltn 2>/dev/null | string match -qr ':(11434)\b'
+        and set busy 1
+    else if command -sq curl
+        curl --connect-timeout 1 --max-time 1 -s http://127.0.0.1:11434/ >/dev/null 2>&1
+        and set busy 1
+    end
+
+    if test $busy -eq 1
+        echo "Error: otro Ollama (por ejemplo, el servicio del sistema ollama.service) ocupa el puerto 11434." >&2
+        echo "Para continuar, detenlo con 'sudo systemctl stop ollama' o libera el puerto 11434 de otra manera." >&2
+        exit 1
+    end
+end
+
+function env_file_value
+    # Lee KEY=valor de .env.local (la última definición gana); falla si no existe.
+    set -l key $argv[1]
+    set -l env_file "$project_dir/.env.local"
+    test -f "$env_file"; or return 1
+    set -l lines (string match -r -- "^$key=.*" < "$env_file")
+    test (count $lines) -gt 0; or return 1
+    set -l value (string replace -r -- "^$key=" "" $lines[-1])
+    # `string trim` devuelve 1 si no recortó nada, así que el estado se fija aparte.
+    string trim -c "\"'" -- (string trim -- "$value")
+    return 0
+end
+
+function export_from_env_file
+    # Exporta KEY desde .env.local salvo que ya venga definida en el entorno.
+    set -l key $argv[1]
+    if set -q $key; and test -n "$$key"
+        set -gx $key $$key
+        return 0
+    end
+    set -l value (env_file_value $key)
+    and test -n "$value"
+    and set -gx $key "$value"
+end
+
 function persist_llm_model
     set -l model $argv[1]
     set -l env_file "$project_dir/.env.local"
@@ -280,28 +179,6 @@ function persist_llm_model
     umask $previous_umask
 
     mv "$temporary" "$env_file"; or fail "No fue posible actualizar .env.local."
-end
-
-function reconcile_adapters
-    # Reiniciar vLLM descarta los LoRA cargados dinámicamente: recarga los de
-    # LLM_ADAPTER_MODELS con validación de base o los retira de la allowlist.
-    set -l python_command ""
-    for candidate in python3.13 python3 python
-        if command -sq $candidate
-            set python_command $candidate
-            break
-        end
-    end
-    if test -z "$python_command"
-        # Sin Python no se puede verificar la allowlist: es un error solo si tiene adaptadores.
-        if test -f "$project_dir/.env.local"; and grep -Eq '^LLM_ADAPTER_MODELS=.*[^[:space:],]' "$project_dir/.env.local"
-            echo "Error: no se encontró Python para reconciliar LLM_ADAPTER_MODELS." >&2
-            return 1
-        end
-        return 0
-    end
-    # Falla cerrado: un adaptador que no se pudo verificar se conserva y el estado es de error.
-    $python_command trainer/runtime_adapters.py $argv
 end
 
 function prepare_embeddings
@@ -361,12 +238,17 @@ function start_embeddings
         set model $default_embedding_model
     end
 
+    require_docker
+    warn_legacy_project
+    check_ollama_port
     prepare_embeddings "$model"
     verify_embeddings "$model"
 end
 
 function start_vllm
     require_docker
+    warn_legacy_project
+    check_ollama_port
     set -l model "Qwen/Qwen3.5-0.8B"
 
     if set -q VLLM_MODEL; and test -n "$VLLM_MODEL"
@@ -381,7 +263,7 @@ function start_vllm
 
     if not set -q HF_TOKEN; or test -z "$HF_TOKEN"
         if set -q LLM_BRIDGE_NONINTERACTIVE; and test "$LLM_BRIDGE_NONINTERACTIVE" = "1"
-            # La GUI local puede iniciar modelos públicos sin bloquearse esperando stdin.
+            # Permite iniciar modelos públicos desde scripts sin esperar stdin.
             set -gx HF_TOKEN ""
         else
             read -P 'HF_TOKEN de Hugging Face: ' -s HF_TOKEN
@@ -423,21 +305,15 @@ function start_vllm
     echo "LLM_MODEL sincronizado en .env.local: $model"
     echo "Si la web ya estaba ejecutándose, reiníciala para que relea .env.local."
 
-    # Un LoRA entrenado sobre la base anterior no se recarga: se retira.
-    set -l reconcile_failed false
-    reconcile_adapters; or set reconcile_failed true
-
     # Con vLLM ya iniciado, confirma que Ollama realmente puede servir embeddings.
     verify_embeddings "$default_embedding_model"
     compose ps vllm ollama
-
-    if test "$reconcile_failed" = true
-        fail "vLLM está activo, pero no se pudo reconciliar LLM_ADAPTER_MODELS; los adaptadores sin verificar siguen en la allowlist. Revisa el log anterior."
-    end
 end
 
 function start_ollama
     require_docker
+    warn_legacy_project
+    check_ollama_port
     set -l model $argv[1]
 
     if test -z "$model"
@@ -467,24 +343,170 @@ function start_ollama
     compose ps ollama
 end
 
+function agents_health_url
+    set -l host 127.0.0.1
+    if set -q SMAE_AGENTS_HOST; and test -n "$SMAE_AGENTS_HOST"; and test "$SMAE_AGENTS_HOST" != "0.0.0.0"
+        set host "$SMAE_AGENTS_HOST"
+    end
+    set -l port 8090
+    if set -q SMAE_AGENTS_PORT; and test -n "$SMAE_AGENTS_PORT"
+        set port "$SMAE_AGENTS_PORT"
+    end
+    echo "http://$host:$port/health"
+end
+
+function agents_pid
+    # Imprime el PID de los agentes solo si sigue vivo y es realmente el proceso
+    # de agentes/pom.xml: un PID reutilizado por otro programa no cuenta.
+    test -f "$agents_pid_file"; or return 1
+    set -l pid (string trim -- (cat "$agents_pid_file" 2>/dev/null))
+    string match -qr '^[0-9]+$' -- "$pid"; or return 1
+    kill -0 $pid 2>/dev/null; or return 1
+    if test -r /proc/$pid/cmdline
+        string split0 < /proc/$pid/cmdline | string match -q -- '*agentes/pom.xml*'; or return 1
+    end
+    echo $pid
+end
+
+function start_agents
+    set -l running (agents_pid)
+    if test -n "$running"
+        fail "Los agentes ya están en ejecución (PID $running). Detenlos con: ./comandos.fish agentes-stop"
+    end
+
+    require_command java
+    require_command mvn
+    require_command curl
+    test -f agentes/pom.xml; or fail "No existe agentes/pom.xml."
+
+    # Los agentes usan el mismo vLLM y la misma clave que el gestor web.
+    export_from_env_file LLM_BASE_URL
+    export_from_env_file LLM_MODEL
+    if not set -q SMAE_APP_TOKEN; or test -z "$SMAE_APP_TOKEN"
+        export_from_env_file APP_TOKEN
+        and set -gx SMAE_APP_TOKEN "$APP_TOKEN"
+    end
+    export_from_env_file SMAE_AGENTS_HOST
+    export_from_env_file SMAE_AGENTS_PORT
+    export_from_env_file SMAE_MANAGER_URL
+    export_from_env_file SMAE_DOMINIO
+    export_from_env_file SMAE_CONSULTA_TIMEOUT_MS
+    export_from_env_file SMAE_MAX_HISTORIAL
+    export_from_env_file SMAE_LLM_MAX_TOKENS_RESPUESTA
+    export_from_env_file SMAE_JADE_PORT
+    export_from_env_file SMAE_DATA_DIR
+    export_from_env_file SMAE_TUTOR_IDENTIFICACION
+
+    echo "Compilando los agentes JADE..."
+    mvn -q -f agentes/pom.xml -DskipTests package; or fail "No fue posible compilar agentes/."
+
+    mkdir -p "$state_dir"; or fail "No fue posible crear $state_dir."
+    rm -f -- "$agents_pid_file"
+    echo "Iniciando los agentes (log: $agents_log_file)..."
+    nohup mvn -q -f agentes/pom.xml exec:java > "$agents_log_file" 2>&1 &
+    set -l pid $last_pid
+    disown $pid 2>/dev/null
+    echo $pid > "$agents_pid_file"
+
+    set -l url (agents_health_url)
+    set -l started (date +%s)
+    while not curl --connect-timeout 2 --max-time 5 -fsS "$url" >/dev/null 2>&1
+        if not kill -0 $pid 2>/dev/null
+            rm -f -- "$agents_pid_file"
+            echo
+            tail -n 60 "$agents_log_file"
+            fail "Los agentes terminaron antes de responder en $url"
+        end
+        if test (math (date +%s) - $started) -ge $agents_start_seconds
+            echo
+            tail -n 60 "$agents_log_file"
+            fail "Timeout esperando a los agentes ($agents_start_seconds segundos). Siguen en ejecución con PID $pid."
+        end
+        sleep 1
+    end
+
+    echo "Agentes disponibles en $url (PID $pid)"
+end
+
+function stop_agents
+    set -l pid (agents_pid)
+    if test -z "$pid"
+        rm -f -- "$agents_pid_file"
+        echo "Los agentes no están en ejecución."
+        return 0
+    end
+
+    echo "Deteniendo los agentes (PID $pid)..."
+    kill -TERM $pid 2>/dev/null
+    set -l waited 0
+    while kill -0 $pid 2>/dev/null; and test $waited -lt $agents_stop_grace_seconds
+        sleep 1
+        set waited (math $waited + 1)
+    end
+    if kill -0 $pid 2>/dev/null
+        echo "Los agentes no terminaron en $agents_stop_grace_seconds segundos; se fuerza la detención."
+        kill -KILL $pid 2>/dev/null
+    end
+    rm -f -- "$agents_pid_file"
+    echo "Agentes detenidos."
+end
+
+function show_agents_status
+    set -l pid (agents_pid)
+    if test -n "$pid"
+        echo "Agentes:   en ejecución (PID $pid)"
+    else
+        echo "Agentes:   no están en ejecución"
+    end
+
+    set -l url (agents_health_url)
+    set -l body (curl --connect-timeout 2 --max-time 5 -sS "$url" 2>/dev/null)
+    if test (count $body) -gt 0
+        echo "Gateway:   $url"
+        printf '%s\n' $body
+    else
+        echo "Gateway:   $url no responde"
+        return 1
+    end
+end
+
 function show_status
     require_docker
+    warn_legacy_project
     compose ps
 
     echo
     echo "vLLM:       http://127.0.0.1:8000/health"
     echo "Ollama:     http://127.0.0.1:11434/api/tags"
     echo "Embeddings: http://127.0.0.1:11434/api/embed"
+    echo
+    show_agents_status
+    return 0
+end
+
+function show_help
+    echo "Uso: ./comandos.fish {vllm|ollama|embeddings|agentes|agentes-stop|agentes-status|status|stop|down} [argumentos]"
+    echo
+    echo "  vllm [modelo]        Inicia vLLM y los embeddings de Ollama en CPU."
+    echo "  ollama [modelo]      Detiene vLLM e inicia Ollama como generador."
+    echo "  embeddings [modelo]  Inicia solo los embeddings de Ollama."
+    echo "  agentes              Compila e inicia en segundo plano los agentes JADE."
+    echo "  agentes-stop         Detiene los agentes."
+    echo "  agentes-status       Muestra el PID y el estado del gateway de agentes."
+    echo "  status               Muestra los contenedores, sus endpoints y los agentes."
+    echo "  stop                 Detiene vLLM y Ollama."
+    echo "  down                 Elimina los contenedores; los modelos descargados se conservan."
 end
 
 if test (count $argv) -eq 0
-    echo "Uso: ./comandos.fish {vllm|ollama|embeddings|fine-tune-*|status|stop|down} [argumentos]"
-    echo
-    fine_tune_help
+    show_help
     exit 1
 end
 
 switch $argv[1]
+    case help
+        show_help
+
     case vllm
         start_vllm $argv[2]
 
@@ -494,26 +516,14 @@ switch $argv[1]
     case embeddings
         start_embeddings $argv[2]
 
-    case fine-tune-help help
-        fine_tune_help
+    case agentes
+        start_agents
 
-    case fine-tune-setup
-        fine_tune_setup
+    case agentes-stop
+        stop_agents
 
-    case fine-tune-check
-        fine_tune_check
-
-    case fine-tune-validate
-        fine_tune_validate $argv[2..-1]
-
-    case fine-tune-train
-        fine_tune_train $argv[2..-1]
-
-    case fine-tune-list
-        fine_tune_list
-
-    case fine-tune-evaluate
-        fine_tune_evaluate $argv[2..-1]
+    case agentes-status
+        show_agents_status
 
     case status
         show_status
@@ -528,6 +538,6 @@ switch $argv[1]
 
     case '*'
         echo "Acción desconocida: $argv[1]" >&2
-        echo "Acciones: vllm, ollama, embeddings, fine-tune-setup, fine-tune-check, fine-tune-validate, fine-tune-train, fine-tune-list, fine-tune-evaluate, status, stop, down"
+        echo "Acciones: vllm, ollama, embeddings, agentes, agentes-stop, agentes-status, status, stop, down, help"
         exit 1
 end

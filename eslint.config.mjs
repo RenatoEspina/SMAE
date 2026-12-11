@@ -20,11 +20,8 @@ const eslintConfig = defineConfig([
     ".runtime/**",
     "outputs/**",
     "work/**",
-    // Los entornos Python traen su propio JavaScript empaquetado: gradio solo
-    // aporta ~900 archivos, con bundles de mermaid, cytoscape y babylon que
-    // revientan la memoria de eslint. Nada de esto es código del proyecto.
-    "trainer/.venv*/**",
-    "adapters/**",
+    // El proyecto Java de los agentes JADE no contiene JavaScript del gestor.
+    "agentes/**",
   ]),
   {
     files: ["components/ui/**/*.{ts,tsx}", "hooks/use-mobile.ts"],

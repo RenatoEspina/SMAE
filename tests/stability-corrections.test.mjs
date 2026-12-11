@@ -100,7 +100,7 @@ test("RAG no publica una fuente nueva si el presupuesto solo alcanza para una ca
     const { addDocument } = await vite.ssrLoadModule("/lib/documents/store.ts");
     const { buildKnowledgeContext } = await vite.ssrLoadModule("/lib/documents/retrieval.ts");
 
-    addDocument(workspaceId, {
+    await addDocument(workspaceId, {
       id: documentId,
       name: "presupuesto.pdf",
       sizeBytes: 2000,
@@ -165,7 +165,7 @@ test("RAG_SEMANTIC_WEIGHT=0 evita que embeddings influyan en el ranking", async 
     const { addDocument } = await vite.ssrLoadModule("/lib/documents/store.ts");
     const { buildKnowledgeContext } = await vite.ssrLoadModule("/lib/documents/retrieval.ts");
 
-    addDocument(workspaceId, {
+    await addDocument(workspaceId, {
       id: documentId,
       name: "pesos.pdf",
       sizeBytes: 500,
@@ -214,19 +214,24 @@ test("RAG_SEMANTIC_WEIGHT=0 evita que embeddings influyan en el ranking", async 
 test("la API rechaza una carga antes de procesarla si el workspace ya está lleno", async () => {
   const previousMaxDocuments = process.env.RAG_MAX_DOCUMENTS;
   const previousToken = process.env.APP_TOKEN;
-  const workspaceId = crypto.randomUUID();
   const documentId = crypto.randomUUID();
+  let removeFn;
+  let workspaceId = "smae-curso-principal";
 
   process.env.RAG_MAX_DOCUMENTS = "1";
   delete process.env.APP_TOKEN;
 
   try {
-    const { addDocument } = await vite.ssrLoadModule("/lib/documents/store.ts");
-    const { POST } = await vite.ssrLoadModule("/app/api/documents/route.ts");
+    const { COURSE_WORKSPACE_ID } = await vite.ssrLoadModule("/lib/smae/contracts.ts");
+    const { addDocument, removeDocument } = await vite.ssrLoadModule("/lib/documents/store.ts");
+    const { POST } = await vite.ssrLoadModule("/app/api/admin/documents/route.ts");
+    workspaceId = COURSE_WORKSPACE_ID;
+    removeFn = removeDocument;
 
-    addDocument(workspaceId, {
+    await addDocument(workspaceId, {
       id: documentId,
       name: "existente.pdf",
+      partId: "unidad-1",
       sizeBytes: 10,
       pages: 1,
       characters: 20,
@@ -241,14 +246,14 @@ test("la API rechaza una carga antes de procesarla si el workspace ya está llen
       }],
     });
 
-    const response = await POST(new Request("http://localhost/api/documents", {
+    const response = await POST(new Request("http://localhost/api/admin/documents", {
       method: "POST",
-      headers: { "x-workspace-id": workspaceId },
     }));
 
     assert.equal(response.status, 409);
     assert.match((await response.json()).error, /máximo de 1 documentos/);
   } finally {
+    await removeFn?.(workspaceId, documentId);
     restoreEnv("RAG_MAX_DOCUMENTS", previousMaxDocuments);
     restoreEnv("APP_TOKEN", previousToken);
   }
