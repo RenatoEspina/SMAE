@@ -1,5 +1,20 @@
 # Evolución hacia un sistema multiagente en estrella
 
+> **Estado:** documento de diseño a futuro. No describe la implementación actual, salvo en la sección siguiente.
+
+## Punto de partida en SMAE
+
+SMAE ya ejecuta tres agentes JADE (`orientador`, `modelo-estudiante` y `tutor`) sobre un único modelo base servido por vLLM. La arquitectura vigente está en [arquitectura/sistema.md](arquitectura/sistema.md).
+
+| Necesidad de este documento | Situación actual |
+|---|---|
+| Especialistas en serie sobre un solo modelo | Sí: vLLM con `--max-num-seqs 1` y un despachador FIFO de un solo hilo en `Entorno.java`. |
+| Timeouts y cancelación | Sí: `SMAE_CONSULTA_TIMEOUT_MS` cancela la consulta y `DescartarRespuestasTardias` descarta mensajes ACL atrasados. |
+| Trazas por decisión | Sí: cada consulta devuelve su traza MAPE-K por agente (`trace` en C1). |
+| Validación del plan del LLM antes de ejecutar | Sí, con reglas fijas: `AlineacionBdis` ajusta al dominio y a las reglas AHA! los planes que no cumplen. |
+| Datos de documentos tratados como no confiables | Sí, para el contexto RAG/CAG: delimitadores `<documentos>` neutralizados e instrucciones de ignorar órdenes del material. |
+| Router central, registro de capacidades, cola durable, reintentos y presupuestos por solicitud | No implementados. |
+
 ## Diseño recomendado
 
 El LLM central no debería conectarse directamente a procesos arbitrarios. Conviene introducir un orquestador determinista que mantenga estado, presupuestos, permisos, timeouts y trazas:
@@ -30,6 +45,6 @@ El router recibe descripciones estructuradas de capacidades (`id`, tareas, costo
 
 ## Cuello de botella más probable
 
-Al principio no será la red sino la GPU. Con una RTX 5060 Laptop de 8 GB, varias puntas generativas simultáneas competirán por VRAM. El MVP debería ejecutar especialistas en secuencia sobre un solo modelo base y diferenciarlos por prompt y contexto. Al disponer de más GPU, se separan puntas por worker y se permite paralelismo solo entre subtareas independientes.
+Al principio no será la red sino la GPU. Con una RTX 5060 Laptop de 8 GB, varias puntas generativas simultáneas competirán por VRAM. Por eso SMAE ejecuta sus agentes en secuencia sobre un solo modelo base y los diferencia por prompt y contexto. Al disponer de más GPU, se separan puntas por worker y se permite paralelismo solo entre subtareas independientes.
 
 Para decidir cuándo escalar hay que medir tasa de errores, cola, tokens/s, tiempo al primer token y tiempo por token. Ray expone estas métricas de servicio y de vLLM mediante Prometheus/Grafana: [observabilidad oficial](https://docs.ray.io/en/latest/serve/llm/user-guides/observability.html).

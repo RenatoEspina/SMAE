@@ -56,14 +56,14 @@ flowchart LR
 ### 3.2. `/admin` — Administración de LLM y agentes
 
 - **Audiencia**: administradores encargados de supervisar la infraestructura de inferencia y el sistema multiagente.
-- **Autenticación**: clave `APP_TOKEN` almacenada en el navegador (`llm-bridge.app-token`) a través del hook [`useAdminToken`](../hooks/use-admin-token.ts) y enviada en la cabecera `Authorization: Bearer`.
+- **Autenticación**: clave `APP_TOKEN` almacenada en el navegador (`llm-bridge.app-token`, en `localStorage` y `sessionStorage`) a través del hook [`useAdminToken`](../hooks/use-admin-token.ts) y enviada en la cabecera `Authorization: Bearer`. Si se cambia `APP_TOKEN` en `.env.local`, el gestor sigue esperando la clave anterior hasta reiniciar `npm run dev` (ver [`operacion.md`](operacion.md), sección 7, problema 9).
 - **Secciones**:
   1. **Estado del sistema (`AdminStatusCards`)**: combina `GET /api/config`, `GET /api/health` y `GET /api/admin/course` para presentar cuatro tarjetas:
      - Motor generativo (`vLLM` u `Ollama`) y su modelo configurado.
      - Servicio de embeddings y su disponibilidad real.
      - Pasarela JADE con el estado individual de los tres agentes y sus roles (`orientador` · `adaptacion`, `modelo-estudiante` · `modelo-usuario`, `tutor` · `dominio`).
      - Resumen del curso activo (partes, cantidad de conceptos y documentos PDF).
-  2. **Comandos operativos (`AdminCommandsPanel`)**: lista copiable con `./comandos.fish vllm | agentes | agentes-stop | agentes-status | status | stop`, aclarando que el gestor web corre dentro de `workerd` y no puede iniciar ni detener procesos del sistema anfitrión.
+  2. **Comandos operativos (`AdminCommandsPanel`)**: lista copiable con `./comandos.fish vllm | agentes | agentes-stop | agentes-status | status | stop`, aclarando que el gestor web corre dentro de `workerd` y no puede iniciar ni detener procesos del sistema anfitrión. La carga masiva de PDF (`./comandos.fish material`) no figura en el panel; se documenta en [`operacion.md`](operacion.md) (sección 8).
   3. **Probar modelo**: formulario que invoca `POST /api/chat` con `mode: "none"` y muestra la respuesta junto con las métricas de inferencia (modelo, latencia, tokens generados, tokens por segundo y motivo de término).
   4. **Probar consulta de agentes**: formulario que invoca `POST /api/agents/consulta` con `studentId: "admin-prueba"`, presentando la respuesta, la acción pedagógica, el mapa conceptual AHA! ([`ConceptMap`](../components/smae/concept-map.tsx)), las citas ([`SourcePills`](../components/smae/source-pills.tsx)) y la traza completa ([`MapekTrace`](../components/smae/mapek-trace.tsx)).
   5. **Navegación**: enlace directo hacia `/admin/estudiantes`.
@@ -80,8 +80,8 @@ flowchart LR
      - Por cada estudiante ofrece **Ver progreso** (`GET /api/admin/students/{rut}/progress`, desplegando el avance por parte del curso) y **Reiniciar progreso** con confirmación (`DELETE /api/admin/students/{rut}/progress`).
   2. **Contenidos del curso (`CourseContentsContainer` / `CourseContentsPanel`)**:
      - Selector de estrategia de conocimiento documental (**RAG** o **CAG**) sincronizado con `GET` y `PUT /api/admin/knowledge`, acompañado de una explicación de una línea para cada estrategia ([`lib/ui/knowledge-status.ts`](../lib/ui/knowledge-status.ts)).
-     - Formulario de carga de documentos PDF con selector `<select>` de parte del curso (`POST /api/admin/documents`, `multipart/form-data` con `file` y `partId`).
-     - Tarjetas por cada parte del curso (`GET /api/admin/course`) con sus conceptos asociados, conteo de PDF y listado de documentos cargados (`GET /api/admin/documents`) con botón de eliminación (`DELETE /api/admin/documents/{id}`). Si `GET /api/admin/course` o `GET /api/admin/documents` fallan con un código distinto de `401`, muestra una alerta con el código HTTP y el botón **Reintentar** en lugar de una grilla vacía.
+     - Formulario de carga de documentos PDF con selector `<select>` de parte del curso (`POST /api/admin/documents`, `multipart/form-data` con `file` y `partId`). La carga necesita los agentes en marcha, porque el gestor valida la parte contra `GET /dominio`.
+     - Tarjetas por cada parte del curso (`GET /api/admin/course`) con sus conceptos asociados, conteo de PDF y listado de documentos cargados (`GET /api/admin/documents`, con páginas y fragmentos de cada uno) con botón de eliminación (`DELETE /api/admin/documents/{id}`). Si `GET /api/admin/course`, `GET /api/admin/documents` o `GET /api/admin/knowledge` fallan con un código distinto de `401`, muestra una alerta con el código HTTP y el botón **Reintentar** en lugar de una grilla vacía.
   3. **Navegación**: enlace de retorno hacia `/admin`.
 
 ## 4. Rutas HTTP consumidas por cada GUI

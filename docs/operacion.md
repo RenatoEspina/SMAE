@@ -8,8 +8,8 @@ Para ejecutar la plataforma completa en modo local se requieren los siguientes c
 
 - **GPU y Docker con aceleración:** Tarjeta gráfica NVIDIA con VRAM dimensionada para 8 GB. El perfil operativo en [docker-compose.yml](../docker-compose.yml) está dimensionado para una RTX 5060 Laptop de 8 GB con el escritorio en la iGPU: fija `VLLM_GPU_MEMORY_UTILIZATION=0.90` sobre ~7.7 GB libres. Si el escritorio vuelve a usar la GPU dedicada y vLLM no arranca por memoria, baja el valor a `0.85`. Requiere Docker Engine y NVIDIA Container Toolkit (`runtime: nvidia`).
 - **Node.js:** Versión `>=22.13.0`, según la restricción establecida en el bloque `engines` de [package.json](../package.json).
-- **Java y Maven:** JDK compatible con Java 25 (`<maven.compiler.release>25</maven.compiler.release>` en [agentes/pom.xml](../agentes/pom.xml), validado en entornos con JDK 25 a 27) y Apache Maven 3.x (`mvn`) para construir y ejecutar los agentes JADE.
-- **Shell e utilitarios:** Shell `fish` para ejecutar [comandos.fish](../comandos.fish), junto con utilitarios estándar GNU/Linux: `curl`, `flock`, GNU `timeout`, `ss` y `awk`.
+- **Java y Maven:** JDK 25 o superior (`<maven.compiler.release>25</maven.compiler.release>` en [agentes/pom.xml](../agentes/pom.xml)) y Apache Maven (`mvn`) para construir y ejecutar los agentes JADE.
+- **Shell e utilitarios:** Shell `fish` para ejecutar [comandos.fish](../comandos.fish), junto con utilitarios estándar GNU/Linux: `curl`, `ss` y `awk`. `npm run install:ci` requiere `flock` y `npm run build` requiere GNU `timeout`. `./comandos.fish material` requiere `node`, y su modo `--gpu` también `nvidia-smi`.
 
 ## 2. Ciclo de vida: arranque y parada
 
@@ -36,8 +36,8 @@ flowchart TD
    - Ejecuta la verificación de inferencia vectorial contra `http://127.0.0.1:11434/api/embed` (tiempo límite: 180 s).
 
 2. **Gestor web y API:** `npm run dev` (o `npm run build && npm start`)
-   - Inicia el servidor Vite/workerd en `http://127.0.0.1:3000`. Registra eventos de ejecución en `.wrangler/wrangler.log`.
-   - Persiste estudiantes, sesiones, documentos (con una fila por chunk y vector de embedding), estrategia RAG/CAG e historial de chat en Cloudflare D1 local (`.wrangler/state/v3/d1`) mediante el binding `DB` de `.openai/hosting.json`. Las tablas se crean de forma idempotente en el primer acceso sin requerir comandos manuales adicionales.
+   - Inicia el servidor Vite/workerd en `http://127.0.0.1:3000` y lee `.env.local` al arrancar; tras cambiar ese archivo hay que reiniciarlo.
+   - Persiste estudiantes, sesiones, documentos (con una fila por chunk y vector de embedding), estrategia RAG/CAG e historial de chat en Cloudflare D1 local (`.wrangler/state/v3/d1`) mediante el binding `DB` de `.openai/hosting.json`. Las tablas se crean de forma idempotente en el primer acceso (`CREATE TABLE IF NOT EXISTS` en [lib/storage/d1.ts](../lib/storage/d1.ts)) sin requerir comandos manuales adicionales.
 
 3. **Agentes JADE:** `./comandos.fish agentes`
    - Compila el proyecto Java: `mvn -q -f agentes/pom.xml -DskipTests package`.
@@ -47,7 +47,7 @@ flowchart TD
    - Sondea la pasarela HTTP en `http://127.0.0.1:8090/health` (tiempo límite: 180 s) hasta comprobar el registro satisfactorio de los agentes.
 
 4. **Material del curso (una vez, o al añadir PDF):** `./comandos.fish material`
-   - Con el gestor activo, sube los PDF de `material-curso/<unidad>/` a su unidad; es idempotente y reindexa los que quedaron sin embeddings (sección 8).
+   - Con el gestor y los agentes activos (el gestor valida la unidad de cada PDF contra `GET /dominio`), sube los PDF de `material-curso/<unidad>/` a su unidad; es idempotente y reindexa los que quedaron sin embeddings (sección 8).
 
 ### Secuencia de parada
 
@@ -72,7 +72,7 @@ Todas las operaciones locales se gestionan mediante [comandos.fish](../comandos.
 | `embeddings [modelo]` | Inicia únicamente el contenedor Ollama y comprueba la inferencia del modelo de embeddings (por defecto `qwen3-embedding:4b`). | Inicia el contenedor `ollama`; descarga el modelo si no existe. | `0` en éxito; `1` ante fallos o timeout. |
 | `agentes` | Compila `agentes/pom.xml`, exporta variables desde `.env.local`, inicia los agentes en segundo plano y espera `GET :8090/health`. | Genera el directorio `.smae/`; crea `.smae/agentes.pid` y `.smae/agentes.log`; inicia proceso Java en segundo plano. | `0` cuando responde 200; `1` si ya están corriendo, falla la compilación o vence el timeout (180 s). |
 | `agentes-stop` | Detiene el proceso Java de agentes registrado en el archivo de estado. | Envía `SIGTERM`, espera hasta 15 s, aplica `SIGKILL` si persiste y remueve `.smae/agentes.pid`. | `0` (incluso si no se encontraban en ejecución). |
-| `material [--gpu]` | Carga en el gestor los PDF de `material-curso/<unidad>/` con su `partId` y reindexa los documentos sin embeddings (ver sección 8). Con `--gpu` calcula los embeddings temporalmente en la GPU. Requiere el gestor en marcha. | Envía `POST /api/admin/documents` por cada PDF pendiente y usa `APP_TOKEN` de `.env.local` sin imprimirlo. Con `--gpu` pausa `vllm` (dejando el chat no disponible durante la carga), recrea `ollama` en GPU mediante [docker-compose.ollama-gpu.yml](../docker-compose.ollama-gpu.yml) y restaura `ollama` a CPU y `vllm` a su estado previo al finalizar o interrumpirse. | `0` si no hay fallos; `1` si el gestor no responde, falta VRAM libre (< 4096 MiB), Ollama no usa la GPU, la clave se rechaza o falla alguna carga; `130` ante `Ctrl + C`. |
+| `material [--gpu]` | Carga en el gestor los PDF de `material-curso/<unidad>/` con su `partId` y reindexa los documentos sin embeddings (ver sección 8). Con `--gpu` calcula los embeddings temporalmente en la GPU. Requiere el gestor y los agentes en marcha. Cualquier otra opción termina con error de uso. | Envía `POST /api/admin/documents` por cada PDF pendiente y usa `APP_TOKEN` de `.env.local` (o del entorno) sin imprimirlo. Con `--gpu` pausa `vllm` (dejando el chat no disponible durante la carga), recrea `ollama` en GPU mediante [docker-compose.ollama-gpu.yml](../docker-compose.ollama-gpu.yml) y restaura `ollama` a CPU y `vllm` a su estado previo al finalizar o interrumpirse. | `0` si no hay fallos; `1` si el gestor no responde, falta VRAM libre (< 4096 MiB), Ollama no usa la GPU, la clave se rechaza o falla alguna carga; `130` ante `Ctrl + C`. |
 | `agentes-status` | Comprueba si el PID de los agentes sigue activo e imprime la respuesta JSON de `GET :8090/health`. | Ninguno. | `0` si la pasarela responde; `1` si la pasarela no responde o está apagada. |
 | `status` | Muestra el estado de los contenedores (`docker compose ps`), endpoints de inferencia y estado de los agentes. | Ninguno. | `0` (o `1` si Docker no está disponible). |
 | `stop` | Detiene los contenedores de vLLM y Ollama. | Pasa los contenedores a estado detenido. | `0` (o `1` si falla Docker). |
@@ -81,23 +81,27 @@ Todas las operaciones locales se gestionan mediante [comandos.fish](../comandos.
 
 ## 4. Configuración y variables de entorno
 
-La configuración del sistema se distribuye en tres niveles según el consumidor:
+La configuración del sistema se distribuye en cuatro niveles según el consumidor:
 
-1. **Gestor web de desarrollo (`npm run dev`):** El entorno vinext/workerd lee variables exclusivamente desde el archivo `.env.local` y **no** desde la shell padre. La resolución de interfaz y puerto (`HOST` y `PORT`) para Vite se ejecuta mediante `loadEnv` en [build/dev-server-address.ts](../build/dev-server-address.ts).
+1. **Gestor web de desarrollo (`npm run dev`):** El entorno vinext/workerd lee variables exclusivamente desde el archivo `.env.local` y **no** desde la shell padre, y solo al iniciar: un cambio en `.env.local` exige reiniciar `npm run dev` (`./comandos.fish vllm` lo recuerda tras sincronizar `LLM_MODEL`). La resolución de interfaz y puerto (`HOST` y `PORT`) para Vite se ejecuta mediante `loadEnv` en [build/dev-server-address.ts](../build/dev-server-address.ts).
 2. **Agentes Java (`agentes/`):** La función `export_from_env_file` de [comandos.fish](../comandos.fish) lee `.env.local` y exporta las variables hacia el entorno del proceso hijo antes de ejecutar `mvn exec:java`. Si una variable ya está fijada en la shell interactiva, prevalece sobre el archivo. La clase [Entorno.java](../agentes/src/main/java/Entorno.java) las consume mediante `System.getenv()`.
 3. **Contenedores de inferencia:** Configurados en [docker-compose.yml](../docker-compose.yml), tomando valores del entorno de la shell o sus valores predeterminados.
+4. **Cargador de material (`./comandos.fish material`):** toma `APP_TOKEN` del entorno o, si no está, de `.env.local`. `SMAE_MANAGER_URL` y `SMAE_MATERIAL_DIR` se leen solo del entorno de la shell.
+
+Los valores por defecto de esta tabla son los del código (`getLlmConfig`, `getEmbeddingConfig`, `getAgentsConfig`, `Entorno.Configuracion.desdeEntorno`), de [docker-compose.yml](../docker-compose.yml) y de [comandos.fish](../comandos.fish). Los límites `RAG_*` y `CAG_*` están en [README.md](../README.md) (sección «PDF y límites») y en [dominios/gestor.md](dominios/gestor.md).
 
 | Variable | Consumidor | Valor por defecto | Efecto operativo |
 |----------|------------|-------------------|------------------|
-| `LLM_PROVIDER` | Gestor | `vllm` | Motor generativo seleccionado (`vllm` u `ollama`). |
+| `LLM_PROVIDER` | Gestor | `vllm` | Motor generativo seleccionado. Solo acepta `vllm` u `ollama`; otro valor es un error de configuración. |
 | `LLM_BASE_URL` | Gestor y agentes | `http://127.0.0.1:8000` | URL base del servicio de inferencia OpenAI-compatible. |
 | `LLM_MODEL` | Gestor y agentes | `RedHatAI/Qwen3.5-4B-quantized.w4a16` | Nombre del modelo servido por vLLM y consumido por el tutor. |
 | `LLM_API_KEY` | Gestor | vacío | Clave de autenticación para el servidor vLLM si está protegido. |
 | `EMBEDDING_ENABLED` | Gestor | `true` | Habilita el cálculo de vectores semánticos en la indexación RAG. |
 | `EMBEDDING_PROVIDER` | Gestor | `ollama` | Proveedor del cálculo de embeddings (`ollama`). |
 | `EMBEDDING_BASE_URL` | Gestor | `http://127.0.0.1:11434` | Endpoint del servicio Ollama para embeddings. |
-| `EMBEDDING_MODEL` | Gestor | `qwen3-embedding:4b` | Modelo para calcular representaciones vectoriales de chunks. |
-| `EMBEDDING_TIMEOUT_MS` | Gestor | `30000` | Tiempo límite en ms para peticiones de embeddings. |
+| `EMBEDDING_MODEL` | Gestor, `comandos.fish material --gpu` | `qwen3-embedding:4b` | Modelo para calcular representaciones vectoriales de chunks. `material --gpu` lo toma del entorno o de `.env.local` para verificarlo en la GPU; `vllm` y `embeddings` usan `qwen3-embedding:4b` salvo que `embeddings` reciba otro modelo como argumento. |
+| `EMBEDDING_BATCH_SIZE` | Gestor | `16` (rango 1–64) | Fragmentos por petición de embeddings al indexar un PDF. |
+| `EMBEDDING_TIMEOUT_MS` | Gestor | `120000` (rango 5000–600000) | Tiempo límite en ms de **cada lote** de embeddings, no del PDF completo. |
 | `APP_TOKEN` | Gestor | vacío | Clave Bearer de administración del gestor (`/admin*`, `/api/admin/**`, `/api/chat`, `/api/agents/consulta`, `/api/health` y `/api/rag/search`). Vacía, esas rutas solo aceptan peticiones locales; por el túnel responden `401`. |
 | `SMAE_SESSION_SECRET` | Gestor | aleatorio por proceso (con aviso en consola) | Secreto HMAC-SHA-256 usado para firmar la cookie `smae_session` de sesión estudiantil. |
 | `SMAE_SESSION_TTL_SECONDS` | Gestor | `28800` | Duración en segundos de la sesión estudiantil por RUT (8 horas por defecto). |
@@ -106,7 +110,8 @@ La configuración del sistema se distribuye en tres niveles según el consumidor
 | `SMAE_AGENTS_HOST` | Agentes, `comandos.fish` | `127.0.0.1` | Dirección IP donde escucha la pasarela HTTP del JDK. |
 | `SMAE_AGENTS_PORT` | Agentes, `comandos.fish` | `8090` | Puerto TCP de la pasarela HTTP de agentes (contratos C1 y C3). |
 | `SMAE_JADE_PORT` | Agentes | `1099` | Puerto de escucha de la plataforma de agentes JADE. |
-| `SMAE_MANAGER_URL` | Agentes | `http://127.0.0.1:3000` | URL del gestor utilizada por el tutor para el contrato C2 (`/api/rag/search`). |
+| `SMAE_MANAGER_URL` | Agentes, `comandos.fish material` | `http://127.0.0.1:3000` | URL del gestor utilizada por el tutor para el contrato C2 (`/api/rag/search`) y por el cargador de material. |
+| `SMAE_MATERIAL_DIR` | `comandos.fish material` | `material-curso` | Carpeta con una subcarpeta por unidad (`unidad-N`) de la que el cargador sube los PDF. |
 | `SMAE_APP_TOKEN` | Agentes | `APP_TOKEN` en `.env.local` | Clave Bearer que el agente tutor envía al gestor en consultas RAG. |
 | `SMAE_DOMINIO` | Agentes | `dominio/programacion-avanzada-ici2241.json` | Ruta al archivo JSON con el modelo conceptual del curso. |
 | `SMAE_DATA_DIR` | Agentes, `comandos.fish` | `agentes/data` | Directorio ignorado por git donde `modelo-estudiante` escribe de forma atómica y carga al iniciar el archivo `modelos-estudiantes.json`. |
@@ -137,7 +142,7 @@ Por seguridad, ningún puerto debe exponerse públicamente de forma directa. El 
 |--------|-----------|--------------------|-----------------------|-----------|
 | `3000` | HTTP | Gestor web Next.js (Vite/workerd) | `PORT` | Interfaces (`/`, `/admin`, `/admin/estudiantes`) y endpoints `/api/session`, `/api/student/*`, `/api/admin/*`, `/api/chat`, `/api/rag/search`, `/api/agents/consulta`. |
 | `8000` | HTTP | Inferencia generativa vLLM | Mapeo en [docker-compose.yml](../docker-compose.yml) | Servicio de generación OpenAI-compatible para el chat de prueba y los agentes. |
-| `11434`| HTTP | Ollama en CPU | Mapeo en [docker-compose.yml](../docker-compose.yml) | Generación de vectores para el módulo documental RAG (`/api/embed`). |
+| `11434`| HTTP | Ollama en CPU (en GPU solo durante `material --gpu`) | Mapeo en [docker-compose.yml](../docker-compose.yml) | Generación de vectores para el módulo documental RAG (`/api/embed`). |
 | `8090` | HTTP | Pasarela de agentes (JDK HttpServer) | `SMAE_AGENTS_PORT` | Contratos C1 y C3: `GET /health`, `GET /dominio`, `GET/DELETE /estudiantes/{id}/modelo` y `POST /consultas`. |
 | `1099` | RMI / JADE| Contenedor principal de JADE | `SMAE_JADE_PORT` | Coordinación interna y paso de mensajes ACL entre agentes. |
 
@@ -158,6 +163,8 @@ El gestor web expone `GET /api/health` en el puerto 3000 ([app/api/health/route.
 ```json
 {
   "ok": true,
+  "provider": "vllm",
+  "model": "RedHatAI/Qwen3.5-4B-quantized.w4a16",
   "embedding": { "enabled": true, "available": true },
   "agents": {
     "ok": true,
@@ -176,12 +183,12 @@ El gestor web expone `GET /api/health` en el puerto 3000 ([app/api/health/route.
 
 ### Pasarela de agentes: `GET :8090/health`
 
-Implementado en [Entorno.java](../agentes/src/main/java/Entorno.java) bajo el contrato C1. Devuelve código `200` cuando los tres agentes (`orientador`, `modelo-estudiante` y `tutor`) están registrados y activos en el contenedor JADE. Si alguno aún no completa su inicialización, responde con código `503` y el cuerpo `{"ok":false}`.
+Implementado en [Entorno.java](../agentes/src/main/java/Entorno.java) (método `salud`) bajo el contrato C1. Devuelve código `200` cuando los tres agentes (`orientador`, `modelo-estudiante` y `tutor`) están registrados y activos en el contenedor JADE. Si alguno aún no completa su inicialización, responde `503` con el mismo cuerpo (`agents` con `ready` por agente y `domain`) y `"ok": false`.
 
 ### Diagnóstico y ubicación de registros
 
 - Comandos de comprobación: `./comandos.fish status` (resumen general) y `./comandos.fish agentes-status` (proceso y JSON de salud).
-- **Gestor web:** Consola de ejecución de `npm run dev` y archivo `.wrangler/wrangler.log`.
+- **Gestor web:** Consola de ejecución de `npm run dev`. `package.json` fija `WRANGLER_LOG_PATH=.wrangler/wrangler.log`, pero [vite.config.ts](../vite.config.ts) define `WRANGLER_WRITE_LOGS=false` cuando no viene en el entorno, así que en desarrollo la consola es la fuente principal.
 - **Agentes JADE:** Archivo `.smae/agentes.log` (salida continua) y reportes JUnit en `agentes/target/surefire-reports/`.
 - **Inferencia:** `docker compose -p smae logs -f vllm` y `docker compose -p smae logs -f ollama`.
 
@@ -203,11 +210,12 @@ Implementado en [Entorno.java](../agentes/src/main/java/Entorno.java) bajo el co
 - **Solución:** Ejecutar `docker compose -p llm-bridge down` para desmontar dichos contenedores.
 
 ### 3. Agentes no disponibles (código 503)
-- **Síntoma:** Peticiones a `/api/agents/consulta` devuelven HTTP 503 con:  
+- **Síntoma:** Peticiones a `/api/agents/consulta` (y a las rutas de administración que consultan el gateway, como `/api/admin/course`) devuelven HTTP 503 con:  
   `{"error": "Los agentes no están disponibles. Inícialos con ./comandos.fish agentes."}`  
-  O en `/api/health`, el campo `agents` reporta `"El gateway de agentes no responde."` o `"Los agentes aún no están listos."`.
-- **Causa:** El subproceso de Java no ha sido iniciado, terminó de forma inesperada o la pasarela HTTP no puede enlazar el puerto 8090.
-- **Solución:** Ejecutar `./comandos.fish agentes`. Si el fallo persiste, inspeccionar las últimas líneas de `.smae/agentes.log`.
+  O en `/api/health`, el campo `agents` reporta `"El gateway de agentes no responde."` o `"Los agentes aún no están listos."`.  
+  Otras formas del mismo problema: el chat del estudiante responde «El asistente no está disponible en este momento.», y subir un PDF (desde `/admin/estudiantes` o con `./comandos.fish material`) falla con `503` «No fue posible validar la parte del curso: los agentes no están disponibles.».
+- **Causa:** Los agentes no se iniciaron (`npm run dev` no los inicia), el subproceso de Java terminó de forma inesperada o la pasarela HTTP no puede enlazar el puerto 8090.
+- **Solución:** Ejecutar `./comandos.fish agentes` y confirmar con `./comandos.fish agentes-status`. Si el fallo persiste, inspeccionar las últimas líneas de `.smae/agentes.log`.
 
 ### 4. Tiempo de consulta agotado (código 504)
 - **Síntoma:** Una consulta estudiantil tarda demasiado y responde con HTTP 504:  
@@ -220,8 +228,8 @@ Implementado en [Entorno.java](../agentes/src/main/java/Entorno.java) bajo el co
 - **Síntoma:** La respuesta de tutoría indica `ragUsed: false`, `sources` está vacía ("sin RAG"), y la traza interna reporta:  
   `Sin RAG: el gestor respondió HTTP 401 (...)`  
   o `Sin RAG: la búsqueda no devolvió contexto (espacio de trabajo sin documentos o sin coincidencias).`
-- **Causa:** El gestor tiene configurado `APP_TOKEN`, pero los agentes no recibieron el valor en `SMAE_APP_TOKEN`; o no hay documentos seleccionados (`documentIds: []`), o la similitud no superó el umbral `RAG_MIN_SEMANTIC_SCORE=0.2`.
-- **Solución:** Reiniciar los agentes (`./comandos.fish agentes-stop && ./comandos.fish agentes`) para que lean el `APP_TOKEN` actualizado desde `.env.local`. En la interfaz, verificar que al menos un PDF esté seleccionado.
+- **Causa:** El gestor tiene configurado `APP_TOKEN`, pero los agentes no recibieron el valor en `SMAE_APP_TOKEN`; o el curso no tiene PDF cargados (o la consulta de prueba envió `documentIds: []`), o no hubo coincidencias léxicas ni candidatos semánticos sobre el umbral `RAG_MIN_SEMANTIC_SCORE=0.2`.
+- **Solución:** Reiniciar los agentes (`./comandos.fish agentes-stop && ./comandos.fish agentes`) para que lean el `APP_TOKEN` actualizado desde `.env.local`. Verificar en `/admin/estudiantes` («Contenidos del curso») que la unidad tenga PDF cargados, o cargarlos con `./comandos.fish material`.
 
 ### 6. vLLM lento en arrancar o modelo base no servido
 - **Síntoma:**  
@@ -243,22 +251,34 @@ Implementado en [Entorno.java](../agentes/src/main/java/Entorno.java) bajo el co
 - **Causa:** El puerto 1099 está ocupado por una instancia previa de JADE que no finalizó limpiamente o por otro servicio RMI en ejecución.
 - **Solución:** Localizar el proceso con `ss -tulpn | grep 1099` o `lsof -i :1099` y terminarlo con `kill -9 <PID>`. Alternativamente, definir `SMAE_JADE_PORT=1199` en `.env.local` y reiniciar con `./comandos.fish agentes`.
 
+### 9. El panel de administración rechaza la clave recién cambiada
+- **Síntoma:** Después de cambiar `APP_TOKEN` en `.env.local`, `/admin` o `/admin/estudiantes` vuelven a pedir la clave e ignoran la nueva; las rutas responden `401` con `{"error": "Se requiere una clave de acceso."}`.
+- **Causa:** El servidor de desarrollo lee `.env.local` solo al iniciar, así que sigue comparando con la clave anterior. Además, el navegador guarda la clave que se ingresó en el diálogo (`llm-bridge.app-token` en el almacenamiento local, ver [hooks/use-admin-token.ts](../hooks/use-admin-token.ts)).
+- **Solución:** Reiniciar `npm run dev` e ingresar la clave nueva en el diálogo. Reiniciar también los agentes (`./comandos.fish agentes-stop && ./comandos.fish agentes`), porque reciben la clave como `SMAE_APP_TOKEN` al iniciar y sin ella el tutor responde sin RAG (problema 5).
+
+### 10. `413` al subir un PDF del curso
+- **Síntoma:** La carga de un PDF responde HTTP 413.
+- **Causa:** Hay dos límites. El de la ruta responde «El PDF supera el límite de 10 MB.» cuando el archivo excede `RAG_MAX_PDF_BYTES`. El de vinext rechaza cualquier POST multipart sin id de acción que supere `experimental.serverActions.bodySizeLimit`; con su valor por defecto de 1 MB fallaban los PDF de más de 1 MB.
+- **Solución:** [next.config.ts](../next.config.ts) ya fija `bodySizeLimit: "12mb"`. Si el error reaparece, confirmar que ese valor siga presente y que supere `RAG_MAX_PDF_BYTES` más el encabezado multipart; si se sube `RAG_MAX_PDF_BYTES` por encima de unos 12 MB, subir también `bodySizeLimit` y reiniciar el gestor.
+
 ## 8. Cargar el material del curso
 
 El dominio por defecto corresponde a **ICI 2241 Programación Avanzada** (`dominio/programacion-avanzada-ici2241.json`). El material oficial se guarda ordenado por unidad en `material-curso/<unidad>/`, donde el nombre de cada carpeta es el `partId` de la unidad. Esa carpeta está en `.gitignore` porque los PDF son material con derechos de autor y el repositorio es público: nunca se versionan.
 
-Con el gestor en marcha (`npm run dev`), carga todo el material con:
+Con el gestor (`npm run dev`) y los agentes (`./comandos.fish agentes`) en marcha, carga todo el material con:
 
 ```bash
-./comandos.fish material         # indexa con Ollama en CPU (equivale a: npm run material:load)
+./comandos.fish material         # indexa con Ollama en CPU
 ./comandos.fish material --gpu   # pausa vLLM, indexa con Ollama en GPU y restaura al terminar
 ```
 
+`./comandos.fish material` ejecuta `node scripts/load-course-material.mjs` después de exportar `APP_TOKEN` desde `.env.local`. `npm run material:load` ejecuta el mismo script, pero no lee `.env.local`: si el gestor tiene clave, `APP_TOKEN` debe venir en el entorno.
+
 ### Modo acelerado en GPU (`--gpu`)
 
-En el perfil estándar, `ollama` se ejecuta en CPU para reservar los 8 GB de VRAM a `vllm`, por lo que indexar los 16 PDF del curso en CPU toma alrededor de 25 a 30 minutos. Con `./comandos.fish material --gpu` el script acelera esa carga inicial ejecutando en orden:
+En el perfil estándar, `ollama` se ejecuta en CPU para reservar los 8 GB de VRAM a `vllm`, por lo que indexar los 16 PDF del curso es lento. Con `./comandos.fish material --gpu` el script (`load_material_gpu` en [comandos.fish](../comandos.fish)) acelera esa carga inicial ejecutando en orden:
 
-1. Comprueba que el gestor responda antes de tocar ningún contenedor; si no está accesible, termina de inmediato indicando que se inicie con `npm run dev`.
+1. Comprueba que el gestor responda (`GET /api/config`) antes de tocar ningún contenedor; si no está accesible, termina de inmediato indicando que se inicie con `npm run dev`.
 2. Registra si el contenedor `vllm` está en ejecución y, de estarlo, lo pausa con `docker compose stop vllm` (nunca lo recrea ni ejecuta `down`, conservando intacto su entorno original). Después comprueba con `nvidia-smi` que haya al menos ~4 GB (`4096 MiB`) de VRAM libre; si otro proceso ocupa la GPU, cancela la operación, restaura el estado previo e informa el motivo.
 3. Recrea `ollama` con acceso a la GPU añadiendo [docker-compose.ollama-gpu.yml](../docker-compose.ollama-gpu.yml), espera su estado saludable, verifica el modelo de embeddings y confirma con `ollama ps` que realmente se ejecute en la GPU (si quedara en CPU, falla de forma explícita en lugar de continuar en CPU).
 4. Ejecuta el mismo cargador idempotente que `./comandos.fish material`.
@@ -276,7 +296,8 @@ El comando envía cada PDF a `POST /api/admin/documents` con el `partId` de su c
 - **Solo unidades:** únicamente se cargan las carpetas que son partes del curso (se consultan en `/api/admin/course`; si no están disponibles, se acepta el patrón `unidad-N` y el servidor valida). Las demás carpetas se informan como omitidas.
 - **Autenticación:** `comandos.fish` toma `APP_TOKEN` de `.env.local` (o del entorno) y lo envía como `Authorization: Bearer`; nunca lo imprime. Si el gestor responde 401 o 403, revisa `APP_TOKEN` en `.env.local`.
 - **Gestor inaccesible:** si no hay respuesta, el comando indica «No se pudo conectar con el gestor» y termina con error; inicia el gestor con `npm run dev`.
-- **Variables opcionales:** `SMAE_MANAGER_URL` (por defecto `http://127.0.0.1:3000`) y `SMAE_MATERIAL_DIR` (por defecto `material-curso`).
+- **Agentes detenidos:** el gestor valida el `partId` de cada PDF contra `GET /dominio`; sin agentes cada carga falla con `503` (problema 3 de la sección 7).
+- **Variables opcionales:** `SMAE_MANAGER_URL` (por defecto `http://127.0.0.1:3000`) y `SMAE_MATERIAL_DIR` (por defecto `material-curso`), leídas del entorno de la shell.
 
 También es posible subir un PDF suelto desde la vista de administración `/admin/estudiantes` («Contenidos del curso»).
 
@@ -325,4 +346,6 @@ Definido en [.github/workflows/ci.yml](../.github/workflows/ci.yml): se ejecuta 
 
 - **Control y ejecución:** [comandos.fish](../comandos.fish), [docker-compose.yml](../docker-compose.yml), [build/dev-server-address.ts](../build/dev-server-address.ts), [package.json](../package.json) y [.github/workflows/ci.yml](../.github/workflows/ci.yml).
 - **Módulo de agentes Java:** [agentes/pom.xml](../agentes/pom.xml), [Entorno.java](../agentes/src/main/java/Entorno.java), [RagClient.java](../agentes/src/main/java/Agentes/RagClient.java), [TutoriaServer.java](../agentes/src/main/java/Comportamientos/TutoriaServer.java) y [agentes/README.md](../agentes/README.md).
-- **Gestor web y APIs:** [app/api/health/route.ts](../app/api/health/route.ts), [lib/agents/client.ts](../lib/agents/client.ts), [lib/llm/runtime.ts](../lib/llm/runtime.ts), [lib/documents/pdf.ts](../lib/documents/pdf.ts), [docs/KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) y [README.md](../README.md).
+- **Gestor web y APIs:** [app/api/health/route.ts](../app/api/health/route.ts), [app/api/admin/documents/route.ts](../app/api/admin/documents/route.ts), [lib/agents/client.ts](../lib/agents/client.ts), [lib/llm/runtime.ts](../lib/llm/runtime.ts), [lib/documents/pdf.ts](../lib/documents/pdf.ts), [lib/embeddings/index.ts](../lib/embeddings/index.ts), [next.config.ts](../next.config.ts), [docs/KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md) y [README.md](../README.md).
+- **Carga de material:** [scripts/load-course-material.mjs](../scripts/load-course-material.mjs) y [docker-compose.ollama-gpu.yml](../docker-compose.ollama-gpu.yml).
+- **Pila y estrategias:** [arquitectura/stack.md](arquitectura/stack.md) y [arquitectura/estrategias.md](arquitectura/estrategias.md).

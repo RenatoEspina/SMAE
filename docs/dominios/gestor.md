@@ -19,10 +19,17 @@ flowchart TD
     API --> LLM["Modelos e Inferencia<br/>(lib/llm)"]
     API --> AGENTS["Cliente Agentes JADE<br/>(lib/agents)"]
     SESSION --> STUDENTS
+    SESSION --> STORAGE["Persistencia hexagonal<br/>(lib/storage, db)"]
+    STUDENTS --> STORAGE
+    COURSE --> STORAGE
+    COURSE --> AGENTS
     COURSE --> CONTRACTS
+    DOCS --> STORAGE
     DOCS --> EMBED
     DOCS --> LLM
+    EMBED --> LLM
     AGENTS --> DOCS
+    HTTP --> LLM
     LLM --> EXT_VLLM["Servicio vLLM / Ollama<br/>(/v1/chat/completions)"]
     EMBED --> EXT_EMBED["Servicio Embeddings<br/>(/v1/embeddings, /api/embed)"]
     AGENTS --> EXT_JADE["Gateway Agentes C1<br/>(:8090/consultas, /dominio, /estudiantes, /health)"]
@@ -31,7 +38,7 @@ flowchart TD
 ## Dominio de almacenamiento hexagonal (`lib/storage`, `db`)
 
 ### Responsabilidad
-Define la frontera hexagonal de persistencia del gestor con cinco puertos (`students`, `sessions`, `documents`, `settings`, `chatHistory`) y dos adaptadores: Cloudflare D1 (`lib/storage/d1.ts`, sobre Drizzle ORM en `db/schema.ts` y `db/index.ts` con el binding `DB` habilitado en `.openai/hosting.json`) y memoria (`lib/storage/memory.ts`). El primer uso de D1 ejecuta sentencias idempotentes `CREATE TABLE IF NOT EXISTS` automáticamente. Las pruebas de Node usan el adaptador en memoria; cuando el binding `DB` no está disponible en ejecución, el gestor recurre al adaptador en memoria y registra una sola advertencia.
+Define la frontera hexagonal de persistencia del gestor con cinco puertos (`students`, `sessions`, `documents`, `settings`, `chatHistory`) y dos adaptadores: Cloudflare D1 (`lib/storage/d1.ts`, sobre Drizzle ORM en `db/schema.ts` y `db/index.ts` con el binding `DB` habilitado en `.openai/hosting.json`) y memoria (`lib/storage/memory.ts`). El primer uso de D1 ejecuta sentencias idempotentes `CREATE TABLE IF NOT EXISTS` automáticamente (tablas `students`, `sessions`, `documents`, `document_chunks`, `settings` y `chat_messages`). La migración de [`drizzle/`](../../drizzle/) se genera desde `db/schema.ts` con `npm run db:generate` y sirve de referencia del esquema; el gestor no la aplica en ejecución. Las pruebas de Node usan el adaptador en memoria; cuando el binding `DB` no está disponible en ejecución, el gestor recurre al adaptador en memoria y registra una sola advertencia. `getStoragePorts()` en [`lib/storage/index.ts`](../../lib/storage/index.ts) elige el adaptador.
 
 ## Dominio de estudiantes y sesiones (`lib/students`, `lib/session`, `lib/course`)
 
@@ -41,21 +48,21 @@ Gestiona la normalización y validación módulo 11 de RUT chilenos, el almacén
 ### Archivos principales y exportaciones públicas
 - [`lib/smae/contracts.ts`](../../lib/smae/contracts.ts): Tipos y constantes compartidas entre backend y frontend (`COURSE_WORKSPACE_ID`, `SESSION_COOKIE_NAME`, `DEFAULT_SESSION_TTL_SECONDS`, `Student`, `SessionResponse`, `CourseDomain`, `StudentModel`, `StudentProgressResponse`, `StudentConsultaResponse`, `CourseDocument`, `AdminCourseResponse`, `KnowledgeSettings`).
 - [`lib/students/rut.ts`](../../lib/students/rut.ts): `computeRutCheckDigit`, `parseRutParts`, `normalizeRut`, `isValidRut`, `formatRut`. No importa nada, así que también la usa el navegador: [`lib/ui/rut.ts`](../../lib/ui/rut.ts) solo traduce su resultado a mensajes del formulario de ingreso.
-- [`lib/students/store.ts`](../../lib/students/store.ts): Almacén en memoria precargado con los seis estudiantes de prueba de S3 (`listStudents`, `getStudent`, `createStudent`, `updateStudent`, `deleteStudent`, `StudentStoreError`).
-- [`lib/session/index.ts`](../../lib/session/index.ts): Firma y verificación de la cookie `smae_session` (`signSessionToken`, `verifySessionToken`, `readSessionFromRequest`, `buildSessionCookie`, `buildClearSessionCookie`, `getSessionTtlSeconds`, `isSecureRequest`).
-- [`lib/course/knowledge.ts`](../../lib/course/knowledge.ts): Estado en memoria de la estrategia documental del curso (`getKnowledgeStrategy`, `getKnowledgeSettings`, `setKnowledgeStrategy`, con valor inicial `"rag"`).
+- [`lib/students/store.ts`](../../lib/students/store.ts): Estudiantes sobre el puerto `students` de `lib/storage`, sembrado con los seis estudiantes de prueba solo si está vacío, y PIN con PBKDF2-SHA-256 (`listStudents`, `getStudent`, `authenticateStudent`, `createStudent`, `updateStudent`, `deleteStudent`, `StudentStoreError`, `PIN_PBKDF2_ITERATIONS`).
+- [`lib/session/index.ts`](../../lib/session/index.ts): Firma, verificación y revocación de la cookie `smae_session` sobre el puerto `sessions` (`signSessionToken`, `verifySessionToken`, `revokeSessionToken`, `revokeStudentSessions`, `readSessionFromRequest`, `buildSessionCookie`, `buildClearSessionCookie`, `getSessionTtlSeconds`, `isSecureRequest`) y límite de intentos de ingreso en memoria (`checkLoginRateLimit`, `recordFailedLoginAttempt`, `clearLoginAttemptsForRut`).
+- [`lib/course/knowledge.ts`](../../lib/course/knowledge.ts): Estrategia documental del curso guardada en el puerto `settings` (clave `knowledge_strategy`; `"rag"` si no hay valor) y patrón de `partId` (`getKnowledgeStrategy`, `getKnowledgeSettings`, `setKnowledgeStrategy`, `isKnowledgeStrategy`, `PART_ID_PATTERN`).
 - [`lib/course/progress.ts`](../../lib/course/progress.ts): Construcción de `StudentProgressResponse` a partir de `CourseDomain` y el listado de conceptos clasificados (`buildStudentProgress`, `fallbackDomainFromConcepts`, `resolveConceptPartId`).
 
 ## Dominio de documentos y recuperación (`lib/documents`)
 
 ### Responsabilidad
-Gestiona la extracción, partición en fragmentos (chunking), almacenamiento en memoria y recuperación contextual de documentos PDF asociados a espacios de trabajo (*workspaces*), dando soporte tanto a RAG híbrido como a CAG (*Cache-Augmented Generation*).
+Gestiona la extracción, partición en fragmentos (chunking), persistencia (a través del puerto `documents` de `lib/storage`) y recuperación contextual de documentos PDF asociados a espacios de trabajo (*workspaces*), dando soporte tanto a RAG híbrido como a CAG (*Cache-Augmented Generation*).
 
 ### Archivos principales y exportaciones públicas
 - [`config.ts`](../../lib/documents/config.ts): Configuración y lectura de variables de entorno mediante `getDocumentConfig()` y saneamiento de nombres con `safeDocumentName()`.
-- [`pdf.ts`](../../lib/documents/pdf.ts): Extracción de texto con `unpdf` y vectorización inicial mediante `indexPdf(data, originalName, sizeBytes)`.
+- [`pdf.ts`](../../lib/documents/pdf.ts): Extracción de texto con `unpdf` y vectorización inicial mediante `indexPdf(data, originalName, sizeBytes)`. No impone un plazo al documento completo: `embedTexts` aplica `EMBEDDING_TIMEOUT_MS` a cada lote. Si los embeddings fallan, el documento se guarda sin `embeddingModel` y queda disponible para recuperación léxica.
 - [`chunking.ts`](../../lib/documents/chunking.ts): Partición de texto en fragmentos continuos con `createChunks()` y normalización con `normalizeExtractedPages()`.
-- [`store.ts`](../../lib/documents/store.ts): Almacén de documentos en memoria por espacio de trabajo con desalojo LRU, filtrado de identificadores por parte del curso (`listDocumentIdsByPart`) y caché CAG (`addDocument`, `getDocuments`, `listDocuments`, `listDocumentIdsByPart`, `removeDocument`, `getCachedCagContext`, `setCachedCagContext`, `clearCagCache`).
+- [`store.ts`](../../lib/documents/store.ts): Fachada sobre el puerto `documents` (`addDocument`, `getDocuments`, `listDocuments`, `listDocumentIdsByPart`, `removeDocument`) que aplica los límites `maxDocuments` y `maxWorkspaces`, y caché CAG en memoria (`getCachedCagContext`, `setCachedCagContext`, `clearCagCache`).
 - [`retrieval.ts`](../../lib/documents/retrieval.ts): Motor de búsqueda y generación de contexto mediante `buildKnowledgeContext(workspaceId, mode, query, ids)`.
 - [`prompt.ts`](../../lib/documents/prompt.ts): Inyección controlada de contexto documental en el historial de mensajes mediante `withKnowledge()`.
 - [`types.ts`](../../lib/documents/types.ts): Definiciones de `IndexedDocument` y `DocumentSummary` (ambos con `partId` opcional), `DocumentChunk`, `KnowledgeContext` y `KnowledgeSource`.
@@ -66,11 +73,12 @@ La extracción en [`pdf.ts`](../../lib/documents/pdf.ts) procesa el archivo bina
 - Si no hay un corte natural en el rango preferente (desde el 60 % del tamaño configurado), corta en el límite máximo.
 - Cada fragmento conserva el mapeo exacto de las páginas abarcadas (`page` y opcionalmente `pageEnd`).
 
-### Almacén en memoria por espacio con política LRU
-El estado se mantiene en mapas en memoria en [`store.ts`](../../lib/documents/store.ts):
-- `workspaces`: mapea `workspaceId` a un mapa de `IndexedDocument`.
-- `workspaceActivity`: registra marcas de tiempo del último acceso para aplicar desalojo LRU cuando se alcanza el límite de espacios de trabajo.
-- Al agregar o eliminar un documento en un espacio, se purga automáticamente la caché CAG asociada (`clearCagCache`).
+### Persistencia por espacio con política LRU
+Los documentos y sus fragmentos se guardan a través del puerto `documents` (`putDocument` en `lib/storage`):
+- En D1 ([`lib/storage/d1.ts`](../../lib/storage/d1.ts)), cada documento es una fila de `documents` y cada fragmento una fila de `document_chunks` con su vector de embedding; la columna `workspace_touched_at` registra el último acceso al espacio.
+- En memoria ([`lib/storage/memory.ts`](../../lib/storage/memory.ts)), los mapas `workspaces` y `workspaceActivity` cumplen el mismo papel.
+- Ambos adaptadores desalojan el espacio usado hace más tiempo cuando un documento nuevo crearía un espacio por encima de `RAG_MAX_WORKSPACES`, y rechazan un documento más cuando el espacio ya tiene `RAG_MAX_DOCUMENTS`.
+- Al agregar o eliminar un documento en un espacio, y al desalojar un espacio, se purga la caché CAG asociada (`clearCagCache`).
 
 ### Recuperación híbrida (RAG) y fusión RRF
 En [`retrieval.ts`](../../lib/documents/retrieval.ts), las consultas ejecutan un proceso híbrido:
@@ -127,9 +135,10 @@ El dominio admite dos proveedores configurables mediante `EMBEDDING_PROVIDER`:
 - `vllm`: `baseUrl` `http://127.0.0.1:8000`, modelo `intfloat/multilingual-e5-small`, prefijo de consulta `query: `, prefijo de documento `passage: `. Realiza peticiones a `POST /v1/embeddings`.
 
 Parámetros operativos:
-- `EMBEDDING_ENABLED`: booleano (predeterminado `true`).
+- `EMBEDDING_ENABLED`: booleano (predeterminado `true`). Desactivado, el índice queda solo léxico y `GET /api/admin/documents` informa `embeddingsEnabled: false`.
 - `EMBEDDING_BATCH_SIZE`: predeterminado 16 (rango 1 – 64).
-- `EMBEDDING_TIMEOUT_MS`: predeterminado 120.000 ms (rango 5.000 – 600.000 ms).
+- `EMBEDDING_TIMEOUT_MS`: predeterminado 120.000 ms (rango 5.000 – 600.000 ms). `embedTexts` crea un `AbortSignal.timeout` nuevo para cada lote cuando el llamador no entrega su propia señal, así que el plazo es por lote y no por documento.
+- `EMBEDDING_API_KEY`, `EMBEDDING_QUERY_PREFIX` y `EMBEDDING_DOCUMENT_PREFIX`: opcionales; con `vllm`, la clave usa `LLM_API_KEY` si `EMBEDDING_API_KEY` falta.
 
 ### Diagnóstico de salud (`checkEmbeddings`)
 La función `checkEmbeddings` verifica la disponibilidad del servicio sin arrojar excepciones (degradación suave):
@@ -151,7 +160,7 @@ Encapsular la inferencia de lenguaje generativo, implementar el system prompt de
 - [`index.ts`](../../lib/llm/index.ts): Punto de entrada unificado `complete()`, `getProvider()` y `checkProvider()`.
 
 ### Variables de entorno y límites
-- `LLM_PROVIDER`: `vllm` (predeterminado) u `ollama`.
+- `LLM_PROVIDER`: `vllm` (predeterminado) u `ollama`; `getLlmConfig` rechaza cualquier otro valor.
 - `LLM_BASE_URL`: `http://127.0.0.1:8000` (vllm) o `http://127.0.0.1:11434` (ollama).
 - `LLM_MODEL`: `RedHatAI/Qwen3.5-4B-quantized.w4a16` (vllm) o `llama3.2:1b-instruct-fp16` (ollama).
 - `LLM_MAX_TOKENS`: predeterminado 512 (rango 1 – 4.096).
@@ -213,8 +222,8 @@ Todas las rutas del gestor se ejecutan en modo dinámico forzado (`dynamic = "fo
 | `/api/admin/students/import` | POST | Exige `APP_TOKEN`. Recibe `{ csv }` separado por coma o punto y coma con columnas `rut,nombre,correo` (`correo` opcional, máximo 500 filas), crea las filas válidas y omite las inválidas o duplicadas devolviendo `{ created, skipped: [{ line, rut, reason }] }`. | `lib/students`, `lib/http` | 200, 400, 401 |
 | `/api/admin/students/[rut]` | PATCH, DELETE | Exige `APP_TOKEN`. Actualiza o elimina estudiante por RUT (asignar o quitar el PIN revoca las sesiones activas del estudiante). PATCH responde `400` «El RUT de un estudiante no se puede modificar.» si el cuerpo trae un `rut` distinto. | `lib/students`, `lib/http` | 200, 400, 401, 404 |
 | `/api/admin/students/[rut]/progress` | GET, DELETE | Exige `APP_TOKEN`. Consulta o reinicia el progreso del estudiante en el gateway. | `lib/students`, `lib/agents`, `lib/course`, `lib/http` | 200, 400, 401, 404, 502, 503, 504 |
-| `/api/admin/course` | GET | Exige `APP_TOKEN`. Devuelve el dominio del gateway más la cantidad de documentos por parte. | `lib/agents`, `lib/documents`, `lib/http` | 200, 401, 502, 503, 504 |
-| `/api/admin/documents` | GET, POST | Exige `APP_TOKEN`. POST recibe `file` (PDF $\le$ 10 MB) y `partId` validado contra `/dominio`, e indexa en `COURSE_WORKSPACE_ID`. | `lib/documents`, `lib/agents`, `lib/course`, `lib/http` | 200, 201, 400, 401, 409, 413, 415, 422, 503 |
+| `/api/admin/course` | GET | Exige `APP_TOKEN`. Devuelve el dominio del gateway más la cantidad de documentos por parte; un error del gateway se devuelve con su propio código. | `lib/agents`, `lib/documents`, `lib/http` | 200, 401, 502, 503, 504 |
+| `/api/admin/documents` | GET, POST | Exige `APP_TOKEN`. GET devuelve `{ documents, embeddingsEnabled }`, con `embeddingModel` (`null` si no hay embeddings) por documento. POST recibe `file` (PDF $\le$ `RAG_MAX_PDF_BYTES`, 10 MB por defecto) y `partId` validado contra `/dominio` (`503` si los agentes no responden), e indexa en `COURSE_WORKSPACE_ID`. El cuerpo multipart pasa por el límite de 12 MB de [`next.config.ts`](../../next.config.ts). | `lib/documents`, `lib/embeddings`, `lib/agents`, `lib/course`, `lib/http` | 200, 201, 400, 401, 409, 413, 415, 422, 503 |
 | `/api/admin/documents/[id]` | DELETE | Exige `APP_TOKEN`. Elimina un documento del curso en `COURSE_WORKSPACE_ID`. | `lib/documents`, `lib/http` | 200, 400, 401, 404 |
 | `/api/admin/knowledge` | GET, PUT | Exige `APP_TOKEN`. Consulta o actualiza la estrategia documental del curso (`"rag"` \| `"cag"`). | `lib/course`, `lib/http` | 200, 400, 401 |
 | `/api/chat` | POST | Autenticación `APP_TOKEN`. Mensaje 1..12.000 chars. Historial $\le$ 20 ítems. Modo `"none" \| "rag" \| "cag"`. | `lib/llm`, `lib/documents`, `lib/http` | 200, 400, 401, 409, 413, 500, 502, 504 |
@@ -238,24 +247,34 @@ Las tres interfaces web (`/`, `/admin`, `/admin/estudiantes`), su paleta blanca 
 El conjunto de pruebas automatizadas está escrito en JavaScript estándar con el ejecutor nativo `node:test`:
 
 - **Estudiantes, Sesiones y Rutas de Gestión**:
-  - [`students.test.mjs`](../../tests/students.test.mjs): Normalización, validación módulo 11 y formato de RUT, junto con el almacén de estudiantes en memoria.
+  - [`students.test.mjs`](../../tests/students.test.mjs): Normalización, validación módulo 11 y formato de RUT, junto con el almacén de estudiantes.
   - [`session.test.mjs`](../../tests/session.test.mjs): Ciclo de sesión (`POST`/`GET`/`DELETE /api/session`), firma HMAC-SHA-256, rechazo de firmas adulteradas, expiración, estudiantes inactivos y bandera `Secure`.
+  - [`login-hardening.test.mjs`](../../tests/login-hardening.test.mjs): Límites de intentos por RUT (5) y por IP (30) en 10 minutos con `429` y `Retry-After`, mapas de intentos acotados a 10 000 claves, PIN opcional con PBKDF2-SHA-256 y comparación de `APP_TOKEN` en tiempo constante.
+  - [`security-hardening.test.mjs`](../../tests/security-hardening.test.mjs): Acceso solo local sin `APP_TOKEN` (`cf-connecting-ip` de loopback), `401` por el túnel, revocación de cookies al cerrar sesión, desactivar o borrar un RUT, reinicio del progreso al borrar y `/api/config` sin autorización.
   - [`student-api.test.mjs`](../../tests/student-api.test.mjs): Separación de autenticación estudiantil, `/api/student/consulta` (sin traza ni nombres de agentes), `/api/student/progress` y cliente de dominio/modelo.
+  - [`student-chat-improvements.test.mjs`](../../tests/student-chat-improvements.test.mjs): Historial (`/api/student/history`, 50 mensajes, últimos 6 recortados a 600 caracteres), reemplazo de nombres de agentes, Markdown seguro, recomendación accionable, fuentes desplegables e indicador de espera.
   - [`admin-api.test.mjs`](../../tests/admin-api.test.mjs): Separación de autenticación administrativa y cobertura de todas las rutas `/api/admin/**`.
+  - [`admin-improvements.test.mjs`](../../tests/admin-improvements.test.mjs): Importación CSV (encabezado y límite de 500 filas), errores visibles con código HTTP y botón **Reintentar**, y PIN en la tabla de estudiantes.
+- **Persistencia**:
+  - [`persistence-storage.test.mjs`](../../tests/persistence-storage.test.mjs): Adaptador en memoria cuando falta `DB`, creación automática de tablas en D1, sesiones que sobreviven al reinicio con `SMAE_SESSION_SECRET` fijo, documentos, fragmentos y estrategia persistentes con caché CAG en memoria, e historial de chat acotado a 50 mensajes.
 - **Documentos y Recuperación por Partes del Curso**:
   - [`course-retrieval.test.mjs`](../../tests/course-retrieval.test.mjs): Asociación de documentos a `partId` y recuperación C2 por parte (`scope: "part"`), fallback al curso (`scope: "course"`) y curso vacío (`scope: "none"`).
   - [`documents.test.mjs`](../../tests/documents.test.mjs): Comprueba la extracción de PDF, partición en fragmentos y el almacén con desalojo LRU.
+  - [`documents-embedding-timeout.test.mjs`](../../tests/documents-embedding-timeout.test.mjs): Comprueba que `EMBEDDING_TIMEOUT_MS` se aplica por lote y no a todo el PDF.
+  - [`course-material-loader.test.mjs`](../../tests/course-material-loader.test.mjs): Cargador de material: `partId` por carpeta, omisión por nombre y unidad, reindexado de documentos sin embeddings (salvo con embeddings desactivados), clave enviada sin imprimirse, mensajes ante `401` o gestor inaccesible y patrón `unidad-N` de respaldo.
   - [`retrieval-quality.test.mjs`](../../tests/retrieval-quality.test.mjs): Evalúa la precisión del ranking híbrido y la fusión RRF frente a consultas directas y distractores.
   - [`rag-no-results.test.mjs`](../../tests/rag-no-results.test.mjs): Comprueba el comportamiento cuando una consulta documental no arroja coincidencias.
 - **Inferencia y Runtime LLM**:
   - [`runtime-core.test.mjs`](../../tests/runtime-core.test.mjs): Verifica la validación de modelos contra vLLM (`/v1/models`), límites de tokens y prioridades de configuración.
-  - [`gateway.test.mjs`](../../tests/gateway.test.mjs): Comprueba el encaminamiento básico y la gestión de errores del gateway.
+  - [`gateway.test.mjs`](../../tests/gateway.test.mjs): Comprueba que `/api/chat` devuelve JSON controlado cuando la configuración del proveedor es inválida.
   - [`gateway-status.test.mjs`](../../tests/gateway-status.test.mjs): Evalúa la respuesta de `/api/health` ante caídas de proveedores subordinados.
 - **Agentes JADE y Contratos C1/C2/C3**:
   - [`agents-gateway.test.mjs`](../../tests/agents-gateway.test.mjs): Pruebas exhaustivas de los contratos C1, C2 y C3 mediante servidores simulados en Node.js, cubriendo casos exitosos, códigos 400, 503 y 504.
-  - [`agents-commands.test.mjs`](../../tests/agents-commands.test.mjs): Valida la sintaxis y comportamiento del script `./comandos.fish` para el ciclo de vida de los agentes.
+  - [`agents-commands.test.mjs`](../../tests/agents-commands.test.mjs): Ejecuta `./comandos.fish` desde una copia temporal con `java`, `mvn` y `docker` simulados: ciclo de vida de los agentes, PID reutilizado, exportación desde `.env.local`, puerto 11434 ocupado y ayuda. Se omite si `fish` no está instalado; no cubre `material`.
 - **Interfaz y Componentes**:
   - [`agents-ui.test.mjs`](../../tests/agents-ui.test.mjs): Inspección de contratos estáticos y propiedades de los componentes SMAE.
+  - [`ui-admin.test.mjs`](../../tests/ui-admin.test.mjs): `/admin` y `/admin/estudiantes`: clave centralizada en `use-admin-token`, tarjetas de estado, panel de comandos, tabla de estudiantes y panel de contenidos del curso.
+  - [`ui-student-chat.test.mjs`](../../tests/ui-student-chat.test.mjs): Paleta blanca y azul, validación de RUT en el cliente igual a la del servidor, encabezado, respuesta del chat, panel «Tu progreso» y ausencia de términos internos en la vista estudiantil.
   - [`ui-components.test.mjs`](../../tests/ui-components.test.mjs): Verificación de primitivas visuales.
   - [`rendered-html.test.mjs`](../../tests/rendered-html.test.mjs): Pruebas sobre la estructura HTML generada.
 - **Estabilidad y Regresiones**:
@@ -263,7 +282,7 @@ El conjunto de pruebas automatizadas está escrito en JavaScript estándar con e
   - [`regressions.test.mjs`](../../tests/regressions.test.mjs): Prevención de fallos detectados en revisiones previas.
 
 ### Carga de código TypeScript mediante Vite (`ssrLoadModule`)
-Dado que el código fuente está escrito en TypeScript con alias de módulo (`@/*`), las pruebas no requieren una etapa previa de compilación en disco. Cada archivo de prueba instancia un servidor Vite interno en modo middleware:
+Dado que el código fuente está escrito en TypeScript con alias de módulo (`@/*`), las pruebas no requieren una etapa previa de compilación en disco. Los archivos de prueba que cargan módulos TypeScript instancian un servidor Vite interno en modo middleware:
 
 ```javascript
 const vite = await createServer({
@@ -286,6 +305,7 @@ A través de `vite.ssrLoadModule("/ruta/al/modulo.ts")`, el código TypeScript s
 - [`odd/tasks/smae-student-support-agents.md`](../../odd/tasks/smae-student-support-agents.md): Especificaciones funcionales S1–S7 y contratos C1, C2 y C3.
 - [`docs/arquitectura/aha.md`](../arquitectura/aha.md): Arquitectura adaptativa AHA! y modelo conceptual de usuario.
 - [`docs/arquitectura/bdis-mapek.md`](../arquitectura/bdis-mapek.md): Arquitectura BDIS y ciclo MAPE-K en los agentes.
+- [`docs/arquitectura/stack.md`](../arquitectura/stack.md) y [`docs/arquitectura/estrategias.md`](../arquitectura/estrategias.md): Pila tecnológica y estrategias del sistema.
 - [`agentes.md`](agentes.md): Dominios de código del sistema multi-agente JADE en `agentes/`.
 - [`docs/operacion.md`](../operacion.md): Guía de operaciones, comandos, variables de entorno y diagnóstico.
 - [`README.md`](../../README.md): Guía de despliegue y puesta en marcha del proyecto.

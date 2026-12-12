@@ -11,9 +11,9 @@ Todo corre en el computador del usuario: el navegador solo habla con el gestor, 
 | Embeddings | Ollama en CPU con `qwen3-embedding:4b` | `11434` |
 | Agentes | JADE + gateway HTTP del JDK (`agentes/`) | `8090` (JADE en `1099`) |
 
-Esta versión incluye solo el módulo documental (RAG/CAG) del gestor. Las decisiones deliberadamente diferidas están en [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md).
+Las limitaciones aceptadas y las decisiones deliberadamente diferidas están en [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md).
 
-La documentación completa (arquitecturas AHA y BDIS + MAPE-K, dominios del código y operación) está en [`docs/README.md`](docs/README.md).
+La documentación completa (arquitecturas AHA y BDIS + MAPE-K, dominios del código y operación) está en [`docs/README.md`](docs/README.md). La pila tecnológica se resume en [`docs/arquitectura/stack.md`](docs/arquitectura/stack.md) y las estrategias del sistema (RAG/CAG, identificación de conceptos, regla AHA!, tiempos límite) en [`docs/arquitectura/estrategias.md`](docs/arquitectura/estrategias.md).
 
 ## Inicio rápido
 
@@ -28,7 +28,7 @@ npm run dev                # gestor en http://127.0.0.1:3000
 ./comandos.fish material   # carga los PDF de material-curso/<unidad>/ (carpeta ignorada por git); idempotente
 ```
 
-Para acelerar la carga inicial de los PDF calculando sus embeddings en la GPU (pausa vLLM temporalmente y restaura los contenedores a CPU + vLLM al terminar), usa `./comandos.fish material --gpu`.
+`./comandos.fish material` necesita el gestor y los agentes en marcha: el gestor valida la unidad de cada PDF contra `GET /dominio` de los agentes. Para acelerar la carga inicial calculando los embeddings en la GPU, usa `./comandos.fish material --gpu`: detiene vLLM temporalmente, exige al menos 4096 MiB de VRAM libre (`nvidia-smi`) y al terminar, o ante un error o `Ctrl + C`, devuelve Ollama a CPU y vuelve a iniciar vLLM si estaba activo. El detalle está en [`docs/operacion.md`](docs/operacion.md) (sección 8).
 
 > [!NOTE]
 > **Conflicto de puerto en Ollama (puerto 11434):**
@@ -102,7 +102,7 @@ Estudiantes de prueba precargados cuando la tabla `students` está vacía:
 | C1 | `GET :8090/dominio` (agentes) | `200` con `{course, parts: [{id, name, concepts: [{id, name}]}]}`. |
 | C1 | `GET :8090/estudiantes/{studentId}/modelo` (agentes) | `200` con el modelo AHA del estudiante (`concepts` con `partId`, `known`, `visited`, `log`); `400` si el id no es válido, `503` si los agentes no están listos. |
 | C1 | `DELETE :8090/estudiantes/{studentId}/modelo` (agentes) | `200` con `{studentId, reset: true}` tras reiniciar el modelo del estudiante de forma serializada en el agente. |
-| C1 | `POST :8090/consultas` (agentes) | `{studentId, question, workspaceId, documentIds}` → respuesta, concepto (con `partId`), acción, recomendación, mapa de conceptos (con `partId`), fuentes, `ragUsed`, traza y número de consulta. |
+| C1 | `POST :8090/consultas` (agentes) | `{studentId, question, workspaceId, documentIds, history?}` → respuesta, concepto (con `partId`), acción, recomendación, mapa de conceptos (con `partId`), fuentes, `ragUsed`, traza y número de consulta. |
 | C2 | `POST /api/rag/search` (gestor) | Requiere `x-workspace-id` y, con `APP_TOKEN`, `Authorization: Bearer`. `{query, partId?, documentIds?}` → `{context, sources, embeddingUsed, truncated, strategy, scope, partId}`. Si `partId` tiene documentos en esa parte, consulta solo esos documentos con la estrategia configurada (`rag` o `cag`, `scope: "part"`); si la parte no tiene documentos o no se envía `partId`, hace fallback a todo el curso con `rag` (`scope: "course"`, o `"none"` si no hay documentos indexados). Un `documentIds` explícito restringe ambas búsquedas. |
 | C3 | `POST /api/agents/consulta` (gestor, admin) | Protegido con `APP_TOKEN`. Reenvía a `POST /consultas` y devuelve el `200` íntegro con la traza MAPE-K para pruebas en `/admin`. |
 | Sesión | `POST / GET / DELETE /api/session` | Inicio, verificación y cierre de sesión estudiantil mediante cookie `smae_session` firmada con HMAC-SHA-256. Nunca exige `APP_TOKEN`. |
@@ -111,13 +111,13 @@ Estudiantes de prueba precargados cuando la tabla `students` está vacía:
 | Estudiante | `GET / DELETE /api/student/history` | Exige sesión estudiantil. Devuelve el historial de chat del estudiante (hasta 50 mensajes) o lo limpia (`Nueva conversación`). |
 | Admin | `/api/admin/students`, `/api/admin/students/import`, `/api/admin/students/{rut}`, `/api/admin/students/{rut}/progress` | CRUD e importación masiva CSV de estudiantes persistidos en D1 (`lib/storage`) y consulta/reinicio de su progreso en los agentes. Exigen `APP_TOKEN` (una sesión estudiantil no autoriza). |
 | Admin | `GET /api/admin/course` | Dominio del curso desde el gateway más el conteo de documentos indexados por parte. |
-| Admin | `GET / POST /api/admin/documents`, `DELETE /api/admin/documents/{id}` | Gestión de PDF del curso por parte (`partId` validado contra el dominio del gateway) en `smae-curso-principal`. |
+| Admin | `GET / POST /api/admin/documents`, `DELETE /api/admin/documents/{id}` | Gestión de PDF del curso por parte (`partId` validado contra el dominio del gateway; `503` si los agentes no responden) en `smae-curso-principal`. `GET` devuelve `{documents, embeddingsEnabled}`; cada documento trae `embeddingModel` (`null` si se guardó sin embeddings). |
 | Admin | `GET / PUT /api/admin/knowledge` | Lee o cambia la estrategia de conocimiento del curso (`rag` por defecto, o `cag`). |
 | Admin | `GET /api/health`, `GET /api/config`, `POST /api/chat` | Salud del sistema, configuración y prueba directa del modelo generativo. Sin autorización, `GET /api/config` solo responde `{"authRequired":true}`. |
 
 ## Variables de entorno
 
-Bajo Vite y Cloudflare workerd (`npm run dev`), el servidor de desarrollo del gestor lee `SMAE_AGENTS_URL`, `SMAE_AGENTS_TIMEOUT_MS`, `APP_TOKEN` y `LLM_*` exclusivamente desde `.env.local`, y **no** desde la shell padre. Los agentes leen las del proceso que inicia `./comandos.fish agentes`; ese comando exporta las variables `SMAE_*`, `LLM_BASE_URL` y `LLM_MODEL` desde `.env.local` cuando no vienen ya definidas en el entorno, y usa `APP_TOKEN` como `SMAE_APP_TOKEN`. `.env.example` no lista las variables `SMAE_*`: esta tabla es la referencia.
+Bajo Vite y Cloudflare workerd (`npm run dev`), el servidor de desarrollo del gestor lee `SMAE_AGENTS_URL`, `SMAE_AGENTS_TIMEOUT_MS`, `APP_TOKEN` y `LLM_*` exclusivamente desde `.env.local`, y **no** desde la shell padre. Las lee al iniciar: después de cambiar `.env.local`, reinicia `npm run dev`. Los agentes leen las del proceso que inicia `./comandos.fish agentes`; ese comando exporta desde `.env.local` las variables `SMAE_*` de los agentes, `LLM_BASE_URL` y `LLM_MODEL` cuando no vienen ya definidas en el entorno, y usa `APP_TOKEN` como `SMAE_APP_TOKEN`. Los valores por defecto de esta tabla son los del código; la referencia completa (embeddings, límites RAG, vLLM y el cargador de material) está en [`docs/operacion.md`](docs/operacion.md) (sección 4).
 
 | Variable | La usa | Valor por defecto | Para qué sirve |
 |----------|--------|-------------------|----------------|
@@ -126,14 +126,14 @@ Bajo Vite y Cloudflare workerd (`npm run dev`), el servidor de desarrollo del ge
 | `SMAE_AGENTS_HOST` | Agentes, `comandos.fish` | `127.0.0.1` | Interfaz donde escucha el gateway de agentes. |
 | `SMAE_AGENTS_PORT` | Agentes, `comandos.fish` | `8090` | Puerto del gateway de agentes. |
 | `SMAE_JADE_PORT` | Agentes | `1099` | Puerto de la plataforma JADE. |
-| `SMAE_MANAGER_URL` | Agentes | `http://127.0.0.1:3000` | URL del gestor para `/api/rag/search`. Cámbiala si el gestor usa otro `PORT`. |
+| `SMAE_MANAGER_URL` | Agentes, `./comandos.fish material` | `http://127.0.0.1:3000` | URL del gestor para `/api/rag/search` y para el cargador de material. Cámbiala si el gestor usa otro `PORT`. |
 | `SMAE_APP_TOKEN` | Agentes | `APP_TOKEN` de `.env.local` | Clave que el tutor envía al gestor cuando `APP_TOKEN` está configurado. |
 | `SMAE_DOMINIO` | Agentes | `dominio/programacion-avanzada-ici2241.json` | Archivo JSON del curso (dominio AHA!). |
 | `SMAE_CONSULTA_TIMEOUT_MS` | Agentes | `120000` | Tiempo máximo de una consulta dentro de los agentes antes de responder `504`. |
 | `SMAE_MAX_HISTORIAL` | Agentes | `8` | Entradas del historial de interacciones que conserva cada agente en sus creencias. |
 | `SMAE_LLM_MAX_TOKENS_RESPUESTA` | Agentes | `512` | Tokens máximos de la respuesta del tutor. |
 | `LLM_BASE_URL`, `LLM_MODEL` | Gestor y agentes | `http://127.0.0.1:8000`, `RedHatAI/Qwen3.5-4B-quantized.w4a16` | vLLM y modelo compartidos por el chat y los agentes. |
-| `APP_TOKEN` | Gestor | vacío | Clave de administración del gestor (`/admin*`, `/api/admin/**`, `/api/chat`, `/api/agents/consulta`, `/api/health`, `/api/rag/search`). **Vacía, esas rutas solo responden a peticiones locales** (host `127.0.0.1`, `localhost` o `::1`, sin las cabeceras `cf-connecting-ip` ni `x-forwarded-for`); por el túnel de Cloudflare responden `401`. Defínela igual antes de exponer el gestor. |
+| `APP_TOKEN` | Gestor | vacío | Clave de administración del gestor (`/admin*`, `/api/admin/**`, `/api/chat`, `/api/agents/consulta`, `/api/health`, `/api/rag/search`). **Vacía, esas rutas solo responden a peticiones locales** (host `127.0.0.1`, `localhost` o `::1`, y `cf-connecting-ip` o `x-forwarded-for`, si vienen, con una dirección de loopback; ver `isLocalRequest` en `lib/http/request.ts`); por el túnel de Cloudflare responden `401`. Defínela igual antes de exponer el gestor. |
 | `SMAE_SESSION_SECRET` | Gestor | secreto efímero por proceso (con aviso en consola) | Secreto HMAC-SHA-256 para firmar la cookie `smae_session` de los estudiantes. Define un valor largo y aleatorio en `.env.local`. |
 | `SMAE_SESSION_TTL_SECONDS` | Gestor | `28800` (8 h) | Tiempo de vida en segundos de la sesión estudiantil (`Max-Age` y expiración firmada). |
 | `ALLOWED_HOSTS` | Gestor (servidor de desarrollo) | vacío | Hostnames extra que acepta `npm run dev`, separados por coma (por ejemplo, el dominio de un túnel Cloudflare). Defínelo en `.env.local`; se suman a `terminal.local`. |
@@ -160,6 +160,7 @@ EMBEDDING_MODEL=qwen3-embedding:4b
 ./comandos.fish agentes
 ./comandos.fish agentes-stop
 ./comandos.fish agentes-status
+./comandos.fish material [--gpu]
 ./comandos.fish status
 ./comandos.fish stop
 ./comandos.fish down
@@ -172,8 +173,11 @@ EMBEDDING_MODEL=qwen3-embedding:4b
 | `agentes` | Compila `agentes/` (`mvn -q -f agentes/pom.xml -DskipTests package`), inicia los agentes en segundo plano con log en `.smae/agentes.log` y PID en `.smae/agentes.pid`, y espera hasta 180 s a `GET /health`. Se niega a iniciar una segunda vez si el PID sigue vivo. |
 | `agentes-stop` | Envía `TERM` a los agentes, espera 15 s, fuerza `KILL` si siguen vivos y borra el PID. Nunca detiene un PID reutilizado por otro programa. |
 | `agentes-status` | Muestra el PID y el cuerpo de `GET /health`; sale con código 1 si el gateway no responde. |
+| `material [--gpu]` | Sube a `POST /api/admin/documents` los PDF de `material-curso/<unidad>/` con su `partId`, omite los ya cargados con el mismo nombre y unidad, y reindexa los que quedaron sin embeddings. Usa `APP_TOKEN` del entorno o de `.env.local` sin imprimirlo. Con `--gpu`, calcula los embeddings con Ollama en la GPU mientras vLLM está detenido. |
 | `status` | Muestra los contenedores, sus endpoints y el estado de los agentes. |
 | `stop` / `down` | Detienen o eliminan los contenedores de vLLM y Ollama; `down` conserva los modelos descargados. |
+
+La referencia completa de acciones, efectos y códigos de salida (incluidos `ollama` y `embeddings`) está en [`docs/operacion.md`](docs/operacion.md) (sección 3).
 
 El soporte para Ollama como engine generativo (`./comandos.fish ollama`) se conserva como alternativa, pero el flujo probado y prioritario utiliza vLLM para generación y Ollama para embeddings.
 
@@ -186,16 +190,18 @@ Al cargar un PDF:
 ```text
 PDF
  ↓
-extracción de texto
+extracción de texto (unpdf)
  ↓
 normalización estructural
  ↓
 chunks que pueden cruzar páginas
  ↓
-embeddings por lote
+embeddings por lote (EMBEDDING_BATCH_SIZE, 16 por defecto)
  ↓
-índice temporal en memoria
+persistencia en D1 (tablas documents y document_chunks)
 ```
+
+`EMBEDDING_TIMEOUT_MS` (120000 por defecto en `lib/embeddings/config.ts`) se aplica a cada lote y no al PDF completo (`embedTexts` en `lib/embeddings/index.ts`), así que un PDF largo puede tardar más que ese valor en total sin perder sus embeddings.
 
 La normalización conserva saltos de línea y párrafos útiles para listas/tablas simples. Solo recompone palabras partidas por salto de línea en casos acotados, evitando borrar rangos o guiones con significado.
 
@@ -208,9 +214,9 @@ Los candidatos léxicos positivos y los candidatos semánticos que superan `RAG_
 
 Después de la fusión se toman los `topK` configurados y se construye el contexto respetando el presupuesto máximo. La API devuelve únicamente fuentes cuyos chunks realmente entraron al contexto enviado al LLM. Si ningún candidato semántico supera el umbral, el ranking vuelve a ser exclusivamente léxico y `embeddingUsed` se reporta como `false`.
 
-Si el servicio de embeddings falla al subir un PDF, el documento no se rechaza: queda indexado para recuperación léxica y el fallo semántico se registra en logs.
+Si el servicio de embeddings falla al subir un PDF, el documento no se rechaza: queda indexado para recuperación léxica, con `embeddingModel: null`, y el fallo semántico se registra en logs. `./comandos.fish material` detecta esos documentos y los vuelve a subir.
 
-El contenido documental se trata como datos. Si un PDF contiene literalmente las etiquetas `<documentos>` o `</documentos>`, el gateway las neutraliza antes de insertar el texto en el `system` prompt para impedir que el documento cierre los delimitadores usados por la aplicación.
+El contenido documental se trata como datos. Si un PDF contiene literalmente las etiquetas `<documentos>` o `</documentos>`, el gestor las neutraliza antes de insertar el texto en el `system` prompt para impedir que el documento cierre los delimitadores usados por la aplicación.
 
 ### Selección de documentos
 
@@ -240,7 +246,7 @@ Si el contexto excede `CAG_MAX_CONTEXT_CHARACTERS`, se trunca y la respuesta lo 
 
 Solo se soportan PDF con texto seleccionable. Los documentos escaneados requieren OCR, que queda como evolución posterior.
 
-Los defaults se encuentran en `.env.example`:
+Los valores por defecto están en `getDocumentConfig` (`lib/documents/config.ts`) y se pueden cambiar en `.env.local`:
 
 ```dotenv
 RAG_MAX_PDF_BYTES=10485760
@@ -260,6 +266,8 @@ CAG_MAX_CONTEXT_CHARACTERS=8000
 
 `RAG_MIN_SEMANTIC_SCORE=0.2` corresponde al perfil actual con `qwen3-embedding:4b`. Si se cambia el modelo de embeddings, este umbral debe volver a validarse junto con el resto del índice.
 
+`next.config.ts` fija `experimental.serverActions.bodySizeLimit: "12mb"`. vinext aplica ese límite a todo POST multipart sin id de acción, incluido `POST /api/admin/documents`, y su valor por defecto de 1 MB rechazaba con `413` los PDF del curso de más de 1 MB. Si subes `RAG_MAX_PDF_BYTES` por encima de unos 12 MB, sube también ese límite.
+
 Los documentos, fragmentos (`document_chunks`, una fila por chunk con sus vectores de embedding), estudiantes, sesiones, estrategia RAG/CAG e historial de chat persisten en Cloudflare D1 (binding `DB` en `.openai/hosting.json`, esquema Drizzle en `db/schema.ts` y adaptadores en `lib/storage/`), mientras que la caché de contexto CAG permanece en memoria. Las tablas se crean automáticamente en el primer uso sin pasos manuales; si el binding `DB` no está disponible, el gestor usa el adaptador en memoria y emite una única advertencia.
 
 ## Docker
@@ -269,6 +277,8 @@ El perfil actual de vLLM está dimensionado para una RTX 5060 Laptop (8 GB de VR
 ```text
 vllm/vllm-openai:v0.29.0
 dtype: bfloat16 (W4A16, compressed-tensors)
+solo texto: --language-model-only
+razonamiento desactivado: --default-chat-template-kwargs '{"enable_thinking":false}'
 GPU memory utilization: 0.90
 max model len: 8192
 kv cache dtype: fp8
@@ -278,7 +288,7 @@ cuda graphs: FULL_DECODE_ONLY (tamaños 1, 2 y 4)
 prefix caching: activo
 ```
 
-Ollama se fuerza a CPU en Compose para reservar la GPU al engine generativo. vLLM atiende una secuencia a la vez, por eso los agentes procesan las consultas en orden, una por una.
+Ollama se fuerza a CPU en Compose para reservar la GPU al engine generativo. Solo `./comandos.fish material --gpu` lo recrea temporalmente en la GPU con [`docker-compose.ollama-gpu.yml`](docker-compose.ollama-gpu.yml), mientras vLLM está detenido. vLLM atiende una secuencia a la vez, por eso los agentes procesan las consultas en orden, una por una.
 
 ## Seguridad y exposición pública
 
@@ -318,14 +328,15 @@ npm run verify                 # lint, typecheck, build y tests Node del gestor
 mvn -q -f agentes/pom.xml test # tests JUnit de los agentes
 ```
 
-GitHub Actions ejecuta `npm run verify` en los pull requests. Las pruebas de `comandos.fish` se omiten si `fish` no está instalado. Las comprobaciones que requieren GPU/CUDA siguen siendo locales: `./comandos.fish vllm` espera los health checks de vLLM y Ollama.
+GitHub Actions ejecuta `npm run verify` en cada pull request y en cada push a `main`; no ejecuta las pruebas Maven de los agentes. Las pruebas de `comandos.fish` se omiten si `fish` no está instalado. Las comprobaciones que requieren GPU/CUDA siguen siendo locales: `./comandos.fish vllm` espera los health checks de vLLM y Ollama.
 
 ## Estado y limitaciones
 
 [`docs/KNOWN_LIMITATIONS.md`](docs/KNOWN_LIMITATIONS.md) es el registro central de limitaciones aceptadas, errores conocidos pendientes y correcciones recientes del gestor. Entre las limitaciones deliberadas están:
 
 - cambio del modelo de embeddings con un índice ya creado;
-- engines alternativos a vLLM;
+- proveedores generativos limitados a vLLM y Ollama;
 - configuración ajustada al hardware de investigación;
-- persistencia documental;
-- presupuesto de contexto basado todavía en caracteres.
+- persistencia local de un solo proceso;
+- presupuesto de contexto basado todavía en caracteres;
+- progresión pedagógica: un tema pasa a «conocido» al preguntar por él.
