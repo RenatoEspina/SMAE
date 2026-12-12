@@ -24,7 +24,7 @@ Este documento resume cada estrategia que aplica SMAE: qué es, por qué se usa 
 - **Qué es:** cada pregunta genera dos rankings de fragmentos, que luego se fusionan.
   - **Léxico:** puntaje tipo TF-IDF/BM25. Por cada término de la pregunta suma `tf / (tf + 1.5) × IDF`, y agrega 1 si la pregunta completa (normalizada) aparece en el fragmento.
   - **Semántico:** similitud coseno entre el vector de la pregunta y el de cada fragmento. Solo cuenta si alcanza `RAG_MIN_SEMANTIC_SCORE` (0.2).
-  - **Fusión RRF:** cada ranking se acota a `RAG_TOP_K × 4` candidatos. Cada fragmento suma `peso / (60 + posición)` por ranking, con pesos 0.7 semántico y 0.3 léxico (`RAG_SEMANTIC_WEIGHT`, `RAG_LEXICAL_WEIGHT`).
+  - **Fusión RRF:** cada ranking se acota a `RAG_TOP_K × 4` candidatos. Cada fragmento suma `peso / (60 + posición)` por ranking, con pesos 0,7 semántico y 0,3 léxico por defecto (`RAG_SEMANTIC_WEIGHT` y `RAG_LEXICAL_WEIGHT` son enteros de 0 a 100, por defecto 70 y 30, y se dividen por 100).
   - **Resultado:** se toman los `RAG_TOP_K` (4) mejores dentro de `RAG_MAX_CONTEXT_CHARACTERS` (7000).
   - **Respaldo:** si ningún vector supera el umbral, o si fallan los embeddings, el ranking es solo léxico y `embeddingUsed` es `false`.
 - **Por qué:** RRF combina rankings de escalas incompatibles sin suponer que el coseno y el puntaje léxico significan lo mismo. El umbral evita que una similitud débil entre al contexto solo por su posición ([README](../../README.md), sección "RAG").
@@ -228,7 +228,7 @@ Este documento resume cada estrategia que aplica SMAE: qué es, por qué se usa 
 ## 12. Límites de seguridad
 
 - **Qué es:**
-  - **`APP_TOKEN`:** las rutas de administración e integración (`/api/admin/*`, `/api/chat`, `/api/agents/consulta`, `/api/rag/search`) lo exigen cuando está configurado. Se envía como `Authorization: Bearer` o `x-app-token` y se compara en tiempo constante.
+  - **`APP_TOKEN`:** las rutas de administración e integración (`/api/admin/*`, `/api/chat`, `/api/agents/consulta`, `/api/health`, `/api/rag/search`) lo exigen cuando está configurado. Se envía como `Authorization: Bearer` o `x-app-token` y se compara en tiempo constante.
   - **`APP_TOKEN` vacío:** esas rutas solo aceptan peticiones locales: host de loopback y sin `cf-connecting-ip` ni `x-forwarded-for` externos. Olvidar la clave nunca las expone por el túnel.
   - **Sesión del estudiante por RUT:** `/api/session` exige:
     - un RUT con dígito verificador válido;

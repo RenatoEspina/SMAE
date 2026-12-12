@@ -133,7 +133,7 @@ Bajo Vite y Cloudflare workerd (`npm run dev`), el servidor de desarrollo del ge
 | `SMAE_MAX_HISTORIAL` | Agentes | `8` | Entradas del historial de interacciones que conserva cada agente en sus creencias. |
 | `SMAE_LLM_MAX_TOKENS_RESPUESTA` | Agentes | `512` | Tokens máximos de la respuesta del tutor. |
 | `LLM_BASE_URL`, `LLM_MODEL` | Gestor y agentes | `http://127.0.0.1:8000`, `RedHatAI/Qwen3.5-4B-quantized.w4a16` | vLLM y modelo compartidos por el chat y los agentes. |
-| `APP_TOKEN` | Gestor | vacío | Clave de administración del gestor (`/admin*`, `/api/admin/**`, `/api/chat`, `/api/agents/consulta`, `/api/health`, `/api/rag/search`). **Vacía, esas rutas solo responden a peticiones locales** (host `127.0.0.1`, `localhost` o `::1`, y `cf-connecting-ip` o `x-forwarded-for`, si vienen, con una dirección de loopback; ver `isLocalRequest` en `lib/http/request.ts`); por el túnel de Cloudflare responden `401`. Defínela igual antes de exponer el gestor. |
+| `APP_TOKEN` | Gestor | vacío | Clave de administración del gestor (`/api/admin/**`, `/api/chat`, `/api/agents/consulta`, `/api/health`, `/api/rag/search`; las páginas `/admin*` se sirven como HTML y solo sus llamadas a la API exigen la clave). **Vacía, esas rutas solo responden a peticiones locales** (host `127.0.0.1`, `localhost` o `::1`, y `cf-connecting-ip` o `x-forwarded-for`, si vienen, con una dirección de loopback; ver `isLocalRequest` en `lib/http/request.ts`); por el túnel de Cloudflare responden `401`. Defínela igual antes de exponer el gestor. |
 | `SMAE_SESSION_SECRET` | Gestor | secreto efímero por proceso (con aviso en consola) | Secreto HMAC-SHA-256 para firmar la cookie `smae_session` de los estudiantes. Define un valor largo y aleatorio en `.env.local`. |
 | `SMAE_SESSION_TTL_SECONDS` | Gestor | `28800` (8 h) | Tiempo de vida en segundos de la sesión estudiantil (`Max-Age` y expiración firmada). |
 | `ALLOWED_HOSTS` | Gestor (servidor de desarrollo) | vacío | Hostnames extra que acepta `npm run dev`, separados por coma (por ejemplo, el dominio de un túnel Cloudflare). Defínelo en `.env.local`; se suman a `terminal.local`. |
@@ -292,7 +292,7 @@ Ollama se fuerza a CPU en Compose para reservar la GPU al engine generativo. Sol
 
 ## Seguridad y exposición pública
 
-No expongas directamente los puertos `8000`, `11434`, `8090` ni `1099`. El gateway de agentes no exige clave: el navegador llega a él solo a través de `/api/agents/consulta`, que aplica `APP_TOKEN`.
+No expongas directamente los puertos `8000`, `11434`, `8090` ni `1099`. El gateway de agentes no tiene clave propia y escucha en loopback: el navegador nunca habla con él directamente, solo se llega a él por rutas del gestor que exigen la sesión del estudiante (`/api/student/consulta`, `/api/student/progress`) o `APP_TOKEN` (rutas de administración, `/api/health` y `/api/agents/consulta`).
 
 Para usar Cloudflare Tunnel:
 

@@ -94,21 +94,21 @@ Los valores por defecto de esta tabla son los del código (`getLlmConfig`, `getE
 |----------|------------|-------------------|------------------|
 | `LLM_PROVIDER` | Gestor | `vllm` | Motor generativo seleccionado. Solo acepta `vllm` u `ollama`; otro valor es un error de configuración. |
 | `LLM_BASE_URL` | Gestor y agentes | `http://127.0.0.1:8000` | URL base del servicio de inferencia OpenAI-compatible. |
-| `LLM_MODEL` | Gestor y agentes | `RedHatAI/Qwen3.5-4B-quantized.w4a16` | Nombre del modelo servido por vLLM y consumido por el tutor. |
+| `LLM_MODEL` | Gestor y agentes | `RedHatAI/Qwen3.5-4B-quantized.w4a16` | Nombre del modelo servido por vLLM y consumido por el gestor y por los agentes `tutor` y `orientador`. |
 | `LLM_API_KEY` | Gestor | vacío | Clave de autenticación para el servidor vLLM si está protegido. |
 | `EMBEDDING_ENABLED` | Gestor | `true` | Habilita el cálculo de vectores semánticos en la indexación RAG. |
-| `EMBEDDING_PROVIDER` | Gestor | `ollama` | Proveedor del cálculo de embeddings (`ollama`). |
+| `EMBEDDING_PROVIDER` | Gestor | `ollama` | Proveedor del cálculo de embeddings (`ollama` o `vllm`). |
 | `EMBEDDING_BASE_URL` | Gestor | `http://127.0.0.1:11434` | Endpoint del servicio Ollama para embeddings. |
 | `EMBEDDING_MODEL` | Gestor, `comandos.fish material --gpu` | `qwen3-embedding:4b` | Modelo para calcular representaciones vectoriales de chunks. `material --gpu` lo toma del entorno o de `.env.local` para verificarlo en la GPU; `vllm` y `embeddings` usan `qwen3-embedding:4b` salvo que `embeddings` reciba otro modelo como argumento. |
 | `EMBEDDING_BATCH_SIZE` | Gestor | `16` (rango 1–64) | Fragmentos por petición de embeddings al indexar un PDF. |
 | `EMBEDDING_TIMEOUT_MS` | Gestor | `120000` (rango 5000–600000) | Tiempo límite en ms de **cada lote** de embeddings, no del PDF completo. |
-| `APP_TOKEN` | Gestor | vacío | Clave Bearer de administración del gestor (`/admin*`, `/api/admin/**`, `/api/chat`, `/api/agents/consulta`, `/api/health` y `/api/rag/search`). Vacía, esas rutas solo aceptan peticiones locales; por el túnel responden `401`. |
+| `APP_TOKEN` | Gestor | vacío | Clave Bearer de administración del gestor (`/api/admin/**`, `/api/chat`, `/api/agents/consulta`, `/api/health` y `/api/rag/search`; las páginas `/admin*` se sirven como HTML y solo sus llamadas a la API exigen la clave). Vacía, esas rutas solo aceptan peticiones locales; por el túnel responden `401`. |
 | `SMAE_SESSION_SECRET` | Gestor | aleatorio por proceso (con aviso en consola) | Secreto HMAC-SHA-256 usado para firmar la cookie `smae_session` de sesión estudiantil. |
 | `SMAE_SESSION_TTL_SECONDS` | Gestor | `28800` | Duración en segundos de la sesión estudiantil por RUT (8 horas por defecto). |
 | `SMAE_AGENTS_URL` | Gestor | `http://127.0.0.1:8090` | Dirección de la pasarela de agentes para consultas, dominio, modelos y salud. |
 | `SMAE_AGENTS_TIMEOUT_MS` | Gestor | `130000` | Tiempo máximo de espera en el gestor antes de emitir error 504. |
 | `SMAE_AGENTS_HOST` | Agentes, `comandos.fish` | `127.0.0.1` | Dirección IP donde escucha la pasarela HTTP del JDK. |
-| `SMAE_AGENTS_PORT` | Agentes, `comandos.fish` | `8090` | Puerto TCP de la pasarela HTTP de agentes (contratos C1 y C3). |
+| `SMAE_AGENTS_PORT` | Agentes, `comandos.fish` | `8090` | Puerto TCP de la pasarela HTTP de agentes (contrato C1; C3 es `POST /api/agents/consulta` en el gestor, puerto 3000). |
 | `SMAE_JADE_PORT` | Agentes | `1099` | Puerto de escucha de la plataforma de agentes JADE. |
 | `SMAE_MANAGER_URL` | Agentes, `comandos.fish material` | `http://127.0.0.1:3000` | URL del gestor utilizada por el tutor para el contrato C2 (`/api/rag/search`) y por el cargador de material. |
 | `SMAE_MATERIAL_DIR` | `comandos.fish material` | `material-curso` | Carpeta con una subcarpeta por unidad (`unidad-N`) de la que el cargador sube los PDF. |
@@ -143,7 +143,7 @@ Por seguridad, ningún puerto debe exponerse públicamente de forma directa. El 
 | `3000` | HTTP | Gestor web Next.js (Vite/workerd) | `PORT` | Interfaces (`/`, `/admin`, `/admin/estudiantes`) y endpoints `/api/session`, `/api/student/*`, `/api/admin/*`, `/api/chat`, `/api/rag/search`, `/api/agents/consulta`. |
 | `8000` | HTTP | Inferencia generativa vLLM | Mapeo en [docker-compose.yml](../docker-compose.yml) | Servicio de generación OpenAI-compatible para el chat de prueba y los agentes. |
 | `11434`| HTTP | Ollama en CPU (en GPU solo durante `material --gpu`) | Mapeo en [docker-compose.yml](../docker-compose.yml) | Generación de vectores para el módulo documental RAG (`/api/embed`). |
-| `8090` | HTTP | Pasarela de agentes (JDK HttpServer) | `SMAE_AGENTS_PORT` | Contratos C1 y C3: `GET /health`, `GET /dominio`, `GET/DELETE /estudiantes/{id}/modelo` y `POST /consultas`. |
+| `8090` | HTTP | Pasarela de agentes (JDK HttpServer) | `SMAE_AGENTS_PORT` | Contrato C1: `GET /health`, `GET /dominio`, `GET/DELETE /estudiantes/{id}/modelo` y `POST /consultas`. |
 | `1099` | RMI / JADE| Contenedor principal de JADE | `SMAE_JADE_PORT` | Coordinación interna y paso de mensajes ACL entre agentes. |
 
 ### Archivos de estado y procesos

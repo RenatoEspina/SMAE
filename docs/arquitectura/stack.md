@@ -51,7 +51,7 @@ El perfil de [docker-compose.yml](../../docker-compose.yml) está ajustado a una
 
 ## 2. Generación: vLLM y Qwen3.5-4B
 
-vLLM sirve el modelo generativo con una API compatible con OpenAI (`/v1/chat/completions`). Lo usan el gestor ([lib/llm/openai-compatible.ts](../../lib/llm/openai-compatible.ts)) y el agente tutor ([LlmClient.java](../../agentes/src/main/java/Agentes/LlmClient.java)).
+vLLM sirve el modelo generativo con una API compatible con OpenAI (`/v1/chat/completions`). Lo usan el gestor ([lib/llm/openai-compatible.ts](../../lib/llm/openai-compatible.ts)) y los agentes `tutor` y `orientador`, mediante [LlmClient.java](../../agentes/src/main/java/Agentes/LlmClient.java). `modelo-estudiante` no llama al LLM: aplica la regla AHA! de forma determinista.
 
 **Modelo:** `RedHatAI/Qwen3.5-4B-quantized.w4a16`. W4A16 significa pesos en 4 bits y activaciones en 16 bits. Ocupa ~3 GB y vLLM detecta el formato `compressed-tensors` desde `config.json`, por eso no se pasa `--quantization`.
 
@@ -105,7 +105,7 @@ El gestor es una aplicación Next.js (App Router, carpeta `app/`) con React. **v
 
 - **[vite.config.ts](../../vite.config.ts):** plugins `vinext()`, `sites()` y `cloudflare()`. El entorno `rsc` tiene `ssr` como entorno hijo. El binding D1 y el flag `nodejs_compat` se declaran en `localBindingConfig`.
 - **[worker/index.ts](../../worker/index.ts):** punto de entrada del Worker.
-- **[next.config.ts](../../next.config.ts):** `serverActions.bodySizeLimit: "12mb"`. vinext aplica ese límite a todo POST multipart sin id de acción, incluido `/api/admin/documents`, así que debe superar `RAG_MAX_PDF_BYTES` (10 MB) más el overhead.
+- **[next.config.ts](../../next.config.ts):** `experimental.serverActions.bodySizeLimit: "12mb"`. vinext aplica ese límite a todo POST multipart sin id de acción, incluido `/api/admin/documents`, así que debe superar `RAG_MAX_PDF_BYTES` (10 MB) más el overhead.
 - **Servidor de desarrollo:** `HOST` y `PORT` salen de `.env.local` ([build/dev-server-address.ts](../../build/dev-server-address.ts)), con `strictPort`. Los hostnames públicos del túnel van en `ALLOWED_HOSTS`.
 - **Comandos:** `npm run dev` (Vite), `npm run build` (`vinext build` con tiempo límite, en [scripts/build-verified.sh](../../scripts/build-verified.sh)) y `npm start` (`vinext start`).
 - **Estado local:** wrangler y Miniflare guardan logs y estado en `.wrangler/`, que git ignora.

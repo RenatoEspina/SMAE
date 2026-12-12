@@ -110,7 +110,7 @@ Invocado por el agente `tutor` mediante [`RagClient.java`](../../agentes/src/mai
 | **Método y ruta** | `POST /api/rag/search` |
 | **Autenticación y cabeceras** | `Authorization: Bearer <APP_TOKEN>` (obligatoria si `APP_TOKEN` está configurado en el gestor; enviada por Java mediante `SMAE_APP_TOKEN`). Cabecera obligatoria `x-workspace-id`. |
 | **Campos de petición** | `query` (string no vacío, 1..4000 caracteres), `partId` (string opcional que cumple `^[a-z0-9-]{1,40}$`), `documentIds` (string[] opcional). Un `documentIds` explícito restringe la búsqueda: dentro de la parte solo se usan los documentos seleccionados que pertenecen a ella, y si ninguno pertenece se aplica el fallback al curso sobre esa misma selección. |
-| **Orden de recuperación** | 1. Si llega `partId` y esa parte tiene documentos en el espacio, ejecuta `buildKnowledgeContext(workspace, strategy, query, partIds)` usando la estrategia configurada en `/api/admin/knowledge` (`rag` o `cag`), con `scope: "part"`.<br/>2. Si la parte no tiene documentos o no se envía `partId`, ejecuta `buildKnowledgeContext(workspace, "rag", query, undefined)` sobre todos los documentos del curso con `scope: "course"`.<br/>3. Si no hay documentos indexados en el curso, devuelve el cuerpo vacío con `scope: "none"`. |
+| **Orden de recuperación** | 1. Si llega `partId` y esa parte tiene documentos en el espacio, ejecuta `buildKnowledgeContext(workspace, strategy, query, partIds)` usando la estrategia configurada en `/api/admin/knowledge` (`rag` o `cag`), con `scope: "part"`.<br/>2. Si la parte no tiene documentos o no se envía `partId`, ejecuta `buildKnowledgeContext(workspace, "rag", query, explicitIds)` sobre los documentos del curso con `scope: "course"`; `explicitIds` es `undefined` (todo el curso) solo si `documentIds` es `null` o falta, y un `documentIds` explícito sigue acotando el fallback.<br/>3. Si no hay documentos indexados en el curso, devuelve el cuerpo vacío con `scope: "none"`. |
 | **Campos de respuesta (200)** | `context` (string), `sources` (array de `KnowledgeSource`), `embeddingUsed` (bool), `truncated` (bool), `strategy` (`"rag"` \| `"cag"`), `scope` (`"part"` \| `"course"` \| `"none"`), `partId` (string \| null). |
 | **Códigos de estado** | `200` (éxito), `400` (espacio no válido, consulta inválida o `partId` mal formado), `401` (clave ausente o incorrecta), `500` (fallo interno en la recuperación). |
 
@@ -122,13 +122,15 @@ El gestor separa el acceso estudiantil del acceso administrativo:
 
 ## 4. Secuencia de una consulta de extremo a extremo
 
+El diagrama muestra la ruta del estudiante (`app/page.tsx` llama a `POST /api/student/consulta`). La ruta C3 (`POST /api/agents/consulta`) es solo de administración (`APP_TOKEN`) y la usa `/admin` para probar los agentes; devuelve la respuesta de C1 completa, con la traza MAPE-K.
+
 La coordinación de una consulta sigue el patrón `RequestPerformer` en [`AtenderConsultaPerformer.java`](../../agentes/src/main/java/Comportamientos/AtenderConsultaPerformer.java) del agente orientador.
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor Estudiante as Estudiante (Navegador)
-    participant Gestor as Gestor (/api/agents/consulta)
+    participant Gestor as Gestor (/api/student/consulta)
     participant Pasarela as Pasarela (/consultas)
     participant Despachador as Despachador FIFO (Entorno)
     participant Orientador as Agente orientador
@@ -137,7 +139,7 @@ sequenceDiagram
     participant RAG as Gestor RAG (/api/rag/search)
     participant vLLM as Motor vLLM
 
-    Estudiante->>Gestor: POST /api/agents/consulta (C3)
+    Estudiante->>Gestor: POST /api/student/consulta (cookie smae_session)
     Gestor->>Pasarela: POST /consultas (C1)
     Pasarela->>Despachador: Encolar consulta (límite timeout)
     Despachador->>Orientador: O2A putO2AObject (ASYNC)
@@ -178,7 +180,8 @@ sequenceDiagram
     Orientador->>Despachador: Completa el Future de la consulta
     Despachador-->>Pasarela: Entrega resultado JSON C1
     Pasarela-->>Gestor: HTTP 200 OK (cuerpo JSON C1)
-    Gestor-->>Estudiante: HTTP 200 OK (retransmisión íntegra)
+    Note over Gestor: Elimina trace, action y nombres de agente (StudentConsultaResponse)
+    Gestor-->>Estudiante: HTTP 200 OK (respuesta para el estudiante)
 ```
 
 ### Detalle de los pasos internos
@@ -241,7 +244,7 @@ El diseño de seguridad de SMAE se fundamenta en el aislamiento de interfaces y 
 ### Separación de autenticación: `APP_TOKEN` frente a sesión estudiantil por RUT
 
 - **Rutas de administración (`/api/admin/**`, `/api/chat`, `/api/agents/consulta`, `/api/health`) y C2 (`/api/rag/search`)**: protegidas mediante `APP_TOKEN` (`Authorization: Bearer <APP_TOKEN>` o `x-app-token`). Una cookie de sesión estudiantil nunca autoriza rutas administrativas.
-- **Rutas de estudiante (`/api/session`, `/api/student/consulta`, `/api/student/progress`)**: protegidas exclusivamente por la cookie `HttpOnly` `smae_session` (`SameSite=Lax`, `Path=/`, `Max-Age` configurable con `SMAE_SESSION_TTL_SECONDS`, por defecto 28800 s, y atributo `Secure` bajo HTTPS o `x-forwarded-proto: https`). El token tiene el formato `base64url(rut).expiresAtSeconds.sessionId.base64url(sig)` y se firma con HMAC-SHA-256 mediante Web Crypto (`crypto.subtle`) usando `SMAE_SESSION_SECRET` (o un secreto aleatorio por proceso con advertencia en consola si no se define). La verificación comprueba la firma en tiempo constante, la vigencia temporal, que el `sessionId` siga registrado en el servidor y que el estudiante exista y permanezca activo en el almacén. El registro de sesiones usa el puerto `sessions` de `lib/storage` (tabla `sessions` en D1, o memoria si no hay binding `DB`): cerrar sesión revoca esa sesión, y desactivar o eliminar a un estudiante revoca todas las suyas, por lo que una cookie antigua nunca revive al reactivar o volver a crear el mismo RUT. Eliminar a un estudiante también reinicia su progreso en los agentes (`progressReset` en la respuesta). Con D1 y un `SMAE_SESSION_SECRET` fijo, las sesiones sobreviven a un reinicio del gestor; sin `SMAE_SESSION_SECRET`, cada proceso genera un secreto nuevo y un reinicio invalida todas las cookies. `APP_TOKEN` nunca autoriza rutas estudiantiles.
+- **Rutas de estudiante (`/api/session`, `/api/student/consulta`, `/api/student/progress`, `/api/student/history`)**: protegidas exclusivamente por la cookie `HttpOnly` `smae_session` (`SameSite=Lax`, `Path=/`, `Max-Age` configurable con `SMAE_SESSION_TTL_SECONDS`, por defecto 28800 s, y atributo `Secure` bajo HTTPS o `x-forwarded-proto: https`). El token tiene el formato `base64url(rut).expiresAtSeconds.sessionId.base64url(sig)` y se firma con HMAC-SHA-256 mediante Web Crypto (`crypto.subtle`) usando `SMAE_SESSION_SECRET` (o un secreto aleatorio por proceso con advertencia en consola si no se define). La verificación comprueba la firma en tiempo constante, la vigencia temporal, que el `sessionId` siga registrado en el servidor y que el estudiante exista y permanezca activo en el almacén. El registro de sesiones usa el puerto `sessions` de `lib/storage` (tabla `sessions` en D1, o memoria si no hay binding `DB`): cerrar sesión revoca esa sesión, y desactivar o eliminar a un estudiante revoca todas las suyas, por lo que una cookie antigua nunca revive al reactivar o volver a crear el mismo RUT. Eliminar a un estudiante también reinicia su progreso en los agentes (`progressReset` en la respuesta). Con D1 y un `SMAE_SESSION_SECRET` fijo, las sesiones sobreviven a un reinicio del gestor; sin `SMAE_SESSION_SECRET`, cada proceso genera un secreto nuevo y un reinicio invalida todas las cookies. `APP_TOKEN` nunca autoriza rutas estudiantiles.
 - **Rutas de administración sin `APP_TOKEN`**: solo responden a peticiones locales (`isLocalRequest` en `lib/http/request.ts`: host de loopback, y `cf-connecting-ip` o `x-forwarded-for`, si vienen, con una dirección de loopback; el servidor de desarrollo añade `cf-connecting-ip` de loopback a las peticiones locales). Una petición por el túnel de Cloudflare recibe `401`. `GET /api/config` sin autorización solo informa `{"authRequired":true}`.
 - **Debilidad del RUT como única credencial**: dado que el RUT es un identificador público y no un secreto, este mecanismo solo es apropiado para pruebas controladas y demostraciones académicas; en producción debe añadirse un factor secreto (contraseña u OTP).
 - `SMAE_APP_TOKEN`: variable consumida por el cliente Java `RagClient`. El script `comandos.fish` exporta automáticamente el valor de `APP_TOKEN` hacia `SMAE_APP_TOKEN` al arrancar los agentes, permitiendo que el tutor se autentique contra `/api/rag/search`.
