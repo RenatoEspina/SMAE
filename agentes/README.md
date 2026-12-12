@@ -9,7 +9,7 @@ Tres agentes JADE responden las preguntas de un estudiante sobre un curso y le r
    ```bash
    mvn -f agentes/pom.xml exec:java
    ```
-   o, desde la raíz, `./comandos.fish agentes`.
+   o, desde la raíz, `./comandos.fish agentes` (compila e inicia en segundo plano; `agentes-stop` los detiene y `agentes-status` muestra su estado).
 3. Verifica que los tres agentes estén registrados:
    ```bash
    curl -s http://127.0.0.1:8090/health
@@ -20,7 +20,9 @@ Tres agentes JADE responden las preguntas de un estudiante sobre un curso y le r
      -d '{"studentId":"est-01","question":"¿Qué es el bytecode de Java?","workspaceId":null,"documentIds":null}'
    ```
 
-Pruebas: `mvn -q -f agentes/pom.xml test` (unitarias del núcleo AHA y una de extremo a extremo con JADE, un LLM simulado y un gestor simulado).
+Pruebas: `mvn -q -f agentes/pom.xml test`. Incluyen pruebas unitarias del núcleo AHA y de los clientes, y pruebas de integración que levantan JADE y la pasarela contra un LLM y un gestor simulados. La lista está en [docs/dominios/agentes.md](../docs/dominios/agentes.md).
+
+Requisitos: Java 25 y Maven. JADE 4.5.3 se descarga desde JitPack (ver `pom.xml`).
 
 ## Variables de entorno
 
@@ -33,14 +35,18 @@ Pruebas: `mvn -q -f agentes/pom.xml test` (unitarias del núcleo AHA y una de ex
 | `LLM_MODEL` | `RedHatAI/Qwen3.5-4B-quantized.w4a16` | Modelo servido por vLLM |
 | `SMAE_LLM_MAX_TOKENS_RESPUESTA` | `512` | Tokens de la respuesta del tutor (analyze y plan usan 150, como en Parte 5) |
 | `SMAE_MANAGER_URL` | `http://127.0.0.1:3000` | Gestor que expone `POST /api/rag/search` |
-| `SMAE_APP_TOKEN` | sin valor | Se envía como `Authorization: Bearer` al gestor si está definido |
+| `SMAE_APP_TOKEN` | sin valor | Se envía como `Authorization: Bearer` al gestor si está definido (si no está definida, `./comandos.fish agentes` usa `APP_TOKEN` de `.env.local`) |
 | `SMAE_MAX_HISTORIAL` | `8` | Entradas del historial que conserva cada BELIEFS |
 | `SMAE_CONSULTA_TIMEOUT_MS` | `120000` | Tiempo máximo por consulta antes de responder 504 |
-| `SMAE_DOMINIO` | `dominio/programacion-avanzada-ici2241.json` | Ruta a otro archivo JSON de curso |
+| `SMAE_DOMINIO` | sin valor: curso del classpath `dominio/programacion-avanzada-ici2241.json` | Ruta a otro archivo JSON de curso |
 | `SMAE_DATA_DIR` | `agentes/data` | Directorio donde `modelo-estudiante` persiste `modelos-estudiantes.json` |
-| `SMAE_TUTOR_IDENTIFICACION` | `lexica-primero` | Modo de identificación de concepto del tutor (`lexica-primero` omite `analyze` y `plan` con el LLM si `AlineacionBdis.identificarLexico` encuentra un único concepto ganador; ante empate en el puntaje máximo devuelve `null` y delega al LLM; `llm` siempre invoca al LLM) |
+| `SMAE_TUTOR_IDENTIFICACION` | `lexica-primero` | Modo de identificación de concepto del tutor (`lexica-primero` omite `analyze` y `plan` con el LLM si `AlineacionBdis.identificarLexico` encuentra un único concepto ganador; ante empate en el puntaje máximo o sin coincidencia devuelve `null` y delega al LLM; `llm` siempre invoca al LLM). Otro valor impide arrancar. |
 
-JADE escribe su `APDescription.txt` en `${java.io.tmpdir}/smae-jade/`, fuera del repositorio. Las llamadas al LLM tienen un tiempo máximo de 60 s y las del RAG de 30 s. Si el LLM o el gestor fallan, ningún agente se detiene: se aplica la regla determinista y la traza lo explica.
+Las variables enteras deben ser enteros no negativos (`SMAE_AGENTS_PORT=0` asigna un puerto libre). `./comandos.fish agentes` toma de `.env.local` las variables de esta tabla que no estén definidas en el entorno.
+
+- JADE escribe su `APDescription.txt` en `${java.io.tmpdir}/smae-jade/`, fuera del repositorio.
+- Los modelos de los estudiantes sobreviven a reinicios: se guardan tras cada registro y cada reinicio de modelo, y se cargan al arrancar. `agentes/data/` está en `.gitignore`.
+- Las llamadas al LLM tienen un tiempo máximo de 60 s y las del RAG de 30 s. Si el LLM o el gestor fallan, ningún agente se detiene: se aplica la regla determinista y la traza lo explica.
 
 ## Mapeo AHA → agentes
 
@@ -81,6 +87,10 @@ Los prerrequisitos faltantes son los conceptos de `requiere` que el estudiante n
 
 Supuesto propio: el artículo de 1998 no define qué ocurre al leer una página no deseable. SMAE registra esa lectura como `REGISTRAR_DUDA` (estudiado, sin conocimiento nuevo).
 
+### Cómo avanza el estudiante
+
+Las unidades (`partes`) solo agrupan conceptos; el bloqueo es por concepto, según su `requiere`. Un concepto pasa a conocido cuando el estudiante pregunta por él mientras está disponible (`bueno` o `neutral`): se aplica su `genera` y se desbloquean los conceptos que dependen de él. El detalle, con la cadena real de la unidad 1 a la unidad 2 y sus límites pedagógicos, está en [docs/arquitectura/aha.md](../docs/arquitectura/aha.md), sección 4.
+
 ## Skills y regla determinista ("Alineación BDIS")
 
 Como en la Parte 5, el LLM propone un comando `SKILL|arg` y EXECUTE lo valida contra las creencias y las reglas AHA. La excepción es el registro de `modelo-estudiante`, que aplica la regla clásica de AHA! sin LLM (concepto `bueno` o `neutral` -> `REGISTRAR_ESTUDIO`; `malo` -> `REGISTRAR_DUDA`). Si el plan no es válido (texto libre, `ERROR`, un id fuera del conjunto permitido), se aplica la regla determinista y se imprime `[agente | Alineación BDIS]`.
@@ -97,6 +107,8 @@ Como en la Parte 5, el LLM propone un comando `SKILL|arg` y EXECUTE lo valida co
 
 Si el LLM no responde, el tutor entrega la guía resuelta del curso, los prerrequisitos faltantes y, si hay RAG, fragmentos de los documentos.
 
+Llamadas al LLM por pregunta: 3 en modo `lexica-primero` cuando la identificación léxica encuentra un único concepto (respuesta del tutor, más Analyze y Plan del orientador), y 5 en modo `llm` o sin ganador léxico único (se suman Analyze y Plan del tutor). El registro de `modelo-estudiante` no llama al LLM. Detalle en [docs/arquitectura/bdis-mapek.md](../docs/arquitectura/bdis-mapek.md), sección 8.
+
 ## Creencias BDIS
 
 Cada agente mantiene BELIEFS, DESIRES, INTENTIONS y SKILLS como en la Parte 5 (`BDIAgent`), y registra en consola cada mutación.
@@ -107,7 +119,7 @@ Cada agente mantiene BELIEFS, DESIRES, INTENTIONS y SKILLS como en la Parte 5 (`
 - Diferencia necesaria: el servicio corre indefinidamente, así que el historial conserva solo las últimas `SMAE_MAX_HISTORIAL` entradas.
 - El contexto de iteración del mercado se reemplaza por un contexto de sesión: "Atiendes la consulta número N de esta ejecución".
 
-Ejemplo real del orientador tras la segunda consulta de un estudiante:
+Ejemplo de las creencias del orientador tras la segunda consulta de un estudiante (derivado del código y de las preguntas de `EntornoE2ETest`; abreviado con `…`):
 
 ```text
 Curso -> ICI 2241 Programación Avanzada (22 conceptos) | Consulta en curso -> ninguna
@@ -123,7 +135,7 @@ Curso -> ICI 2241 Programación Avanzada (22 conceptos) | Consulta en curso -> n
 
 1. El orientador busca a los otros agentes en el DF y envía `QUERY_REF` a `modelo-estudiante`, que responde `INFORM` con el modelo del estudiante (`INFORMAR_MODELO`).
 2. El orientador envía `REQUEST` al `tutor` con la pregunta, el modelo, el espacio de trabajo y los documentos. El tutor ejecuta su ciclo MAPE-K: identifica el concepto, llama al RAG del gestor y responde `INFORM` con la respuesta, el concepto, las fuentes y su traza.
-3. Si hay concepto, el orientador envía `INFORM` a `modelo-estudiante` con el concepto estudiado y su clase de enlace previa. `modelo-estudiante` ejecuta su ciclo MAPE-K (`REGISTRAR_ESTUDIO` o `REGISTRAR_DUDA`) y devuelve el modelo actualizado.
+3. Si hay concepto, el orientador envía `INFORM` a `modelo-estudiante` con el concepto estudiado y su clase de enlace previa. `modelo-estudiante` ejecuta su ciclo MAPE-K con la regla AHA!, sin LLM (`REGISTRAR_ESTUDIO` o `REGISTRAR_DUDA`), guarda los modelos y devuelve el modelo actualizado.
 4. El orientador clasifica todos los conceptos con el modelo actualizado y ejecuta analyze → plan → execute para decidir la recomendación.
 5. El orientador une las trazas de los tres agentes y completa la consulta.
 
@@ -131,7 +143,7 @@ Reglas de robustez:
 
 - El contenido ACL es JSON (Jackson).
 - Cada consulta usa su propio `conversation-id` y cada pregunta su `reply-with`/`in-reply-to`.
-- Si una consulta vence, el orientador la abandona, `DescartarRespuestasTardias` descarta sus respuestas tardías y su estudio no se registra.
+- Si una consulta vence, el orientador la abandona y `DescartarRespuestasTardias` descarta sus respuestas tardías. Si vence antes de que el orientador informe el estudio (paso 3 de esta lista), el estudio no se registra.
 - El orientador toma la siguiente consulta solo al terminar la actual.
 
 ## Contrato C1 (pasarela HTTP)
@@ -144,7 +156,7 @@ Reglas de robustez:
 | `DELETE /estudiantes/{studentId}/modelo` | 200 `{"studentId","reset":true}`; 400 si `studentId` es inválido; 503 si los agentes no están listos; 504 si supera `SMAE_CONSULTA_TIMEOUT_MS` |
 | `POST /consultas` | 200 con la respuesta completa; 400 `{"error"}` si el cuerpo es inválido; 503 si los agentes no están listos; 504 si se supera `SMAE_CONSULTA_TIMEOUT_MS` |
 
-Cuerpo de `POST /consultas`: `studentId` (`^[A-Za-z0-9_-]{3,80}$`), `question` (1 a 4000 caracteres), `workspaceId` (texto o `null`; `null` significa sin RAG), `documentIds` (arreglo de textos o `null`) e `history` opcional (`[{"role":"user"|"assistant","content":"..."}]` o `null`). Cuando `history` viene presente, el tutor añade una sección `"Conversación previa"` neutralizada en su prompt de respuesta y nunca la usa para el modelo del estudiante ni para identificar el concepto.
+Cuerpo de `POST /consultas` (como máximo 256 KB): `studentId` (`^[A-Za-z0-9_-]{3,80}$`), `question` (1 a 4000 caracteres), `workspaceId` (texto o `null`; `null` significa sin RAG), `documentIds` (arreglo de hasta 200 textos o `null`) e `history` opcional (hasta 50 elementos `[{"role":"user"|"assistant","content":"..."}]`, o `null`). Cuando `history` viene presente, el tutor añade una sección `"Conversación previa"` neutralizada en su prompt de respuesta y nunca la usa para el modelo del estudiante ni para identificar el concepto.
 
 Respuesta 200 de `POST /consultas`: `answer`, `concept` (`{id,name,partId}` o `null`), `action` (`RECOMENDAR_CONCEPTO`, `SUGERIR_PRERREQUISITO` o `RESPONDER`), `recommendation` (`{conceptId,name,reason}` o `null`), `concepts` (`id`, `name`, `partId`, `linkClass`, `known`, `missing`), `sources` (las fuentes del RAG), `ragUsed`, `trace` (`agent`, `phase` en `monitor|analyze|plan|execute`, `text`) y `consultation` (número de consulta de esta ejecución).
 
