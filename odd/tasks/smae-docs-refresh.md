@@ -44,10 +44,10 @@ Test runner: none for prose. Checks are structural: links resolve, every code cl
 
 | ID | Specs | Unit | Route | Status | Commit |
 |---|---|---|---|---|---|
-| T1 | S1, S4 | Agents and the AHA!/MAPE-K architecture: `docs/arquitectura/aha.md`, `docs/arquitectura/bdis-mapek.md`, `docs/dominios/agentes.md`, `agentes/README.md` | delegated (Opus writer; parallel units) | in progress | |
-| T2 | S1 | Manager and operations: `README.md`, `docs/arquitectura/sistema.md`, `docs/dominios/gestor.md`, `docs/interfaz.md`, `docs/operacion.md`, `docs/KNOWN_LIMITATIONS.md`, `docs/SCALING_MULTI_AGENT.md` | delegated (Opus writer; parallel units) | in progress | |
-| T3 | S2, S3, S5 | New docs `docs/arquitectura/stack.md` and `docs/arquitectura/estrategias.md`, plus the `docs/README.md` index and `docs/ideas/` | delegated (Opus writer; parallel units) | in progress | |
-| T4 | S1–S5 | Cross-family audit of the whole diff against the code | delegated (Antigravity Neon auditor) | pending | |
+| T1 | S1, S4 | Agents and the AHA!/MAPE-K architecture: `docs/arquitectura/aha.md`, `docs/arquitectura/bdis-mapek.md`, `docs/dominios/agentes.md`, `agentes/README.md` | delegated (Opus writer; parallel units) | done (244 links OK, no line refs) | 7d239f6 |
+| T2 | S1 | Manager and operations: `README.md`, `docs/arquitectura/sistema.md`, `docs/dominios/gestor.md`, `docs/interfaz.md`, `docs/operacion.md`, `docs/KNOWN_LIMITATIONS.md`, `docs/SCALING_MULTI_AGENT.md` | delegated (Opus writer; parallel units) | done (232 links OK, no line refs) | 5a655e4 |
+| T3 | S2, S3, S5 | New docs `docs/arquitectura/stack.md` and `docs/arquitectura/estrategias.md`, plus the `docs/README.md` index and `docs/ideas/` | delegated (Opus writer; parallel units) | done (192 links OK, 35 versions OK) | 41bd7d2 |
+| T4 | S1–S5 | Cross-family audit of the whole diff against the code | delegated (Antigravity Neon auditor) | done (5 blockers + 6 advisories fixed, recheck clean) | bc5e390 |
 
 **Route evidence.**
 - T1 to T3 are independent units with disjoint edit surfaces, each needing several minutes of reading code (Writer trigger a).
@@ -67,3 +67,37 @@ Test runner: none for prose. Checks are structural: links resolve, every code cl
   - T1, T2 and T3 run as three Opus writers in parallel, each limited to its own files.
   - The first T2 launch was denied by the permission classifier. It was relaunched with stricter wording: no `.env*` reads of any kind.
   - Next step: T4 audit by Antigravity Neon once all three return.
+- **L4, T3 done (41bd7d2):** created `stack.md` and `estrategias.md`, updated the index, and fixed one sentence in the idea doc.
+  - Findings outside T3's scope:
+    - `odd/research/ici2241-course-map.md` has an absolute home path in its header. Pre-existing; not changed.
+    - `.env.example` at HEAD names `Qwen/Qwen3.5-0.8B`. The user's uncommitted edit covers it.
+    - `HF_HUB_OFFLINE` is not wired in the compose file.
+- **L5, T2 done (5a655e4):** stale claims fixed:
+  - `EMBEDDING_TIMEOUT_MS` was documented as 30000; the code default is 120000, applied per batch.
+  - The RAG index and sessions were described as living in memory; they are in D1.
+  - The loopback rule on `cf-connecting-ip` was wrong.
+  - The body of the gateway's 503 response was wrong.
+  - The docs described a Wrangler log that is never written.
+  - Added: `material` needs the agents running.
+  - KNOWN_LIMITATIONS rewritten. It now has the progression limitation and the provider limitation.
+- **L6, T1 done (7d239f6):**
+  - `aha.md` rewritten. It covers the deterministic rule (§3.6), how a student progresses with the real unit 1 → 2 → 3 chain (§4), and the pedagogical limitation (§4.4), linking the idea.
+  - `bdis-mapek.md` rewritten, with a per-agent MAPE-K table and an LLM-call table: 3 calls with a unique lexical winner, otherwise 5.
+  - Stale claims fixed:
+    - student models are persisted to `SMAE_DATA_DIR/modelos-estudiantes.json`;
+    - the UI colours and labels;
+    - there are 14 test classes;
+    - F01 is now fixed in code.
+- **L7, T4 started:** Antigravity `gemini-4-neon-high` read-only audit of 41bd7d2, 5a655e4 and 7d239f6 (dispatch ctx_ac5ce817a326).
+- **L8, T4 audit result:** S3, S4 and S5 met; S1 and S2 partly met.
+  - 668 links and 21 anchors resolve, with no private data.
+  - Five blockers:
+    1. The README says the gateway is reached only through `/api/agents/consulta`.
+    2. The `sistema.md` sequence diagram uses the admin C3 route instead of `/api/student/consulta`.
+    3. The C2 course-wide fallback ignores `explicitIds`.
+    4. `stack.md` omits the orientador as an LLM caller.
+    5. `operacion.md` says port 8090 serves C3.
+  - Plus six factual advisories, including the RRF weight scale (70/30, not 0.7/0.3).
+  - The parent spot-checked the C3 auth and the weight scale.
+  - Routed one correction batch to a Sonnet fixer (simple work).
+- **L9, correction batch (bc5e390):** all 11 findings fixed by the Sonnet fixer. The parent's recheck of blockers 1–5 and the weight scale is clean. Feature closed.
