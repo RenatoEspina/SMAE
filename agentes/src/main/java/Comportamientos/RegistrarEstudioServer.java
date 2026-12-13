@@ -13,6 +13,8 @@ import jade.lang.acl.MessageTemplate;
 /**
  * MAPE-K del modelo de usuario: el orientador informa qué concepto estudió el estudiante y su clase
  * de enlace; el LLM propone REGISTRAR_ESTUDIO o REGISTRAR_DUDA y EXECUTE lo valida contra AHA.
+ * Con SMAE_DECISION_AHA=reglas-primero la clase de enlace ya decide el registro según AHA, así que
+ * analyze y plan se resuelven con la regla sin llamar al LLM y la traza lo indica.
  */
 public class RegistrarEstudioServer extends MapekCyclicBehaviour {
     private final AgenteModeloEstudiante modeloAgent;
@@ -21,6 +23,7 @@ public class RegistrarEstudioServer extends MapekCyclicBehaviour {
     private String studentId;
     private Concepto concepto;
     private ClaseEnlace clase;
+    private AlineacionBdis.Decision reglaDecision;
 
     public RegistrarEstudioServer(AgenteModeloEstudiante modeloAgent) {
         super(modeloAgent);
@@ -45,6 +48,9 @@ public class RegistrarEstudioServer extends MapekCyclicBehaviour {
                 responderFallo(e);
                 continue;
             }
+            reglaDecision = modeloAgent.getContexto().decisionPorReglas()
+                    ? AlineacionBdis.reglaRegistro(concepto.id(), clase)
+                    : null;
             modeloAgent.setSessionContext(consulta);
             ModeloUsuario modelo = modeloAgent.modeloDe(studentId);
             modeloAgent.mutateBeliefs("Consulta " + consulta + ": '" + studentId + "' estudió '" + concepto.id() + "' (" + clase.valor() + ")");
@@ -57,6 +63,9 @@ public class RegistrarEstudioServer extends MapekCyclicBehaviour {
 
     @Override
     protected String analyze(String perceptionPrompt) {
+        if (reglaDecision != null) {
+            return reglaDecision.motivo();
+        }
         return modeloAgent.analyzeWithLlm(
                 perceptionPrompt,
                 "Decide si el estudio de '" + concepto.id() + "' debe generar conocimiento con REGISTRAR_ESTUDIO (aplica 'genera': "
@@ -67,6 +76,9 @@ public class RegistrarEstudioServer extends MapekCyclicBehaviour {
 
     @Override
     protected String plan(String analysisPrompt) {
+        if (reglaDecision != null) {
+            return reglaDecision.comando() + " (" + AlineacionBdis.SIN_LLM + ")";
+        }
         return modeloAgent.planWithLlm(
                 analysisPrompt,
                 "Usa únicamente tus skills REGISTRAR_ESTUDIO o REGISTRAR_DUDA con el id '" + concepto.id() + "'. "
@@ -76,7 +88,9 @@ public class RegistrarEstudioServer extends MapekCyclicBehaviour {
 
     @Override
     protected void execute(String planPrompt) {
-        AlineacionBdis.Decision decision = AlineacionBdis.decidirRegistro(planPrompt, concepto.id(), clase);
+        AlineacionBdis.Decision decision = reglaDecision != null
+                ? reglaDecision
+                : AlineacionBdis.decidirRegistro(planPrompt, concepto.id(), clase);
         if (decision.ajustada()) {
             System.out.println("[" + modeloAgent.getLocalName() + " | Alineación BDIS]: Ajustando plan a la regla AHA -> " + decision.comando());
         }

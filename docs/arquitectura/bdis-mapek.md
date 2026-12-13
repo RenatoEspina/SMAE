@@ -260,6 +260,8 @@ Variables de entorno: `LLM_BASE_URL` (por defecto `http://127.0.0.1:8000`), `LLM
 
 **Costo de latencia.** Una consulta con concepto identificado hace hasta 7 llamadas al LLM de forma secuencial: 2 del tutor (analyze y plan), 1 del tutor para responder, 2 del modelo-estudiante y 2 del orientador. Sin concepto identificado se omite el paso del modelo-estudiante (5 llamadas). Cada llamada tiene un timeout de 60 s y las consultas se procesan una a una, de modo que el tiempo total depende del vLLM local. Este número sale del código; no hay mediciones de latencia en el repositorio.
 
+**Decisión por reglas AHA (`SMAE_DECISION_AHA`).** Con el valor por defecto, `reglas-primero`, el modelo-estudiante y el orientador no llaman al LLM cuando la regla AHA ya deja una sola decisión razonable, igual que el tutor con la identificación léxica: el modelo-estudiante registra siempre por la clase de enlace (estudio si el concepto no era malo, duda si lo era), y el orientador sugiere el prerrequisito bueno que le falta a un concepto malo o responde sin recomendar si no hay conceptos buenos. Solo cuando hay varios conceptos buenos para elegir decide el LLM. Las cuatro fases MAPE-K siguen en la traza: analyze y plan registran la regla y el texto `regla AHA sin LLM`. Con concepto identificado léxicamente, una consulta pasa de 5 a 3 llamadas (o a 1 si el concepto de la pregunta es malo). Con `SMAE_DECISION_AHA=llm` se mantiene el ciclo completo con el LLM.
+
 **Historial acotado.** `SMAE_MAX_HISTORIAL` limita las creencias porque el servicio no termina; sin límite, el prompt crecería con cada consulta y se saturaría el contexto del modelo. También se acota el registro de accesos del modelo de usuario (`ModeloUsuario.MAX_REGISTRO = 20`).
 
 **Riesgos abiertos.**

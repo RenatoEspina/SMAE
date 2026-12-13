@@ -21,6 +21,7 @@ import jade.lang.acl.MessageTemplate;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.stream.Collectors;
 
 /**
@@ -28,6 +29,8 @@ import java.util.stream.Collectors;
  * 0 QUERY_REF a modelo-estudiante, 1 recibir el modelo, 2 REQUEST al tutor, 3 recibir la respuesta,
  * 4 INFORM a modelo-estudiante con el concepto estudiado y su clase, 5 recibir el modelo actualizado,
  * 6 clasificar los conceptos y decidir la recomendación (analyze → plan → execute), 7 fin.
+ * Con SMAE_DECISION_AHA=reglas-primero, si las reglas AHA dejan una sola recomendación razonable
+ * (ver {@link AlineacionBdis#reglaRecomendacion}), analyze y plan se resuelven sin llamar al LLM.
  */
 public class AtenderConsultaPerformer extends Behaviour {
     private static final long ESPERA_MS = 200;
@@ -247,12 +250,17 @@ public class AtenderConsultaPerformer extends Behaviour {
                 + ". Clasificación AHA con el modelo actualizado de '" + consulta.studentId() + "': [" + clasificacion + "].";
         registrar("monitor", percepcion);
 
+        // Si la regla AHA ya decide, analyze y plan se resuelven sin llamar al LLM
+        Optional<AlineacionBdis.Decision> regla = orientador.getContexto().decisionPorReglas()
+                ? AlineacionBdis.reglaRecomendacion(conceptoId, clasificados)
+                : Optional.empty();
+
         // ANALYZE (A)
         if (consulta.estaCancelada()) {
             abandonar();
             return;
         }
-        String analysis = orientador.analyzeWithLlm(percepcion,
+        String analysis = regla.isPresent() ? regla.get().motivo() : orientador.analyzeWithLlm(percepcion,
                 "Decide si conviene recomendar un concepto bueno (azul), sugerir un prerrequisito faltante del concepto de la pregunta "
                 + "o solo responder. Un concepto malo no se recomienda.");
         System.out.println("[" + orientador.getLocalName() + " | MAPE-K Analyze]: " + analysis);
@@ -263,7 +271,7 @@ public class AtenderConsultaPerformer extends Behaviour {
             abandonar();
             return;
         }
-        String plan = orientador.planWithLlm(analysis,
+        String plan = regla.isPresent() ? regla.get().comando() + " (" + AlineacionBdis.SIN_LLM + ")" : orientador.planWithLlm(analysis,
                 "Usa únicamente tus skills. Responde EXACTAMENTE con una de estas opciones: RECOMENDAR_CONCEPTO|<id de un concepto bueno>, "
                 + "SUGERIR_PRERREQUISITO|<id de un prerrequisito faltante y bueno del concepto de la pregunta> o RESPONDER. "
                 + "Conceptos buenos: " + buenos + ". Prerrequisitos faltantes del concepto de la pregunta: "
@@ -272,7 +280,9 @@ public class AtenderConsultaPerformer extends Behaviour {
         registrar("plan", plan);
 
         // EXECUTE (E): validar el plan contra BELIEFS y reglas AHA, o aplicar la regla determinista
-        AlineacionBdis.Decision decision = AlineacionBdis.decidirRecomendacion(plan, conceptoId, clasificados);
+        AlineacionBdis.Decision decision = regla.isPresent()
+                ? regla.get()
+                : AlineacionBdis.decidirRecomendacion(plan, conceptoId, clasificados);
         if (decision.ajustada()) {
             System.out.println("[" + orientador.getLocalName() + " | Alineación BDIS]: Ajustando plan a la regla AHA -> " + decision.comando());
         }

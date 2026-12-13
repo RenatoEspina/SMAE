@@ -107,6 +107,7 @@ La configuración del sistema se distribuye en tres niveles según el consumidor
 | `SMAE_DOMINIO` | Agentes | `dominio/programacion-avanzada-ici2241.json` | Ruta al archivo JSON con el modelo conceptual del curso. |
 | `SMAE_DATA_DIR` | Agentes, `comandos.fish` | `agentes/data` | Directorio ignorado por git donde `modelo-estudiante` escribe de forma atómica y carga al iniciar el archivo `modelos-estudiantes.json`. |
 | `SMAE_TUTOR_IDENTIFICACION` | Agentes, `comandos.fish` | `lexica-primero` | Modo de identificación de concepto del agente `tutor` (`lexica-primero` evita `analyze` y `plan` con el LLM cuando hay coincidencia léxica en el dominio; `llm` invoca siempre al LLM). |
+| `SMAE_DECISION_AHA` | Agentes, `comandos.fish` | `reglas-primero` | Modo de decisión de `orientador` y `modelo-estudiante` (`reglas-primero` evita `analyze` y `plan` con el LLM cuando la regla AHA ya decide; `llm` invoca siempre al LLM). |
 | `SMAE_CONSULTA_TIMEOUT_MS` | Agentes | `120000` | Tiempo máximo en ms para resolver una consulta en JADE antes de 504. |
 | `SMAE_MAX_HISTORIAL` | Agentes | `8` | Límite acotado de interacciones retenidas en las creencias BDIS. |
 | `SMAE_LLM_MAX_TOKENS_RESPUESTA` | Agentes | `512` | Cantidad máxima de tokens en la respuesta generada por el tutor. |
