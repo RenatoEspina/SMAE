@@ -115,6 +115,7 @@ La configuración del sistema se distribuye en tres niveles según el consumidor
 | `VLLM_MAX_MODEL_LEN` | Compose | `4096` | Límite de contexto en tokens admitido por vLLM. |
 | `VLLM_MAX_NUM_SEQS` | Compose | `1` | Concurrencia de secuencias en vLLM (ejecución en serie estricta). |
 | `VLLM_MAX_NUM_BATCHED_TOKENS` | Compose | `2048` | Límite de tokens procesados por lote en vLLM. |
+| `VLLM_ENFORCE_EAGER_FLAG` | Compose | `--enforce-eager` | `--enforce-eager` (sin torch.compile ni CUDA graphs) o `--no-enforce-eager` (CUDA graphs; perfil sugerido para 8 GB en el README). |
 | `HF_TOKEN` | Compose, `comandos.fish` | vacío | Token de Hugging Face para descargar modelos protegidos. |
 | `LLM_BRIDGE_NONINTERACTIVE` | `comandos.fish` | vacío | Si vale `1`, omite la solicitud interactiva de `HF_TOKEN`. |
 | `HOST` / `PORT` | Gestor | `127.0.0.1` / `3000` | Interfaz y puerto del servidor de desarrollo web. |

@@ -275,6 +275,26 @@ prefix caching: activo
 
 Ollama se fuerza a CPU en Compose para reservar la GPU al engine generativo. vLLM atiende una secuencia a la vez, por eso los agentes procesan las consultas en orden, una por una.
 
+### Perfil sugerido para GPUs de 8 GB
+
+Los valores por defecto siguen pensados para la GPU de 6 GB del equipo de investigación. En una GPU de 8 GB (por ejemplo, una RTX 5060 Laptop) se pueden sobrescribir sin tocar el Compose, con un archivo `.env` en la raíz del repositorio (Docker Compose lo lee solo; está ignorado por git):
+
+```dotenv
+# Activa torch.compile y CUDA graphs en vez del modo eager.
+VLLM_ENFORCE_EAGER_FLAG=--no-enforce-eager
+# Prefill de un prompt de hasta max-model-len en un solo paso.
+VLLM_MAX_NUM_BATCHED_TOKENS=4096
+```
+
+Luego se reinicia vLLM con `./comandos.fish vllm` (el contenedor se recrea con la nueva configuración).
+
+- **CUDA graphs (`--no-enforce-eager`):** con un modelo de 0.8B la generación token a token está limitada por el lanzamiento de kernels más que por el cómputo, y los CUDA graphs eliminan ese costo. Es el ajuste que más debería bajar la latencia por consulta. A cambio, el primer arranque tarda más porque compila y captura los grafos; la caché queda en el volumen `smae_vllm-cache`, así que los arranques siguientes son más rápidos. Los grafos usan algo de VRAM extra (pequeña con `max-num-seqs 1`).
+- **`VLLM_MAX_NUM_BATCHED_TOKENS=4096`:** con 2048, un prompt largo (por ejemplo, el contexto CAG completo) se procesa en dos pasos de prefill. Con 4096 entra en uno.
+- **`VLLM_MAX_NUM_SEQS`:** subirlo a 2 o 4 no acelera las consultas a los agentes, porque los agentes atienden una consulta a la vez y cada consulta llama al LLM en serie. Solo ayuda si hay solicitudes simultáneas a vLLM, como el chat de prueba de `/admin` mientras los agentes trabajan. Por eso el perfil lo deja en 1.
+- **`VLLM_GPU_MEMORY_UTILIZATION`:** 0.70 de 8 GB deja unos 5.3 GiB para vLLM, de sobra para un 0.8B. Solo conviene subirlo si se cambia a un modelo más grande y el escritorio deja VRAM libre.
+
+Para volver al perfil por defecto basta con borrar esas líneas de `.env`.
+
 ## Seguridad y exposición pública
 
 No expongas directamente los puertos `8000`, `11434`, `8090` ni `1099`. El gateway de agentes no exige clave: el navegador llega a él solo a través de `/api/agents/consulta`, que aplica `APP_TOKEN`.
