@@ -67,6 +67,43 @@ class AlineacionBdisTest {
         assertTrue(ComandoPlan.analizar("__CAMBIAR_PRECIO|100__", skills).isEmpty(), "caso negativo");
     }
 
+    // --- Reglas AHA sin LLM (SMAE_DECISION_AHA=reglas-primero) ---
+
+    @Test
+    void reglaRecomendacionSugiereElPrerrequisitoBuenoSiLaPreguntaEsMala() {
+        // condicionales es malo y le falta operadores, que es bueno.
+        AlineacionBdis.Decision d = AlineacionBdis.reglaRecomendacion("condicionales", clasificados()).orElseThrow();
+        assertEquals("SUGERIR_PRERREQUISITO|operadores", d.comando());
+        assertFalse(d.ajustada());
+        assertTrue(d.motivo().contains(AlineacionBdis.SIN_LLM), d.motivo());
+    }
+
+    @Test
+    void reglaRecomendacionRespondeSiNoHayConceptosBuenos() {
+        ModeloUsuario todo = ModeloUsuario.desde("est-2", DOMINIO.ids(), DOMINIO.ids());
+        AlineacionBdis.Decision d = AlineacionBdis.reglaRecomendacion("variables", MOTOR.clasificarTodos(todo)).orElseThrow();
+        assertEquals("RESPONDER", d.comando());
+        assertNull(d.conceptoId());
+    }
+
+    @Test
+    void reglaRecomendacionDejaAlLlmLaEleccionEntreConceptosBuenos() {
+        // variables no es malo y hay conceptos buenos: la elección queda para el LLM.
+        assertTrue(AlineacionBdis.reglaRecomendacion("variables", clasificados()).isEmpty());
+        assertTrue(AlineacionBdis.reglaRecomendacion(null, clasificados()).isEmpty());
+    }
+
+    @Test
+    void reglaRegistroAplicaGeneraSalvoEnConceptosMalos() {
+        AlineacionBdis.Decision estudio = AlineacionBdis.reglaRegistro("operadores", ClaseEnlace.BUENO);
+        assertEquals("REGISTRAR_ESTUDIO|operadores", estudio.comando());
+        assertFalse(estudio.ajustada());
+        assertEquals("REGISTRAR_ESTUDIO|operadores", AlineacionBdis.reglaRegistro("operadores", ClaseEnlace.NEUTRAL).comando());
+        AlineacionBdis.Decision duda = AlineacionBdis.reglaRegistro("condicionales", ClaseEnlace.MALO);
+        assertEquals("REGISTRAR_DUDA|condicionales", duda.comando());
+        assertTrue(duda.motivo().contains(AlineacionBdis.SIN_LLM), duda.motivo());
+    }
+
     // --- Orientador: RECOMENDAR_CONCEPTO | SUGERIR_PRERREQUISITO | RESPONDER ---
 
     @Test

@@ -127,6 +127,49 @@ public final class AlineacionBdis {
         return new Decision(REGISTRAR_ESTUDIO, conceptoId, true, rechazo + "se registra el estudio y se aplica 'genera'.");
     }
 
+    // --- Reglas AHA que deciden sin el LLM (SMAE_DECISION_AHA=reglas-primero) ---
+
+    /** Texto que marca en la traza las fases resueltas por una regla AHA sin llamar al LLM. */
+    public static final String SIN_LLM = "regla AHA sin LLM";
+
+    /**
+     * Regla de registro de AHA: leer un concepto que no es malo genera conocimiento (REGISTRAR_ESTUDIO);
+     * uno malo solo se registra como duda. Es la misma regla determinista de {@link #decidirRegistro}.
+     */
+    public static Decision reglaRegistro(String conceptoId, ClaseEnlace clase) {
+        if (clase == ClaseEnlace.MALO) {
+            return new Decision(REGISTRAR_DUDA, conceptoId, false,
+                    "Decisión por " + SIN_LLM + ": '" + conceptoId + "' era malo (prerrequisitos sin cumplir), solo se registra como duda.");
+        }
+        return new Decision(REGISTRAR_ESTUDIO, conceptoId, false,
+                "Decisión por " + SIN_LLM + ": '" + conceptoId + "' era " + (clase != null ? clase.valor() : "sin clase")
+                + ", se registra el estudio y se aplica 'genera'.");
+    }
+
+    /**
+     * Casos en que las reglas AHA dejan una sola recomendación razonable: si el concepto de la pregunta es
+     * malo y le falta un prerrequisito bueno, se sugiere ese prerrequisito; si no hay conceptos buenos,
+     * solo cabe RESPONDER. En los demás casos hay que elegir entre varios conceptos buenos y decide el LLM.
+     */
+    public static Optional<Decision> reglaRecomendacion(String conceptoPreguntaId, List<ConceptoClasificado> clasificados) {
+        Optional<ConceptoClasificado> pregunta = buscar(clasificados, conceptoPreguntaId);
+        if (pregunta.isPresent() && pregunta.get().clase() == ClaseEnlace.MALO) {
+            for (String faltante : pregunta.get().faltantes()) {
+                Optional<ConceptoClasificado> f = buscar(clasificados, faltante);
+                if (f.isPresent() && f.get().clase() == ClaseEnlace.BUENO) {
+                    return Optional.of(new Decision(SUGERIR_PRERREQUISITO, f.get().concepto().id(), false,
+                            "Decisión por " + SIN_LLM + ": el concepto de la pregunta es malo y le falta '"
+                            + f.get().concepto().id() + "', que es bueno."));
+                }
+            }
+        }
+        if (clasificados.stream().noneMatch(c -> c.clase() == ClaseEnlace.BUENO)) {
+            return Optional.of(new Decision(RESPONDER, null, false,
+                    "Decisión por " + SIN_LLM + ": no hay conceptos buenos que recomendar."));
+        }
+        return Optional.empty();
+    }
+
     // --- Tutor (modelo de dominio) ---
 
     /** IDENTIFICAR_CONCEPTO|id restringido a los ids del dominio; si no, identificación léxica; si no, null. */

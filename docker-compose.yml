@@ -8,13 +8,16 @@ services:
       HUGGING_FACE_HUB_TOKEN: ${HF_TOKEN:-}
     volumes:
       - hf-cache:/root/.cache/huggingface
+      # Caché de torch.compile: sin modo eager evita recompilar en cada arranque.
+      - vllm-cache:/root/.cache/vllm
     devices:
       - /dev/nvidia-uvm:/dev/nvidia-uvm
     runtime: nvidia
     cpuset: "0-11"
     ipc: host
     command:
-      # Perfil conservador para una RTX 3060 Laptop con 6 GB de VRAM.
+      # Perfil conservador para una RTX 3060 Laptop con 6 GB de VRAM. Para GPUs
+      # de 8 GB hay un perfil sugerido en el README (sección Docker).
       # Se puede sobrescribir al ejecutar: VLLM_MODEL=... docker compose up -d vllm
       - ${VLLM_MODEL:-Qwen/Qwen3.5-0.8B}
       - --host
@@ -42,7 +45,11 @@ services:
       - "${VLLM_MAX_NUM_SEQS:-1}"
       - --max-num-batched-tokens
       - "${VLLM_MAX_NUM_BATCHED_TOKENS:-2048}"
-      - --enforce-eager
+      # Modo eager por defecto (sin torch.compile ni CUDA graphs): arranca más
+      # rápido y usa menos VRAM en la GPU de 6 GB. En GPUs con más margen,
+      # VLLM_ENFORCE_EAGER_FLAG=--no-enforce-eager activa CUDA graphs, que
+      # bajan la latencia por token de un modelo pequeño (ver README, Docker).
+      - ${VLLM_ENFORCE_EAGER_FLAG:---enforce-eager}
       # Reutiliza el prefijo documental estable del modo CAG.
       - --enable-prefix-caching
     deploy:
@@ -86,3 +93,4 @@ volumes:
     name: llm-bridge_ollama-data
   hf-cache:
     name: llm-bridge_hf-cache
+  vllm-cache:

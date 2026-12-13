@@ -107,6 +107,7 @@ La configuración del sistema se distribuye en tres niveles según el consumidor
 | `SMAE_DOMINIO` | Agentes | `dominio/programacion-avanzada-ici2241.json` | Ruta al archivo JSON con el modelo conceptual del curso. |
 | `SMAE_DATA_DIR` | Agentes, `comandos.fish` | `agentes/data` | Directorio ignorado por git donde `modelo-estudiante` escribe de forma atómica y carga al iniciar el archivo `modelos-estudiantes.json`. |
 | `SMAE_TUTOR_IDENTIFICACION` | Agentes, `comandos.fish` | `lexica-primero` | Modo de identificación de concepto del agente `tutor` (`lexica-primero` evita `analyze` y `plan` con el LLM cuando hay coincidencia léxica en el dominio; `llm` invoca siempre al LLM). |
+| `SMAE_DECISION_AHA` | Agentes, `comandos.fish` | `reglas-primero` | Modo de decisión de `orientador` y `modelo-estudiante` (`reglas-primero` evita `analyze` y `plan` con el LLM cuando la regla AHA ya decide; `llm` invoca siempre al LLM). |
 | `SMAE_CONSULTA_TIMEOUT_MS` | Agentes | `120000` | Tiempo máximo en ms para resolver una consulta en JADE antes de 504. |
 | `SMAE_MAX_HISTORIAL` | Agentes | `8` | Límite acotado de interacciones retenidas en las creencias BDIS. |
 | `SMAE_LLM_MAX_TOKENS_RESPUESTA` | Agentes | `512` | Cantidad máxima de tokens en la respuesta generada por el tutor. |
@@ -115,6 +116,7 @@ La configuración del sistema se distribuye en tres niveles según el consumidor
 | `VLLM_MAX_MODEL_LEN` | Compose | `4096` | Límite de contexto en tokens admitido por vLLM. |
 | `VLLM_MAX_NUM_SEQS` | Compose | `1` | Concurrencia de secuencias en vLLM (ejecución en serie estricta). |
 | `VLLM_MAX_NUM_BATCHED_TOKENS` | Compose | `2048` | Límite de tokens procesados por lote en vLLM. |
+| `VLLM_ENFORCE_EAGER_FLAG` | Compose | `--enforce-eager` | `--enforce-eager` (sin torch.compile ni CUDA graphs) o `--no-enforce-eager` (CUDA graphs; perfil sugerido para 8 GB en el README). |
 | `HF_TOKEN` | Compose, `comandos.fish` | vacío | Token de Hugging Face para descargar modelos protegidos. |
 | `LLM_BRIDGE_NONINTERACTIVE` | `comandos.fish` | vacío | Si vale `1`, omite la solicitud interactiva de `HF_TOKEN`. |
 | `HOST` / `PORT` | Gestor | `127.0.0.1` / `3000` | Interfaz y puerto del servidor de desarrollo web. |
