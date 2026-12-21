@@ -22,9 +22,9 @@ Branch: `feat/smae-strict-blocking` (from `feat/smae-macos-ollama`). Delivery: a
 
 | ID | Specs | What | Route | Status | Commit |
 |---|---|---|---|---|---|
-| T1 | S1 | Strict blocking in the tutor, with tests and docs | delegated: Antigravity `gemini-4-neon-high` (user: "deja que neon haga la implementacion") | in progress | |
-| T2 | S2, S3 | Idea doc with the evaluator design and the Mermaid diagram | delegated: Sonnet subagent (simple, user routing rule); parallel with T1, disjoint surfaces | in progress | |
-| T3 | S1 | Cross-family audit of T1 | delegated: Opus subagent | pending | |
+| T1 | S1 | Strict blocking in the tutor, with tests and docs | delegated: Antigravity `gemini-4-neon-high` (user: "deja que neon haga la implementacion") | done (mvn 117/117, npm 194/194; parent spot check 4/4) | 3ab0d6f |
+| T2 | S2, S3 | Idea doc with the evaluator design and the Mermaid diagram | delegated: Sonnet subagent (simple, user routing rule); parallel with T1, disjoint surfaces | done (rendered via mermaid.ink, checked visually) | bb0194c |
+| T3 | S1 | Cross-family audit of T1 | delegated: Opus subagent | in progress | |
 | T4 | S3 | Implement the evaluator agent | on hold until the user says so | on hold | |
 
 ## Log
@@ -36,3 +36,14 @@ Branch: `feat/smae-strict-blocking` (from `feat/smae-macos-ollama`). Delivery: a
   - The orientador never edits the tutor's answer.
   - Singleton maps to `patrones-gof-creacionales`, which requires `niveles-encapsulamiento and liskov-inversion-dependencia`.
 - **L4, decision:** add the lexical-`malo` confirmation through the LLM identification. Without it, strict blocking would refuse the misidentified clase/objeto question (Mac test, smae-macos-port L22).
+- **L5, T2 done (bb0194c):**
+  - `docs/ideas/agente-evaluador.md`, a PNG render and a README index line.
+  - The reference diagram is not in the repo. The parent passed the exact labels from the user's image: Entorno outside on the left, the DF `SMAE-apoyo-estudiantil` outside on the right, and the tutor type `dominio`.
+  - Mermaid layout: messages are nodes inside the subgraph. Return messages use the `ORI ~~~ Mx`, `Mx --- SENDER`, `Mx --> ORI` pattern, because `<---` renders without an arrowhead.
+  - Checked by rendering with mermaid.ink and viewing the PNG.
+- **L6, T1 done (3ab0d6f):**
+  - Neon reported RED on 4 new tests in `TutorBloqueoEstrictoTest`, then GREEN. `mvn test`: 117 tests in 15 classes, 0 failures. `npm run test:node`: 194/194.
+  - Parent spot check: `mvn -Dtest=TutorBloqueoEstrictoTest` ran 4 tests with 0 failures.
+  - Redirect text: "El tema «<nombre>» todavía está bloqueado. Antes necesitas estudiar: <faltantes>. Sigue la recomendación que aparece abajo para avanzar paso a paso."
+  - `EntornoE2ETest`: one follow-up `malo` assertion changed from `RESPUESTA_TUTOR` to the redirect.
+  - Call counts: a blocked question takes 4 LLM calls (lexical-`malo` confirmation, then orientador analyze and plan), with no answer LLM and no RAG.
