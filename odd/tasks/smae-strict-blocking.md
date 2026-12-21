@@ -1,0 +1,38 @@
+# Feature: strict blocking of locked topics + evaluator agent design
+
+Objective: the tutor must not explain a blocked (`malo`) concept; design (not implement yet) a fourth agent that evaluates per-unit and threshold progress, with a diagram.
+Branch: `feat/smae-strict-blocking` (from `feat/smae-macos-ollama`). Delivery: ask-on-risk. Test runners: `mvn -q -f agentes/pom.xml test` (JUnit) and `npm run test:node`.
+
+## Specs
+
+- **S1. Strict blocking.** The user says: "le pregunte por un tema que estaba bloqueado respondio igual eso no deberia de suceder".
+  - Evidence (L3): `TutoriaServer.execute` (`agentes/src/main/java/Comportamientos/TutoriaServer.java:134-137`) always calls `answerLlm`, and `SISTEMA_TUTOR` (line 25) says "Si le faltan prerrequisitos, menciónalos brevemente antes de explicar". `docs/arquitectura/aha.md:181` documents the old behavior as by design.
+  - Required: when the identified concept is `malo`, the tutor does not explain it. It does not call the answer LLM and does not run RAG. It returns a deterministic redirect in neutral Spanish that names the missing prerequisites (by name) and points the student to the recommendation. `sources` is empty and `ragUsed` is false.
+  - The LLM-down path (`respuestaDeterminista`) follows the same rule, and `SISTEMA_TUTOR` must no longer say to explain after mentioning prerequisites.
+  - Unchanged: `REGISTRAR_DUDA` for `malo` (asking does not unlock) and the orientador's `SUGERIR_PRERREQUISITO` / recommendation card.
+  - Assumption (parent, L4): a basic question can be misidentified by the lexical-first match. In the Mac test, "¿Cuál es la diferencia entre una clase y un objeto?" went to `uml-clases-asociaciones`. So before refusing, a `malo` concept chosen by the lexical path is confirmed by the LLM identification (`IDENTIFICAR_CONCEPTO`), and the LLM's choice wins. If the LLM is unavailable, the lexical choice stands.
+  - Docs: update `aha.md` (section 4.1, line ~181), `estrategias.md` and the tutor section of `docs/dominios/agentes.md`. Note that classic AHA! only annotates links, and that strict blocking is SMAE's own rule.
+- **S2. Diagram.** The user says: "por ahora con el plan que tienes genera un diagrama de este estilo". The style is the JADE message-flow diagram in `docs/dominios/agentes.md` (~line 170): a "Plataforma JADE" box, the dispatcher, numbered ACL messages with their fields, and the DF. It shows the planned design: the evaluador agent, its messages, its DF registration, and the tutor's blocked-topic redirect.
+- **S3. Evaluator agent (design only).** The user says: "plantea un nuevo agente, que se va a encargar de evaluar el avance por modulo y un avance por umbral (un tema critico por asi decirlo), los umbrales por ahora platealos tu".
+  - The proposed design and thresholds are in the approved plan: unit progress = studied / total; states Sin iniciar, En curso, Umbral alcanzado (≥60 %, rounded up, plus all critical concepts) and Completada; critical concepts per unit; `SMAE_UMBRAL_UNIDAD`.
+  - Not implemented now. The user says: "la correccion por ahora realizala pero lo de lo ejercicios no lo implementes aun". Interpretation (parent): "lo de los ejercicios" is the evaluator agent; to be confirmed.
+  - The design goes in `docs/ideas/agente-evaluador.md`.
+
+## Tasks
+
+| ID | Specs | What | Route | Status | Commit |
+|---|---|---|---|---|---|
+| T1 | S1 | Strict blocking in the tutor, with tests and docs | delegated: Antigravity `gemini-4-neon-high` (user: "deja que neon haga la implementacion") | in progress | |
+| T2 | S2, S3 | Idea doc with the evaluator design and the Mermaid diagram | delegated: Sonnet subagent (simple, user routing rule); parallel with T1, disjoint surfaces | in progress | |
+| T3 | S1 | Cross-family audit of T1 | delegated: Opus subagent | pending | |
+| T4 | S3 | Implement the evaluator agent | on hold until the user says so | on hold | |
+
+## Log
+
+- **L1 (2026-12-21), user request:** "por ahora, revisa porque sucedio que le pregunte por un tema que estaba bloqueado respondio igual eso no deberia de suceder, luego de eso plantea un nuevo agente, que se va a encargar de evaluar el avance por modulo y un avance por umbral (un tema critico por asi decirlo), los umbrales por ahora platealos tu, deja que neon haga la implementacion"
+- **L2 (2026-12-21), user request:** "por ahora con el plan que tienes genera un diagrama de este estilo, la correccion por ahora realizala pero lo de lo ejercicios no lo implementes aun". The user attached an image of the JADE message-flow diagram.
+- **L3, analysis:**
+  - The read-only map and the parent spot check confirmed that `TutoriaServer.java:134-137` calls `answerLlm` unconditionally, and that the class is only used for `faltantes` in the prompt.
+  - The orientador never edits the tutor's answer.
+  - Singleton maps to `patrones-gof-creacionales`, which requires `niveles-encapsulamiento and liskov-inversion-dependencia`.
+- **L4, decision:** add the lexical-`malo` confirmation through the LLM identification. Without it, strict blocking would refuse the misidentified clase/objeto question (Mac test, smae-macos-port L22).
