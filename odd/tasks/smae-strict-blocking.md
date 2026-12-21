@@ -24,7 +24,7 @@ Branch: `feat/smae-strict-blocking` (from `feat/smae-macos-ollama`). Delivery: a
 |---|---|---|---|---|---|
 | T1 | S1 | Strict blocking in the tutor, with tests and docs | delegated: Antigravity `gemini-4-neon-high` (user: "deja que neon haga la implementacion") | done (mvn 117/117, npm 194/194; parent spot check 4/4) | 3ab0d6f |
 | T2 | S2, S3 | Idea doc with the evaluator design and the Mermaid diagram | delegated: Sonnet subagent (simple, user routing rule); parallel with T1, disjoint surfaces | done (rendered via mermaid.ink, checked visually) | bb0194c |
-| T3 | S1 | Cross-family audit of T1 | delegated: Opus subagent | in progress | |
+| T3 | S1 | Cross-family audit of T1, then advisory batch | delegated: Opus audit; Sonnet fixer | done (no blockers; mvn 118/118; parent spot check 5/5) | 8c10a44 |
 | T4 | S3 | Implement the evaluator agent | on hold until the user says so | on hold | |
 
 ## Log
@@ -47,3 +47,19 @@ Branch: `feat/smae-strict-blocking` (from `feat/smae-macos-ollama`). Delivery: a
   - Redirect text: "El tema «<nombre>» todavía está bloqueado. Antes necesitas estudiar: <faltantes>. Sigue la recomendación que aparece abajo para avanzar paso a paso."
   - `EntornoE2ETest`: one follow-up `malo` assertion changed from `RESPUESTA_TUTOR` to the redirect.
   - Call counts: per the worker report, a blocked question takes 4 LLM calls, including the lexical-`malo` confirmation, with no answer LLM and no RAG; the audit checks this.
+- **L7, T3 audit (Opus, read-only):**
+  - No blockers. S1 items 1–5 and 7 met; item 6 partly met (stale call-count lines outside the required sections).
+  - The C1 JSON for `bueno`, `neutral`, no-concept and LLM-down is byte-identical to the baseline. Call counts: 4 for a blocked question in both modes, 5 for a lexical `malo` that the LLM corrects to `bueno`.
+  - `decidirConcepto` re-runs `identificarLexico` by itself, so the concept never ends up `null` when the LLM fails. `confirmacionLexicoMalo` does not leak between questions.
+  - All 4 new tests fail at the baseline, and each of 4 mutations is caught.
+  - Advisories applied in one batch (delegated to Sonnet):
+    - the redirect no longer points to a card that may not exist ("Sigue la recomendación que aparece abajo"), because the orientador can plan `RESPONDER`;
+    - a regression test for an LLM that returns an invalid id on a lexical `malo`;
+    - qualifiers on the stale call-count docs.
+  - Left open: an LLM answer of `IDENTIFICAR_CONCEPTO|ninguno` does not override a lexical `malo`, so the redirect stands. This is a product question.
+- **L8, advisory batch done (8c10a44):**
+  - The redirect now ends with "En tu panel de progreso, los temas marcados como «Recomendado» son los que puedes estudiar ahora."
+  - New test: an LLM that returns an invalid id on a lexical `malo`. In the mutation proof, 2 of the 5 tests in the class fail.
+  - Call-count qualifiers added in `aha.md`, `sistema.md`, `agentes.md` and `bdis-mapek.md`.
+  - `mvn test`: 118/118. Parent spot check: `TutorBloqueoEstrictoTest` 5/5.
+  - Next: push, then the user tests on the Mac (the blocked Singleton question should redirect; the clase/objeto question should get an answer).
