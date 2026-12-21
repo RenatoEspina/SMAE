@@ -54,8 +54,8 @@ class TutorBloqueoEstrictoTest {
                 assertTrue(answer1.toLowerCase().contains("bloqueado"), "La redirección debe indicar que el tema está bloqueado: " + answer1);
                 assertTrue(answer1.contains("Plataforma Java, bytecode y main"),
                         "La redirección debe nombrar el prerrequisito faltante por su nombre legible: " + answer1);
-                assertTrue(answer1.toLowerCase().contains("recomendación"),
-                        "La redirección debe indicar seguir la recomendación mostrada abajo: " + answer1);
+                assertTrue(answer1.contains("«Recomendado»"),
+                        "La redirección debe apuntar al panel de progreso y no depender de una tarjeta: " + answer1);
 
                 assertFalse(c1.path("ragUsed").asBoolean(), "Un tema bloqueado no debe usar RAG");
                 assertEquals(0, c1.path("sources").size(), "Un tema bloqueado debe devolver sources vacío");
@@ -121,7 +121,7 @@ class TutorBloqueoEstrictoTest {
                 String answer = c.path("answer").asText();
                 assertTrue(answer.toLowerCase().contains("bloqueado"), answer);
                 assertTrue(answer.contains("Plataforma Java, bytecode y main"), answer);
-                assertTrue(answer.toLowerCase().contains("recomendación"), answer);
+                assertTrue(answer.contains("«Recomendado»"), answer);
                 assertFalse(answer.contains("Guía del curso sobre"),
                         "Con el LLM caído un concepto malo no debe explicar la guía: " + answer);
 
@@ -138,6 +138,61 @@ class TutorBloqueoEstrictoTest {
                 entorno.detener();
             }
         }
+    }
+
+    @Test
+    void conLlmActivoQueDevuelveIdInvalidoSeConservaLaCoincidenciaLexicaMala(@TempDir Path dataDir) throws Exception {
+        try (ServidorHttpStub llm = ServidorHttpStub.iniciar(TutorBloqueoEstrictoTest::responderLlmConIdentificacionInvalida);
+             ServidorHttpStub gestor = ServidorHttpStub.iniciar(s -> Respuesta.json(CUERPO_RAG))) {
+
+            Entorno entorno = iniciarEntorno(llm, gestor, dataDir);
+            try {
+                String url = "http://127.0.0.1:" + entorno.puertoHttp();
+                Http.esperarSalud(url, Duration.ofSeconds(10));
+
+                // El primer estudiante recibe un id fuera del dominio; el segundo, texto basura.
+                for (String estudiante : List.of("est-id-invalido", "est-id-basura")) {
+                    modoIdentificacion = estudiante.equals("est-id-invalido") ? "IDENTIFICAR_CONCEPTO|concepto-que-no-existe" : "texto sin formato alguno";
+                    int llmAntes = llm.solicitudes().size();
+                    HttpResponse<String> r = Http.post(url + "/consultas",
+                            "{\"studentId\":\"" + estudiante + "\",\"question\":\"¿Qué tipos primitivos existen?\",\"workspaceId\":\"ws-1\"}");
+                    assertEquals(200, r.statusCode(), r.body());
+
+                    JsonNode c = JSON.readTree(r.body());
+                    assertEquals("tipos-control-consola", c.path("concept").path("id").asText(),
+                            "Un id inválido del LLM no debe reemplazar la coincidencia léxica mala");
+                    String answer = c.path("answer").asText();
+                    assertTrue(answer.toLowerCase().contains("bloqueado"), answer);
+                    assertTrue(answer.contains("«Recomendado»"), answer);
+                    assertFalse(c.path("ragUsed").asBoolean());
+                    assertEquals(0, c.path("sources").size());
+                    List<ServidorHttpStub.Solicitud> llamadas = llm.solicitudes().subList(llmAntes, llm.solicitudes().size());
+                    assertEquals(0, contarLlamadasRespuestaTutor(llamadas));
+                }
+                assertEquals(0, gestor.solicitudes().size(), "No debe llamar a RAG cuando el concepto es malo");
+            } finally {
+                modoIdentificacion = null;
+                entorno.detener();
+            }
+        }
+    }
+
+    private static volatile String modoIdentificacion;
+
+    private static Respuesta responderLlmConIdentificacionInvalida(ServidorHttpStub.Solicitud s) {
+        try {
+            JsonNode payload = JSON.readTree(s.cuerpo());
+            String sistema = payload.path("messages").get(0).path("content").asText();
+            String usuario = payload.path("messages").get(1).path("content").asText();
+            if (sistema.contains("módulo PLAN") && usuario.contains("[FORMATO DE PLAN]:")
+                    && usuario.substring(usuario.indexOf("[FORMATO DE PLAN]:")).contains("IDENTIFICAR_CONCEPTO")) {
+                return Respuesta.json(JSON.createObjectNode().set("choices", JSON.createArrayNode().add(
+                        JSON.createObjectNode().set("message", JSON.createObjectNode().put("content", modoIdentificacion)))).toString());
+            }
+        } catch (Exception e) {
+            return new Respuesta(500, "{\"error\":\"stub\"}");
+        }
+        return responderLlm(s);
     }
 
     @Test

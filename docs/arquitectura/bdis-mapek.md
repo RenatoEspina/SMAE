@@ -164,7 +164,7 @@ En SMAE, K es el BDIS de cada agente (sección 2). Monitor, Analyze, Plan y Exec
 
 | Agente y comportamiento | Monitor | Analyze | Plan | Execute (actualiza K y responde) | Llamadas al LLM |
 |---|---|---|---|---|---|
-| tutor, `TutoriaServer` | `REQUEST` del orientador: pregunta, modelo (conocidos y visitados), `workspaceId`, `documentIds` y `history` | En modo `lexica-primero` con ganador léxico único (`AlineacionBdis.identificarLexico`): texto determinista. Si no: `analyzeWithLlm` | Igual: `IDENTIFICAR_CONCEPTO\|<id>` determinista, o `planWithLlm` | `AlineacionBdis.decidirConcepto`; RAG en el gestor (C2) con `partId`; guía resuelta; respuesta con `answerLlm` o respuesta determinista; `INFORM` al orientador | 1 o 3 |
+| tutor, `TutoriaServer` | `REQUEST` del orientador: pregunta, modelo (conocidos y visitados), `workspaceId`, `documentIds` y `history` | En modo `lexica-primero` con ganador léxico único (`AlineacionBdis.identificarLexico`): texto determinista. Si no: `analyzeWithLlm` | Igual: `IDENTIFICAR_CONCEPTO\|<id>` determinista, o `planWithLlm` | `AlineacionBdis.decidirConcepto`; RAG en el gestor (C2) con `partId`; guía resuelta; respuesta con `answerLlm` o respuesta determinista; `INFORM` al orientador | 1, 3 o 4 (4 si el ganador léxico es `malo`: confirmación con el LLM) |
 | modelo-estudiante, `RegistrarEstudioServer` | `INFORM` con `conceptId` y `linkClass`; `AlineacionBdis.claseDeRegistro` | Texto determinista `Regla AHA: concepto <clase> -> <comando>` | El mismo texto | `AlineacionBdis.decidirRegistro`; `registrarEstudio` o `registrarDuda`; registro de accesos; persistencia; `INFORM` con el modelo actualizado | 0 |
 | orientador, `AtenderConsultaPerformer` (pasos 0 y 6) | Paso 0: la consulta recibida por O2A. Paso 6: la respuesta del tutor y la clasificación de todo el curso con el modelo actualizado | `analyzeWithLlm` | `planWithLlm` con los conceptos `bueno` y los faltantes del concepto de la pregunta | `AlineacionBdis.decidirRecomendacion`; creencias e intención; respuesta C1 (`construirRespuesta`) | 2 |
 
@@ -321,7 +321,7 @@ Variables de entorno: `LLM_BASE_URL` (por defecto `http://127.0.0.1:8000`), `LLM
 
 **Llamadas al LLM por pregunta.** Las llamadas son secuenciales. El modo de identificación lo fija `SMAE_TUTOR_IDENTIFICACION` (`lexica-primero` por defecto, o `llm`):
 
-| Llamada | Agente | `lexica-primero`, con ganador léxico único | `lexica-primero`, sin ganador único | `llm` |
+| Llamada | Agente | `lexica-primero`, con ganador léxico único no `malo` | `lexica-primero`, sin ganador único | `llm` |
 |---|---|---|---|---|
 | Analyze | tutor | 0 (texto determinista) | 1 | 1 |
 | Plan | tutor | 0 (comando determinista) | 1 | 1 |
@@ -331,7 +331,8 @@ Variables de entorno: `LLM_BASE_URL` (por defecto `http://127.0.0.1:8000`), `LLM
 | Plan | orientador | 1 | 1 | 1 |
 | **Total** | | **3** | **5** | **5** |
 
-- [TutorIdentificacionTest.java](../../agentes/src/test/java/TutorIdentificacionTest.java) verifica los totales 3 y 5 contra un LLM simulado.
+- Si el ganador léxico único es `malo`, el tutor lo confirma con el LLM: hace analyze y plan (2 llamadas), no hay respuesta LLM ni RAG, y el total es 4 (2 del tutor y 2 del orientador).
+- [TutorIdentificacionTest.java](../../agentes/src/test/java/TutorIdentificacionTest.java) verifica los totales 3 y 5 contra un LLM simulado; [TutorBloqueoEstrictoTest.java](../../agentes/src/test/java/TutorBloqueoEstrictoTest.java) verifica el total 4.
 - Antes de la regla AHA determinista, el registro sumaba 2 llamadas más.
 - Cada llamada tiene un timeout de 60 s. Si el LLM tarda el máximo en cada llamada, la suma (3 × 60 s o 5 × 60 s) supera el tiempo máximo por defecto de una consulta (`SMAE_CONSULTA_TIMEOUT_MS`, 120 s), y la consulta vence con 504.
 - No hay mediciones de latencia en el repositorio.

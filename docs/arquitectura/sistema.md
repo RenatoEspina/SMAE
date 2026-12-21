@@ -199,7 +199,7 @@ sequenceDiagram
    - *Execute*: `AlineacionBdis.decidirRegistro` aplica la regla clásica de AHA!: si el concepto era `malo` (prerrequisitos incumplidos), `REGISTRAR_DUDA` (se visita pero no genera conocimiento); si era `bueno` o `neutral`, `REGISTRAR_ESTUDIO` (incorpora los conceptos de `genera`). Si el mensaje no trae la clase de enlace, se calcula localmente. Actualiza el modelo de usuario y devuelve `INFORM` con el nuevo estado (`modeloActual`).
 7. **Paso 6 (`decidirRecomendacion`)**: `orientador` clasifica todos los conceptos del curso con el modelo actualizado. Verifica que la consulta no haya sido cancelada, ejecuta MAPE-K para elegir la recomendación (`RECOMENDAR_CONCEPTO`, `SUGERIR_PRERREQUISITO` o `RESPONDER`) con dos inferencias (`analyzeWithLlm` y `planWithLlm`) y `AlineacionBdis` ajusta la acción si el plan propuesto contradice las reglas AHA. Confecciona el JSON de salida y completa el `CompletableFuture`.
 
-En total, una consulta hace 3 llamadas al LLM cuando el tutor identifica el concepto léxicamente (2 del orientador y la respuesta del tutor) y 5 cuando lo identifica con el LLM. El detalle de las reglas está en [aha.md](aha.md) y [bdis-mapek.md](bdis-mapek.md).
+En total, una consulta hace 3 llamadas al LLM cuando el tutor identifica léxicamente un concepto que no es `malo` (2 del orientador y la respuesta del tutor) y 5 cuando lo identifica con el LLM. Si el ganador léxico es `malo`, son 4 llamadas: analyze y plan del tutor para confirmarlo y analyze y plan del orientador, sin respuesta LLM. El detalle de las reglas está en [aha.md](aha.md) y [bdis-mapek.md](bdis-mapek.md).
 
 ## 5. Concurrencia y tiempos de espera
 

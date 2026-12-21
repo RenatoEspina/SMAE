@@ -204,7 +204,7 @@ public class TutoriaServer extends MapekCyclicBehaviour {
         if (!faltantes.isEmpty()) {
             r.append(" Antes necesitas estudiar: ").append(nombres(faltantes)).append(".");
         }
-        r.append(" Sigue la recomendación que aparece abajo para avanzar paso a paso.");
+        r.append(" En tu panel de progreso, los temas marcados como «Recomendado» son los que puedes estudiar ahora.");
         return r.toString();
     }
 
