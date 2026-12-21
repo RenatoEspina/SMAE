@@ -10,7 +10,8 @@ Para ver cómo se conectan las piezas en tiempo de ejecución, lee [sistema.md](
 |---|---|---|---|
 | Hardware | NVIDIA RTX 5060 Laptop, 8 GB de VRAM (Blackwell, `sm_120`) | — | Comentario de [docker-compose.yml](../../docker-compose.yml) |
 | Generación | vLLM (imagen `vllm/vllm-openai`) | `v0.29.0` | [docker-compose.yml](../../docker-compose.yml), [comandos.fish](../../comandos.fish) |
-| Generación | Modelo `RedHatAI/Qwen3.5-4B-quantized.w4a16` | W4A16, `compressed-tensors` | [docker-compose.yml](../../docker-compose.yml), [lib/llm/config.ts](../../lib/llm/config.ts) |
+| Generación (macOS) | `vllm-metal` (plugin oficial Apple Silicon, backend MLX) | `v0.35.0` | [comandos.fish](../../comandos.fish), [operacion.md](../operacion.md) |
+| Generación | Modelo `RedHatAI/Qwen3.5-4B-quantized.w4a16` (Linux) / `mlx-community/Qwen3.5-9B-MLX-4bit` (macOS) | W4A16 (`compressed-tensors`) / MLX 4-bit | [docker-compose.yml](../../docker-compose.yml), [lib/llm/config.ts](../../lib/llm/config.ts), [comandos.fish](../../comandos.fish) |
 | Embeddings | Ollama (imagen `ollama/ollama`) | `latest` (sin fijar) | [docker-compose.yml](../../docker-compose.yml) |
 | Embeddings | Modelo `qwen3-embedding:4b` | etiqueta `4b` | [lib/embeddings/config.ts](../../lib/embeddings/config.ts), [comandos.fish](../../comandos.fish) |
 | Gestor | Next.js | `16.3.5` | [package.json](../../package.json) |
@@ -76,6 +77,12 @@ vLLM sirve el modelo generativo con una API compatible con OpenAI (`/v1/chat/com
 - **Arranque:** `./comandos.fish vllm [modelo]` inicia el contenedor y sincroniza `LLM_MODEL` en `.env.local` con el modelo que arrancó.
 - **Caché de modelos:** el volumen `llm-bridge_hf-cache` se monta en `/root/.cache/huggingface`. `HF_TOKEN` es opcional para modelos públicos. `comandos.fish` lo pide por consola, salvo con `LLM_BRIDGE_NONINTERACTIVE=1`.
 - **Sin conexión:** si el volumen ya tiene el modelo, vLLM puede arrancar con `HF_HUB_OFFLINE=1` cuando Hugging Face limita las peticiones anónimas. **El repositorio no conecta esa variable:** no aparece en `docker-compose.yml` ni en `comandos.fish`.
+
+**Runtime en macOS (`vllm-metal`):**
+
+- En Apple Silicon, Docker no expone la GPU, por lo que la generación corre de forma nativa mediante **`vllm-metal` v0.35.0** (backend MLX, instalado con Homebrew desde `vllm-project/vllm-metal`).
+- Expone el mismo servidor OpenAI-compatible en `http://127.0.0.1:8000` y respeta `chat_template_kwargs: {"enable_thinking": false}`, por lo que ni el gestor (`LLM_PROVIDER=vllm`) ni los agentes Java requieren cambios.
+- Como el formato `compressed-tensors` no está documentado para `vllm-metal`, en macOS se sirven modelos en formato MLX (`mlx-community/Qwen3.5-9B-MLX-4bit` por defecto o `mlx-community/Qwen3.5-4B-MLX-4bit`), con `--gpu-memory-utilization 0.6` y `VLLM_METAL_MULTIMODAL_MODE=text-only` por defecto (SMAE es solo texto y el modo multimodal de Qwen3.5 en `vllm-metal` es experimental) para compartir memoria unificada con Ollama nativo (`qwen3-embedding:4b`). Ver [operacion.md](../operacion.md#10-operación-en-macos-apple-silicon-por-ssh).
 
 **Por qué vLLM:**
 
@@ -159,7 +166,7 @@ Los tres agentes viven en [agentes/](../../agentes/README.md), un proyecto Maven
 
 - **Docker Compose:** [docker-compose.yml](../../docker-compose.yml) define `vllm` y `ollama`. `comandos.fish` lo ejecuta con el proyecto `smae` (`docker compose -p smae`). Los volúmenes conservan el nombre `llm-bridge_*` del proyecto anterior para reutilizar los modelos ya descargados.
 - **Override de GPU:** [docker-compose.ollama-gpu.yml](../../docker-compose.ollama-gpu.yml) usa `!reset` para quitar `OLLAMA_LLM_LIBRARY` y deja que Ollama detecte CUDA.
-- **[comandos.fish](../../comandos.fish):** acciones `vllm`, `ollama`, `embeddings`, `agentes`, `agentes-stop`, `agentes-status`, `material [--gpu]`, `status`, `stop`, `down` y `help`. Según la acción, necesita `fish`, `docker`, `curl`, `java`, `mvn` o `node`; el modo `--gpu` también necesita `nvidia-smi`. La referencia completa está en [operacion.md](../operacion.md).
+- **[comandos.fish](../../comandos.fish):** acciones `vllm`, `ollama`, `embeddings`, `agentes`, `agentes-stop`, `agentes-status`, `material [--gpu]`, `status`, `stop`, `down` y `help`. En Linux usa Docker Compose y, según la acción, `fish`, `docker`, `curl`, `java`, `mvn`, `node` y `nvidia-smi` (para `--gpu`). En macOS (`Darwin`) opera en modo nativo con `vllm-metal`, `brew services` (Ollama), `lsof`, `pgrep` y `openjdk@25` de Homebrew. La referencia completa está en [operacion.md](../operacion.md).
 - **cloudflared:**
   - `npm run tunnel` ejecuta `cloudflared tunnel --url http://127.0.0.1:3000`, un túnel temporal hacia el gestor.
   - `npm run tunnel:named` ejecuta `cloudflared tunnel run llm-bridge`, un túnel con nombre cuya configuración y credenciales viven fuera del repositorio.

@@ -17,7 +17,7 @@ La documentación completa (arquitecturas AHA y BDIS + MAPE-K, dominios del cód
 
 ## Inicio rápido
 
-Requisitos: Linux, Node.js `>=22.13.0`, Docker con NVIDIA Container Toolkit, un JDK y Maven (`java`, `mvn`) para los agentes, `fish`, `curl`, `flock` y GNU `timeout`.
+Requisitos en Linux: Node.js `>=22.13.0`, Docker con NVIDIA Container Toolkit, un JDK y Maven (`java`, `mvn`) para los agentes, `fish`, `curl`, `flock` y GNU `timeout`. Para ejecutar el mismo stack de forma nativa en macOS (Apple Silicon con `vllm-metal` y Ollama nativo por SSH), sigue la guía dedicada en [`docs/operacion.md`](docs/operacion.md#10-operación-en-macos-apple-silicon-por-ssh).
 
 ```bash
 cp .env.example .env.local

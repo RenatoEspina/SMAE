@@ -24,7 +24,17 @@ set -g ollama_gpu_compose_file "docker-compose.ollama-gpu.yml"
 set -g compose_extra_args
 set -g min_gpu_free_vram_mib 4096
 set -g default_ollama_model "llama3.2:1b-instruct-fp16"
+set -g default_darwin_vllm_model "mlx-community/Qwen3.5-9B-MLX-4bit"
+# On macOS, vllm-metal sizes weights plus KV cache against Metal's working set
+# assuming it runs alone, while native Ollama embeddings share the same unified
+# memory. Defaulting utilization to 0.6 leaves headroom for Ollama and macOS.
+set -g default_darwin_vllm_gpu_memory_utilization "0.6"
+set -g default_darwin_vllm_max_model_len "8192"
 set -g default_embedding_model "qwen3-embedding:4b"
+set -g is_darwin_os 0
+if test (uname 2>/dev/null) = Darwin
+    set -g is_darwin_os 1
+end
 
 set -g material_gpu_restore_pending 0
 set -g material_gpu_restored 0
@@ -40,6 +50,13 @@ set -g agents_pid_file "$state_dir/agentes.pid"
 set -g agents_log_file "$state_dir/agentes.log"
 set -g agents_start_seconds 180
 set -g agents_stop_grace_seconds 15
+set -g vllm_pid_file "$state_dir/vllm.pid"
+set -g vllm_log_file "$state_dir/vllm.log"
+set -g vllm_stop_grace_seconds 15
+
+function is_darwin
+    test "$is_darwin_os" = 1
+end
 
 function compose
     docker compose -p $compose_project $compose_extra_args $argv
@@ -81,18 +98,37 @@ function try_wait_for_url
     set -l started (date +%s)
 
     while not curl --connect-timeout 3 --max-time 5 -fsS "$url" >/dev/null 2>&1
-        if not service_running $service
-            echo
-            compose logs --no-color --tail=100 $service
-            echo "Error: $service terminó antes de responder en $url" >&2
-            return 1
+        if is_darwin
+            if test "$service" = vllm; and test -f "$vllm_pid_file"
+                set -l vpid (string trim -- (cat "$vllm_pid_file" 2>/dev/null))
+                if string match -qr '^[0-9]+$' -- "$vpid"; and not kill -0 $vpid 2>/dev/null
+                    rm -f -- "$vllm_pid_file"
+                    echo
+                    test -f "$vllm_log_file"; and tail -n 60 "$vllm_log_file"
+                    echo "Error: $service terminó antes de responder en $url" >&2
+                    return 1
+                end
+            end
+        else
+            if not service_running $service
+                echo
+                compose logs --no-color --tail=100 $service
+                echo "Error: $service terminó antes de responder en $url" >&2
+                return 1
+            end
         end
 
         set -l elapsed (math (date +%s) - $started)
 
         if test $elapsed -ge $max_seconds
             echo
-            compose logs --no-color --tail=100 $service
+            if is_darwin
+                if test "$service" = vllm; and test -f "$vllm_log_file"
+                    tail -n 60 "$vllm_log_file"
+                end
+            else
+                compose logs --no-color --tail=100 $service
+            end
             echo "Error: Timeout esperando $service ($max_seconds segundos)." >&2
             return 1
         end
@@ -229,13 +265,105 @@ function persist_llm_model
             { print }
             END { if (!found) print "LLM_MODEL=" model }
         ' "$env_file" > "$temporary"; or fail "No fue posible preparar la actualización de LLM_MODEL."
-        chmod --reference="$env_file" -- "$temporary"; or fail "No fue posible conservar los permisos de .env.local."
+        if not chmod --reference="$env_file" -- "$temporary" 2>/dev/null
+            set -l mode (stat -f '%Lp' -- "$env_file" 2>/dev/null)
+            or fail "No fue posible conservar los permisos de .env.local."
+            chmod "$mode" -- "$temporary"; or fail "No fue posible conservar los permisos de .env.local."
+        end
     else
         printf 'LLM_MODEL=%s\n' "$model" > "$temporary"; or fail "No fue posible crear .env.local."
     end
     umask $previous_umask
 
     mv "$temporary" "$env_file"; or fail "No fue posible actualizar .env.local."
+end
+
+function ensure_hf_token
+    if not set -q HF_TOKEN; or test -z "$HF_TOKEN"
+        if set -q LLM_BRIDGE_NONINTERACTIVE; and test "$LLM_BRIDGE_NONINTERACTIVE" = "1"
+            # Permite iniciar modelos públicos desde scripts sin esperar stdin.
+            set -gx HF_TOKEN ""
+        else
+            read -P 'HF_TOKEN de Hugging Face: ' -s HF_TOKEN
+            echo
+        end
+    end
+
+    set -gx HF_TOKEN $HF_TOKEN
+end
+
+function ensure_darwin_ollama_running
+    require_command ollama
+    require_command curl
+    if not curl --connect-timeout 2 --max-time 5 -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1
+        require_command brew
+        echo "Iniciando el servicio nativo de Ollama con Homebrew..."
+        brew services start ollama; or fail "No fue posible iniciar Ollama con 'brew services start ollama'."
+        wait_for_url ollama http://127.0.0.1:11434/api/tags 120
+    end
+end
+
+function darwin_ollama_has_model
+    set -l model $argv[1]
+    set -l list_lines (ollama list 2>/dev/null)
+    or return 1
+    test (count $list_lines) -ge 2; or return 1
+    set -l with_latest "$model"
+    if not string match -q '*:*' -- "$model"
+        set with_latest "$model:latest"
+    end
+    for line in $list_lines[2..-1]
+        set -l name (string match -r '^\S+' -- (string trim -- "$line"))
+        if test "$name" = "$model"; or test "$name" = "$with_latest"
+            return 0
+        end
+    end
+    return 1
+end
+
+function darwin_ollama_ensure_model
+    set -l model $argv[1]
+    set -l label $argv[2]
+    if darwin_ollama_has_model "$model"
+        echo "Modelo $label ya instalado: $model"
+    else
+        echo "Descargando modelo $label: $model"
+        ollama pull "$model"; or fail "No fue posible descargar el modelo '$model'."
+    end
+end
+
+function darwin_vllm_pid
+    # Print the native vllm-metal PID only if it is alive and matches vllm.
+    test -f "$vllm_pid_file"; or return 1
+    set -l pid (string trim -- (cat "$vllm_pid_file" 2>/dev/null))
+    string match -qr '^[0-9]+$' -- "$pid"; or return 1
+    kill -0 $pid 2>/dev/null; or return 1
+    set -l matching_pids (pgrep -f 'vllm' 2>/dev/null)
+    contains -- "$pid" $matching_pids; or return 1
+    echo $pid
+end
+
+function stop_darwin_vllm
+    set -l pid (darwin_vllm_pid)
+    if test -z "$pid"
+        rm -f -- "$vllm_pid_file"
+        echo "vLLM no está en ejecución."
+        return 0
+    end
+
+    echo "Deteniendo vLLM (PID $pid)..."
+    kill -TERM $pid 2>/dev/null
+    set -l waited 0
+    while kill -0 $pid 2>/dev/null; and test $waited -lt $vllm_stop_grace_seconds
+        sleep 1
+        set waited (math $waited + 1)
+    end
+    if kill -0 $pid 2>/dev/null
+        echo "vLLM no terminó en $vllm_stop_grace_seconds segundos; se fuerza la detención."
+        kill -KILL $pid 2>/dev/null
+    end
+    rm -f -- "$vllm_pid_file"
+    echo "vLLM detenido."
 end
 
 function prepare_embeddings
@@ -282,7 +410,9 @@ function verify_embeddings
         -H "Content-Type: application/json" \
         -d "$embedding_payload" \
         >/dev/null; or begin
-        compose logs --no-color --tail=100 ollama
+        if not is_darwin
+            compose logs --no-color --tail=100 ollama
+        end
         fail "Ollama está activo, pero no pudo generar embeddings con '$model' dentro de 180 segundos."
     end
 
@@ -291,6 +421,16 @@ end
 
 function start_embeddings
     set -l model $argv[1]
+    if is_darwin
+        if test -z "$model"
+            set model (resolve_embedding_model)
+        end
+        ensure_darwin_ollama_running
+        darwin_ollama_ensure_model "$model" "de embeddings"
+        verify_embeddings "$model"
+        return 0
+    end
+
     if test -z "$model"
         set model $default_embedding_model
     end
@@ -303,6 +443,83 @@ function start_embeddings
 end
 
 function start_vllm
+    if is_darwin
+        if not command -sq vllm
+            echo "Error: No se encontró el comando 'vllm'." >&2
+            echo "Instala vllm-metal con Homebrew:" >&2
+            echo "  brew tap vllm-project/vllm-metal https://github.com/vllm-project/vllm-metal" >&2
+            echo "  brew install vllm-project/vllm-metal/vllm-metal" >&2
+            exit 1
+        end
+
+        set -l running (darwin_vllm_pid)
+        if test -n "$running"
+            fail "vLLM ya está en ejecución (PID $running). Detenlo con: ./comandos.fish stop"
+        end
+
+        set -l model "$default_darwin_vllm_model"
+        if set -q LLM_MODEL; and test -n "$LLM_MODEL"
+            set model "$LLM_MODEL"
+        end
+        if set -q VLLM_MODEL; and test -n "$VLLM_MODEL"
+            set model "$VLLM_MODEL"
+        end
+        if test (count $argv) -ge 1; and test -n "$argv[1]"
+            set model "$argv[1]"
+        end
+
+        set -l max_model_len "$default_darwin_vllm_max_model_len"
+        if set -q VLLM_MAX_MODEL_LEN; and test -n "$VLLM_MAX_MODEL_LEN"
+            set max_model_len "$VLLM_MAX_MODEL_LEN"
+        end
+
+        # On macOS, vllm-metal sizes weights plus KV cache against Metal's working set
+        # assuming it runs alone, while native Ollama embeddings share unified memory.
+        set -l gpu_util "$default_darwin_vllm_gpu_memory_utilization"
+        if set -q VLLM_GPU_MEMORY_UTILIZATION; and test -n "$VLLM_GPU_MEMORY_UTILIZATION"
+            set gpu_util "$VLLM_GPU_MEMORY_UTILIZATION"
+        end
+
+        # SMAE is text-only and vllm-metal marks Qwen3.5 multimodal as experimental;
+        # text-only forces the text-only path for every multimodal checkpoint.
+        if not set -q VLLM_METAL_MULTIMODAL_MODE; or test -z "$VLLM_METAL_MULTIMODAL_MODE"
+            set -gx VLLM_METAL_MULTIMODAL_MODE "text-only"
+        end
+
+        ensure_hf_token
+        require_command curl
+
+        set -l embedding_model (resolve_embedding_model)
+        ensure_darwin_ollama_running
+        darwin_ollama_ensure_model "$embedding_model" "de embeddings"
+
+        mkdir -p "$state_dir"; or fail "No fue posible crear $state_dir."
+        rm -f -- "$vllm_pid_file"
+
+        echo "Modelo vLLM (vllm-metal): $model"
+        echo "Iniciando vLLM en segundo plano (log: $vllm_log_file)..."
+        nohup vllm serve "$model" \
+            --host 127.0.0.1 \
+            --port 8000 \
+            --max-model-len "$max_model_len" \
+            --gpu-memory-utilization "$gpu_util" \
+            --max-num-batched-tokens 2048 \
+            > "$vllm_log_file" 2>&1 &
+        set -l pid $last_pid
+        disown $pid 2>/dev/null
+        echo $pid > "$vllm_pid_file"
+
+        wait_for_url vllm http://127.0.0.1:8000/health 900
+        echo "vLLM está disponible en http://127.0.0.1:8000 (PID $pid)"
+
+        persist_llm_model "$model"
+        echo "LLM_MODEL sincronizado en .env.local: $model"
+        echo "Si la web ya estaba ejecutándose, reiníciala para que relea .env.local."
+
+        verify_embeddings "$embedding_model"
+        return 0
+    end
+
     require_docker
     warn_legacy_project
     check_ollama_port
@@ -318,17 +535,7 @@ function start_vllm
 
     set -gx VLLM_MODEL $model
 
-    if not set -q HF_TOKEN; or test -z "$HF_TOKEN"
-        if set -q LLM_BRIDGE_NONINTERACTIVE; and test "$LLM_BRIDGE_NONINTERACTIVE" = "1"
-            # Permite iniciar modelos públicos desde scripts sin esperar stdin.
-            set -gx HF_TOKEN ""
-        else
-            read -P 'HF_TOKEN de Hugging Face: ' -s HF_TOKEN
-            echo
-        end
-    end
-
-    set -gx HF_TOKEN $HF_TOKEN
+    ensure_hf_token
 
     if not set -q VLLM_IMAGE
         set -gx VLLM_IMAGE "vllm/vllm-openai:v0.29.0"
@@ -368,6 +575,10 @@ function start_vllm
 end
 
 function start_ollama
+    if is_darwin
+        fail "En macOS la generación usa vLLM (vllm-metal), no Ollama. Ejecuta: ./comandos.fish vllm"
+    end
+
     require_docker
     warn_legacy_project
     check_ollama_port
@@ -412,6 +623,24 @@ function agents_health_url
     echo "http://$host:$port/health"
 end
 
+function setup_darwin_java
+    if not is_darwin
+        return 0
+    end
+    if set -q JAVA_HOME; and test -n "$JAVA_HOME"
+        return 0
+    end
+    if command -sq brew
+        set -l jdk_prefix (brew --prefix openjdk@25 2>/dev/null)
+        if test -n "$jdk_prefix"; and test -d "$jdk_prefix"
+            set -gx JAVA_HOME "$jdk_prefix"
+            if test -d "$jdk_prefix/bin"
+                set -gx PATH "$jdk_prefix/bin" $PATH
+            end
+        end
+    end
+end
+
 function agents_pid
     # Imprime el PID de los agentes solo si sigue vivo y es realmente el proceso
     # de agentes/pom.xml: un PID reutilizado por otro programa no cuenta.
@@ -419,7 +648,10 @@ function agents_pid
     set -l pid (string trim -- (cat "$agents_pid_file" 2>/dev/null))
     string match -qr '^[0-9]+$' -- "$pid"; or return 1
     kill -0 $pid 2>/dev/null; or return 1
-    if test -r /proc/$pid/cmdline
+    if is_darwin
+        set -l matching_pids (pgrep -f 'agentes/pom.xml' 2>/dev/null)
+        contains -- "$pid" $matching_pids; or return 1
+    else if test -r /proc/$pid/cmdline
         string split0 < /proc/$pid/cmdline | string match -q -- '*agentes/pom.xml*'; or return 1
     end
     echo $pid
@@ -431,6 +663,7 @@ function start_agents
         fail "Los agentes ya están en ejecución (PID $running). Detenlos con: ./comandos.fish agentes-stop"
     end
 
+    setup_darwin_java
     require_command java
     require_command mvn
     require_command curl
@@ -528,6 +761,56 @@ function show_agents_status
 end
 
 function show_status
+    if is_darwin
+        echo "Modo macOS (vllm-metal + Ollama nativo para embeddings)"
+        set -l vpid (darwin_vllm_pid)
+        if test -n "$vpid"
+            if command -sq curl; and curl --connect-timeout 2 --max-time 3 -fsS http://127.0.0.1:8000/health >/dev/null 2>&1
+                echo "vLLM:       en ejecución (PID $vpid, http://127.0.0.1:8000/health OK)"
+            else
+                echo "vLLM:       en ejecución (PID $vpid, http://127.0.0.1:8000/health no responde)"
+            end
+        else if command -sq lsof; and lsof -iTCP:8000 -sTCP:LISTEN -n -P >/dev/null 2>&1
+            echo "vLLM:       en ejecución en el puerto 8000"
+        else if command -sq curl; and curl --connect-timeout 2 --max-time 3 -fsS http://127.0.0.1:8000/health >/dev/null 2>&1
+            echo "vLLM:       en ejecución (http://127.0.0.1:8000/health OK)"
+        else
+            echo "vLLM:       no está en ejecución"
+        end
+
+        if command -sq lsof; and lsof -iTCP:11434 -sTCP:LISTEN -n -P >/dev/null 2>&1
+            if command -sq curl; and curl --connect-timeout 2 --max-time 3 -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1
+                echo "Ollama:     en ejecución en el puerto 11434 (OK)"
+            else
+                echo "Ollama:     en ejecución en el puerto 11434"
+            end
+        else if command -sq curl; and curl --connect-timeout 2 --max-time 3 -fsS http://127.0.0.1:11434/api/tags >/dev/null 2>&1
+            echo "Ollama:     en ejecución (http://127.0.0.1:11434)"
+        else
+            echo "Ollama:     no está en ejecución"
+        end
+        if command -sq brew
+            set -l brew_line (brew services list 2>/dev/null | string match -r '^ollama\b.*')
+            if test -n "$brew_line"
+                echo "Servicio:   $brew_line"
+            end
+        end
+        if command -sq ollama
+            set -l models (ollama list 2>/dev/null)
+            if test (count $models) -gt 0
+                echo
+                printf '%s\n' $models
+            end
+        end
+        echo
+        echo "vLLM:       http://127.0.0.1:8000/health"
+        echo "Ollama:     http://127.0.0.1:11434/api/tags"
+        echo "Embeddings: http://127.0.0.1:11434/api/embed"
+        echo
+        show_agents_status
+        return 0
+    end
+
     require_docker
     warn_legacy_project
     compose ps
@@ -796,6 +1079,11 @@ function load_material
     end
 
     if test (count $argv) -eq 1; and test "$argv[1]" = "--gpu"
+        if is_darwin
+            echo "En macOS el modo --gpu no aplica: Ollama nativo ya usa Metal. Ejecutando la carga normal..."
+            run_material_loader
+            return $status
+        end
         load_material_gpu
         return $status
     end
@@ -804,6 +1092,24 @@ function load_material
 end
 
 function show_help
+    if is_darwin
+        echo "Uso: ./comandos.fish {vllm|embeddings|agentes|agentes-stop|agentes-status|material|status|stop|down} [argumentos]"
+        echo
+        echo "Modo macOS (vllm-metal nativo + Ollama nativo para embeddings vía Homebrew):"
+        echo "  vllm [modelo]        Inicia Ollama nativo para embeddings y vllm-metal en segundo plano (por defecto $default_darwin_vllm_model, sincroniza LLM_MODEL)."
+        echo "  ollama [modelo]      No aplica en macOS para generación; usa './comandos.fish vllm'."
+        echo "  embeddings [modelo]  Inicia Ollama nativo (brew services), descarga y verifica el modelo de embeddings (por defecto $default_embedding_model)."
+        echo "  agentes              Compila e inicia en segundo plano los agentes JADE (usa openjdk@25 de Homebrew si JAVA_HOME no está definida)."
+        echo "  agentes-stop         Detiene los agentes."
+        echo "  agentes-status       Muestra el PID y el estado del gateway de agentes."
+        echo "  material [--gpu]     Carga en el gestor los PDF de material-curso/<unidad>/ y reindexa los que quedaron sin embeddings (requiere npm run dev)."
+        echo "                       En macOS --gpu no aplica (Ollama ya usa Metal) y ejecuta la carga normal."
+        echo "  status               Muestra el estado de vllm-metal, Ollama nativo, sus endpoints y los agentes."
+        echo "  stop                 Detiene los agentes, vllm-metal y el servicio nativo de Ollama (brew services)."
+        echo "  down                 Detiene los agentes, vllm-metal y el servicio nativo de Ollama; los modelos descargados se conservan."
+        return 0
+    end
+
     echo "Uso: ./comandos.fish {vllm|ollama|embeddings|agentes|agentes-stop|agentes-status|material|status|stop|down} [argumentos]"
     echo
     echo "  vllm [modelo]        Inicia vLLM y los embeddings de Ollama en CPU."
@@ -853,12 +1159,28 @@ switch $argv[1]
         show_status
 
     case stop
-        require_docker
-        compose stop vllm ollama
+        if is_darwin
+            stop_agents
+            stop_darwin_vllm
+            require_command brew
+            echo "Deteniendo el servicio nativo de Ollama..."
+            brew services stop ollama; or fail "No fue posible detener Ollama con 'brew services stop ollama'."
+        else
+            require_docker
+            compose stop vllm ollama
+        end
 
     case down
-        require_docker
-        compose down --remove-orphans
+        if is_darwin
+            stop_agents
+            stop_darwin_vllm
+            require_command brew
+            echo "Deteniendo el servicio nativo de Ollama (los modelos descargados se conservan)..."
+            brew services stop ollama; or fail "No fue posible detener Ollama con 'brew services stop ollama'."
+        else
+            require_docker
+            compose down --remove-orphans
+        end
 
     case '*'
         echo "Acción desconocida: $argv[1]" >&2

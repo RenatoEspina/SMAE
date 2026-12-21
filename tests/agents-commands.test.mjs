@@ -41,6 +41,7 @@ const server = createServer((request, response) => {
       SMAE_APP_TOKEN: process.env.SMAE_APP_TOKEN ?? null,
       SMAE_DATA_DIR: process.env.SMAE_DATA_DIR ?? null,
       SMAE_TUTOR_IDENTIFICACION: process.env.SMAE_TUTOR_IDENTIFICACION ?? null,
+      JAVA_HOME: process.env.JAVA_HOME ?? null,
     },
   }));
 });
@@ -117,13 +118,11 @@ test("agentes inicia en segundo plano, rechaza un segundo inicio y agentes-stop 
 
   // The agents receive the manager's vLLM settings and its APP_TOKEN.
   const health = await (await fetch(`http://127.0.0.1:${box.port}/health`)).json();
-  assert.deepEqual(health.env, {
-    LLM_BASE_URL: "http://127.0.0.1:8000",
-    LLM_MODEL: "Qwen/Qwen3.5-0.8B",
-    SMAE_APP_TOKEN: "clave-del-gestor",
-    SMAE_DATA_DIR: null,
-    SMAE_TUTOR_IDENTIFICACION: null,
-  });
+  assert.equal(health.env.LLM_BASE_URL, "http://127.0.0.1:8000");
+  assert.equal(health.env.LLM_MODEL, "Qwen/Qwen3.5-0.8B");
+  assert.equal(health.env.SMAE_APP_TOKEN, "clave-del-gestor");
+  assert.equal(health.env.SMAE_DATA_DIR, null);
+  assert.equal(health.env.SMAE_TUTOR_IDENTIFICACION, null);
 
   const again = box.run("agentes");
   assert.equal(again.status, 1);
@@ -257,4 +256,259 @@ test("help lista las acciones de los agentes", { skip: !hasFish }, async () => {
   for (const action of ["agentes ", "agentes-stop", "agentes-status"]) {
     assert.ok(help.stdout.includes(`  ${action}`), action);
   }
+});
+
+test("Darwin mode starts vllm-metal natively with Ollama embeddings, rejects ollama generation, and avoids Linux-only tools", { skip: !hasFish }, async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "smae-darwin-"));
+  scratchDirs.push(dir);
+  const bin = path.join(dir, "bin");
+  const fakeJdk = path.join(dir, "fake-jdk");
+  const fakeJdkBin = path.join(fakeJdk, "bin");
+  const logFile = path.join(dir, "calls.log");
+  const ollamaReadyFile = path.join(dir, "ollama.ready");
+  const vllmReadyFile = path.join(dir, "vllm.ready");
+  await mkdir(bin);
+  await mkdir(fakeJdkBin, { recursive: true });
+  await mkdir(path.join(dir, "agentes"));
+  await mkdir(path.join(dir, "scripts"));
+  await copyFile(script, path.join(dir, "comandos.fish"));
+  await writeFile(path.join(dir, "agentes", "pom.xml"), "<project />\n");
+  await writeFile(path.join(dir, "fake-agents.mjs"), FAKE_AGENTS);
+  await writeFile(path.join(dir, "scripts", "load-course-material.mjs"), "console.log('material-loader-ok');\n");
+  await writeFile(path.join(fakeJdkBin, "java"), "#!/bin/sh\nexit 0\n");
+  await chmod(path.join(fakeJdkBin, "java"), 0o755);
+
+  const forbidden = ["docker", "nvidia-smi", "systemctl", "ss"];
+  for (const cmd of forbidden) {
+    await writeFile(
+      path.join(bin, cmd),
+      `#!/bin/sh\necho "FORBIDDEN:${cmd} $*" >> "${logFile}"\nexit 99\n`,
+    );
+    await chmod(path.join(bin, cmd), 0o755);
+  }
+
+  const stubs = {
+    uname: "#!/bin/sh\necho Darwin\n",
+    nohup: `#!/bin/sh
+echo "nohup $*" >> "${logFile}"
+exec "$@"
+`,
+    vllm: `#!/bin/sh
+echo "vllm $*" >> "${logFile}"
+echo "VLLM_METAL_MULTIMODAL_MODE=\${VLLM_METAL_MULTIMODAL_MODE:-}" >> "${logFile}"
+touch "${vllmReadyFile}"
+exec "${process.execPath}" -e "setInterval(() => {}, 1000)" vllm serve
+`,
+    brew: `#!/bin/sh
+echo "brew $*" >> "${logFile}"
+if [ "$1" = "--prefix" ] && [ "$2" = "openjdk@25" ]; then
+  echo "${fakeJdk}"
+  exit 0
+fi
+if [ "$1" = "services" ] && [ "$2" = "start" ] && [ "$3" = "ollama" ]; then
+  touch "${ollamaReadyFile}"
+  exit 0
+fi
+if [ "$1" = "services" ] && [ "$2" = "list" ]; then
+  echo "Name   Status  User"
+  echo "ollama started test"
+  exit 0
+fi
+exit 0
+`,
+    ollama: `#!/bin/sh
+echo "ollama $*" >> "${logFile}"
+if [ "$1" = "list" ]; then
+  echo "NAME ID SIZE MODIFIED"
+  exit 0
+fi
+exit 0
+`,
+    lsof: `#!/bin/sh
+echo "lsof $*" >> "${logFile}"
+for arg in "$@"; do
+  case "$arg" in
+    *8000*) [ -f "${vllmReadyFile}" ] && exit 0 || exit 1 ;;
+    *11434*) [ -f "${ollamaReadyFile}" ] && exit 0 || exit 1 ;;
+  esac
+done
+exit 1
+`,
+    pgrep: `#!/bin/sh
+echo "pgrep $*" >> "${logFile}"
+case "$*" in
+  *agentes/pom.xml*)
+    if [ -f "${path.join(dir, ".smae", "agentes.pid")}" ]; then
+      cat "${path.join(dir, ".smae", "agentes.pid")}"
+      exit 0
+    fi
+    ;;
+  *vllm*)
+    if [ -f "${path.join(dir, ".smae", "vllm.pid")}" ]; then
+      cat "${path.join(dir, ".smae", "vllm.pid")}"
+      exit 0
+    fi
+    ;;
+esac
+exit 1
+`,
+    curl: `#!/bin/sh
+echo "curl $*" >> "${logFile}"
+for arg in "$@"; do
+  case "$arg" in
+    *8000/health*)
+      [ -f "${vllmReadyFile}" ] && exit 0
+      exit 7
+      ;;
+    *11434/api/tags*)
+      [ -f "${ollamaReadyFile}" ] && echo '{"models":[]}' && exit 0
+      exit 7
+      ;;
+    *11434/api/embed*)
+      echo '{"embeddings":[[0.1]]}'
+      exit 0
+      ;;
+    *127.0.0.1:*/health*)
+      exec /usr/bin/curl "$@"
+      ;;
+  esac
+done
+exit 0
+`,
+    mvn: `#!/bin/sh
+echo "mvn $*" >> "${logFile}"
+for arg in "$@"; do
+  if [ "$arg" = "exec:java" ]; then
+    exec "${process.execPath}" "${path.join(dir, "fake-agents.mjs")}" agentes/pom.xml
+  fi
+done
+exit 0
+`,
+  };
+  for (const [name, body] of Object.entries(stubs)) {
+    await writeFile(path.join(bin, name), body);
+    await chmod(path.join(bin, name), 0o755);
+  }
+
+  const port = await freePort();
+  const runDarwin = (args, extraEnv = {}) => spawnSync("fish", ["comandos.fish", ...args], {
+    cwd: dir,
+    encoding: "utf8",
+    timeout: 60_000,
+    env: {
+      PATH: `${bin}:${process.env.PATH}`,
+      HOME: dir,
+      SMAE_AGENTS_PORT: String(port),
+      LLM_BRIDGE_NONINTERACTIVE: "1",
+      ...extraEnv,
+    },
+  });
+
+  // 1. ollama generation subcommand fails non-zero and points to ./comandos.fish vllm.
+  const ollamaGen = runDarwin(["ollama"]);
+  assert.notEqual(ollamaGen.status, 0);
+  assert.match(ollamaGen.stderr, /\.\/comandos\.fish vllm/);
+  assert.equal(existsSync(path.join(dir, ".env.local")), false);
+
+  // 2. help describes macOS vllm-metal mode.
+  const help = runDarwin(["help"]);
+  assert.equal(help.status, 0);
+  assert.match(help.stdout, /macOS/);
+  assert.match(help.stdout, /vllm-metal/);
+
+  // 3. vllm starts native Ollama embeddings first, then launches vllm serve with MLX default and utilization 0.6.
+  const vllmStart = runDarwin(["vllm"]);
+  assert.equal(vllmStart.status, 0, vllmStart.stderr || vllmStart.stdout);
+  const vllmPid = Number((await readFile(path.join(dir, ".smae", "vllm.pid"), "utf8")).trim());
+  assert.ok(alive(vllmPid));
+  const envContent = await readFile(path.join(dir, ".env.local"), "utf8");
+  assert.match(envContent, /^LLM_MODEL=mlx-community\/Qwen3\.5-9B-MLX-4bit$/m);
+  assert.doesNotMatch(envContent, /LLM_PROVIDER=ollama/);
+
+  let agentsPid = null;
+  try {
+    // 4. agentes sets JAVA_HOME from brew --prefix openjdk@25 and receives persisted MLX LLM_MODEL.
+    const started = runDarwin(["agentes"], { JAVA_HOME: "" });
+    assert.equal(started.status, 0, started.stderr || started.stdout);
+    agentsPid = Number((await readFile(path.join(dir, ".smae", "agentes.pid"), "utf8")).trim());
+    const health = await (await fetch(`http://127.0.0.1:${port}/health`)).json();
+    assert.equal(health.env.LLM_MODEL, "mlx-community/Qwen3.5-9B-MLX-4bit");
+    assert.equal(health.env.JAVA_HOME, fakeJdk);
+
+    // 5. status reports vLLM, Ollama and agents.
+    const status = runDarwin(["status"]);
+    assert.equal(status.status, 0, status.stderr);
+    assert.match(status.stdout, /Modo macOS/);
+    assert.match(status.stdout, /vLLM:/);
+    assert.match(status.stdout, /Ollama:/);
+    assert.match(status.stdout, new RegExp(`en ejecución \\(PID ${agentsPid}\\)`));
+
+    // 6. material --gpu prints Metal notice and runs normal loader.
+    const mat = runDarwin(["material", "--gpu"]);
+    assert.equal(mat.status, 0, mat.stderr);
+    assert.match(mat.stdout, /Metal/);
+    assert.match(mat.stdout, /material-loader-ok/);
+
+    // 7. stop stops agents, vLLM via pid file, and brew services stop ollama.
+    const stopped = runDarwin(["stop"]);
+    assert.equal(stopped.status, 0, stopped.stderr);
+    assert.ok(await waitForExit(agentsPid));
+    assert.ok(await waitForExit(vllmPid));
+  } finally {
+    if (agentsPid && alive(agentsPid)) process.kill(agentsPid, "SIGKILL");
+    if (alive(vllmPid)) process.kill(vllmPid, "SIGKILL");
+  }
+
+  const log = await readFile(logFile, "utf8");
+  assert.doesNotMatch(log, /FORBIDDEN:/, `Linux-only tool invoked on Darwin:\n${log}`);
+  assert.match(log, /brew services start ollama/);
+  assert.match(log, /ollama pull qwen3-embedding:4b/);
+  assert.match(
+    log,
+    /nohup vllm serve mlx-community\/Qwen3\.5-9B-MLX-4bit --host 127\.0\.0\.1 --port 8000 --max-model-len 8192 --gpu-memory-utilization 0\.6 --max-num-batched-tokens 2048/,
+  );
+  assert.doesNotMatch(log, /--kv-cache-dtype/);
+  assert.doesNotMatch(log, /--compilation-config/);
+  assert.match(log, /brew --prefix openjdk@25/);
+  assert.match(log, /vllm serve mlx-community\/Qwen3\.5-9B-MLX-4bit --host 127\.0\.0\.1 --port 8000 --max-model-len 8192 --gpu-memory-utilization 0\.6 --max-num-batched-tokens 2048/);
+  assert.match(log, /^VLLM_METAL_MULTIMODAL_MODE=text-only$/m);
+  assert.match(log, /pgrep -f vllm/);
+  assert.match(log, /lsof -iTCP:11434/);
+  assert.match(log, /pgrep -f agentes\/pom\.xml/);
+  assert.match(log, /brew services stop ollama/);
+
+  // 8. Respect an explicit user override of VLLM_METAL_MULTIMODAL_MODE.
+  await rm(vllmReadyFile, { force: true });
+  const customStart = runDarwin(["vllm"], { VLLM_METAL_MULTIMODAL_MODE: "auto" });
+  assert.equal(customStart.status, 0, customStart.stderr || customStart.stdout);
+  const customPid = Number((await readFile(path.join(dir, ".smae", "vllm.pid"), "utf8")).trim());
+  try {
+    const updatedLog = await readFile(logFile, "utf8");
+    assert.match(updatedLog, /^VLLM_METAL_MULTIMODAL_MODE=auto$/m);
+  } finally {
+    if (alive(customPid)) process.kill(customPid, "SIGKILL");
+  }
+});
+
+test("Darwin vllm prints brew tap/install hint when vllm command is missing", { skip: !hasFish }, async () => {
+  const dir = await mkdtemp(path.join(tmpdir(), "smae-darwin-novllm-"));
+  scratchDirs.push(dir);
+  const bin = path.join(dir, "bin");
+  await mkdir(bin);
+  await copyFile(script, path.join(dir, "comandos.fish"));
+  await writeFile(path.join(bin, "uname"), "#!/bin/sh\necho Darwin\n");
+  await chmod(path.join(bin, "uname"), 0o755);
+
+  const res = spawnSync("fish", ["comandos.fish", "vllm"], {
+    cwd: dir,
+    encoding: "utf8",
+    timeout: 30_000,
+    env: {
+      PATH: `${bin}:/usr/bin:/bin`,
+      HOME: dir,
+    },
+  });
+  assert.notEqual(res.status, 0);
+  assert.match(res.stderr, /brew tap vllm-project\/vllm-metal https:\/\/github\.com\/vllm-project\/vllm-metal/);
+  assert.match(res.stderr, /brew install vllm-project\/vllm-metal\/vllm-metal/);
 });

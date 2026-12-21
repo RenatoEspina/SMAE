@@ -121,8 +121,8 @@ Los valores por defecto de esta tabla son los del código (`getLlmConfig`, `getE
 | `SMAE_LLM_MAX_TOKENS_RESPUESTA` | Agentes | `512` | Cantidad máxima de tokens en la respuesta generada por el tutor. |
 | `VLLM_IMAGE` | Compose | `vllm/vllm-openai:v0.29.0` | Imagen de contenedor utilizada para vLLM. |
 | `VLLM_MODEL` | Compose, `comandos.fish` | `RedHatAI/Qwen3.5-4B-quantized.w4a16` | Modelo que arranca vLLM (W4A16 `compressed-tensors`; vLLM lo detecta sin `--quantization`). `./comandos.fish vllm [modelo]` lo fija y lo sincroniza en `LLM_MODEL`. |
-| `VLLM_GPU_MEMORY_UTILIZATION` | Compose | `0.90` | Fracción de memoria VRAM reservada para el proceso vLLM. |
-| `VLLM_MAX_MODEL_LEN` | Compose | `8192` | Límite de contexto en tokens admitido por vLLM. |
+| `VLLM_GPU_MEMORY_UTILIZATION` | Compose, `comandos.fish` | `0.90` (Linux) / `0.6` (macOS) | Fracción de memoria reservada para el proceso vLLM (en macOS deja margen en memoria unificada para Ollama nativo). |
+| `VLLM_MAX_MODEL_LEN` | Compose, `comandos.fish` | `8192` | Límite de contexto en tokens admitido por vLLM. |
 | `VLLM_KV_CACHE_DTYPE` | Compose | `fp8` | Tipo de dato del KV cache. `fp8` ocupa la mitad que `auto` (bf16); usa `auto` para desactivar la cuantización del cache. |
 | `VLLM_COMPILATION_CONFIG` | Compose | `{"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_capture_sizes":[1,2,4]}` | JSON de `--compilation-config`. Con `{"cudagraph_mode":"NONE"}` vLLM se comporta como con el antiguo `--enforce-eager` y libera la VRAM de los CUDA graphs cuando falta memoria. |
 | `VLLM_MAX_NUM_SEQS` | Compose | `1` | Concurrencia de secuencias en vLLM (ejecución en serie estricta). |
@@ -342,7 +342,66 @@ Definido en [.github/workflows/ci.yml](../.github/workflows/ci.yml): se ejecuta 
 > **Ejecución de pruebas de Maven en CI:**
 > El flujo de trabajo en [.github/workflows/ci.yml](../.github/workflows/ci.yml) ejecuta **únicamente** la verificación del gestor en Node.js (`npm run verify`). Actualmente **no** instala un JDK ni ejecuta `mvn -f agentes/pom.xml test`. Por consiguiente, la verificación de los agentes JADE debe ejecutarse y comprobarse obligatoriamente en el entorno local antes de proponer cambios al repositorio.
 
-## 10. Referencias
+## 10. Operación en macOS (Apple Silicon por SSH)
+
+En equipos macOS con Apple Silicon, [comandos.fish](../comandos.fish) activa automáticamente el modo Darwin cuando `uname` devuelve `Darwin`. Mantiene exactamente la misma arquitectura que en Linux (`LLM_PROVIDER=vllm` en `http://127.0.0.1:8000` para generación y Ollama en `http://127.0.0.1:11434` para embeddings), pero ejecuta ambos servicios de forma nativa con Metal en lugar de Docker Compose, sin invocar `docker`, `nvidia-smi`, `systemctl`, `ss` ni leer `/proc`.
+
+### Instalación de dependencias con Homebrew
+
+```bash
+brew install node openjdk@25 maven ollama fish tmux
+brew tap vllm-project/vllm-metal https://github.com/vllm-project/vllm-metal
+brew install vllm-project/vllm-metal/vllm-metal
+```
+
+`openjdk@25` es *keg-only* en Homebrew: si `JAVA_HOME` no está definida, `./comandos.fish agentes` la exporta automáticamente desde `brew --prefix openjdk@25` y antepone su directorio `bin` al `PATH`.
+
+### Conexión por SSH y ejecución dentro de `tmux`
+
+- **Desde el terminal kitty:** conéctate con `kitten ssh <usuario>@<ip>` o con `TERM=xterm-256color ssh <usuario>@<ip>`, ya que macOS no incluye por defecto la entrada `terminfo` de kitty.
+- **Sesión persistente:** ejecuta los servicios dentro de `tmux` (`tmux new -s smae`, desconectar con `Ctrl-b d`, reconectar con `tmux attach -t smae`) para que el gestor web y las sesiones operativas no se detengan al cerrar la conexión SSH.
+
+### Modelos MLX y parámetros de memoria
+
+El formato `compressed-tensors` (`RedHatAI/Qwen3.5-4B-quantized.w4a16`) usado en Linux no está documentado para `vllm-metal`, por lo que en macOS se utilizan conversiones en formato MLX:
+
+- **`mlx-community/Qwen3.5-9B-MLX-4bit`:** modelo por defecto en macOS.
+- **`mlx-community/Qwen3.5-4B-MLX-4bit`:** alternativa más liviana para comparar latencia o reducir consumo de memoria (`./comandos.fish vllm mlx-community/Qwen3.5-4B-MLX-4bit`, o mediante `VLLM_MODEL` / `LLM_MODEL`).
+
+Variables específicas de ajuste para `vllm-metal`:
+
+- `VLLM_GPU_MEMORY_UTILIZATION`: valor por defecto `0.6` en macOS. `vllm-metal` dimensiona pesos y KV cache sobre el *working set* de Metal asumiendo uso exclusivo, mientras que Ollama nativo comparte la misma memoria unificada para los embeddings; `0.6` reserva margen operativo para ambos servicios y el sistema.
+- `VLLM_MAX_MODEL_LEN`: valor por defecto `8192`. Las banderas exclusivas de CUDA (`--kv-cache-dtype fp8` y `--compilation-config`) se omiten en macOS.
+- `VLLM_METAL_MULTIMODAL_MODE`: `./comandos.fish vllm` exporta `text-only` por defecto si no viene definida en el entorno, ya que SMAE es solo texto y el soporte multimodal de Qwen3.5 en `vllm-metal` es experimental.
+
+### Secuencia de arranque, carga de material y parada
+
+Dentro de `tmux`, desde la raíz del repositorio (con `.env.local` creado desde `.env.example` y `npm ci` ejecutado):
+
+```bash
+./comandos.fish vllm       # inicia Ollama nativo (brew services) + vllm-metal en segundo plano y sincroniza LLM_MODEL
+./comandos.fish agentes    # compila e inicia los agentes JADE en segundo plano
+npm run dev                # inicia el gestor web en http://127.0.0.1:3000
+./comandos.fish material   # sube los PDF de material-curso/<unidad>/ (copiados aparte por scp/rsync, nunca por git)
+```
+
+- El proceso nativo de `vllm-metal` registra su PID en `.smae/vllm.pid` y su salida en `.smae/vllm.log`. Si `npm run dev` ya estaba en ejecución antes de cambiar `LLM_MODEL`, reinícialo para que relea `.env.local`.
+- `./comandos.fish material --gpu` informa que el modo `--gpu` no aplica en macOS (Ollama nativo ya acelera con Metal) y ejecuta la carga normal.
+- `./comandos.fish ollama` finaliza con error indicando que en macOS la generación usa `./comandos.fish vllm`.
+- `./comandos.fish status` comprueba la salud de `vllm-metal`, de Ollama nativo y de los agentes.
+- `./comandos.fish stop` y `./comandos.fish down` detienen los agentes, terminan `vllm-metal` usando `.smae/vllm.pid` y ejecutan `brew services stop ollama` (conservando los modelos descargados).
+
+### Ver la interfaz web desde el portátil
+
+No expongas el puerto `3000` directamente. Abre un túnel SSH local desde tu portátil hacia el equipo macOS:
+
+```bash
+ssh -L 3000:127.0.0.1:3000 <usuario>@<ip>
+```
+
+Con el túnel activo, abre `http://127.0.0.1:3000` (interfaz estudiantil) o `http://127.0.0.1:3000/admin` en tu navegador local.
+
+## 11. Referencias
 
 - **Control y ejecución:** [comandos.fish](../comandos.fish), [docker-compose.yml](../docker-compose.yml), [build/dev-server-address.ts](../build/dev-server-address.ts), [package.json](../package.json) y [.github/workflows/ci.yml](../.github/workflows/ci.yml).
 - **Módulo de agentes Java:** [agentes/pom.xml](../agentes/pom.xml), [Entorno.java](../agentes/src/main/java/Entorno.java), [RagClient.java](../agentes/src/main/java/Agentes/RagClient.java), [TutoriaServer.java](../agentes/src/main/java/Comportamientos/TutoriaServer.java) y [agentes/README.md](../agentes/README.md).
