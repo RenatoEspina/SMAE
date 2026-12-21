@@ -45,7 +45,7 @@ Test runners:
 | T3 | S5 | Install commands for the user to run on the Mac | parent gives commands; user runs | in progress | |
 | T4 | S6 | Get the code and material onto the Mac | GitHub push (user choice); material by scp | done: material copied; macOS branch pushed | e16f18b |
 | T5 | S7 | First run on the Mac, health check, end-to-end query, latency | user runs, parent guides | in progress: vLLM up; BSD chmod bug being fixed | |
-| T6 | S3, S4 | Ollama lifecycle without `brew services` (works in tmux) | delegated: Antigravity `gemini-4-carbon-high` (medium, user routing rule) | in progress | |
+| T6 | S3, S4 | Ollama lifecycle without `brew services` (works in tmux) | delegated: Antigravity `gemini-4-carbon-high` (medium, user routing rule) | done (10/10 focused, 194/194 suite, Linux diff identical) | 5b5803f |
 
 ## Log
 
@@ -120,3 +120,9 @@ Test runners:
     ```
   - Ollama only started before because the user had already run `brew services start ollama` outside tmux.
   - Decision (parent): on Darwin, `comandos.fish` runs `ollama serve` itself, with a pid file like vLLM, and never calls `brew services`. An Ollama it did not start is reused and left running. T6 opened.
+- **L19, T5 progress (2026-12-21):** after `./comandos.fish agentes` and `npm run dev` on the Mac, the admin panel shows vLLM connected with `mlx-community/Qwen3.5-9B-MLX-4bit`, embeddings `qwen3-embedding:4b` available, JADE agents 3/3 ready, and the course with 6 units, 22 concepts and 0 PDFs. Next: `./comandos.fish material`, then an end-to-end student query and latency. Advisory: the admin panel's command cards still describe Linux containers ("Inicia los contenedores de vLLM y Ollama"), which is inaccurate on macOS.
+- **L20, T6 done (5b5803f):**
+  - The Carbon worker replaced every Darwin `brew services` call. The script now starts `nohup ollama serve` with `.smae/ollama.pid`, and `darwin_ollama_pid` mirrors `darwin_vllm_pid`.
+  - An external Ollama is reused, and `stop`/`down` leave it running with a hint. `status` reports whether Ollama is SMAE-managed or external.
+  - Checks reported: RED reproduced the tmux failure; then focused tests 10/10, `npm run test:node` 194/194, lint 0 errors, typecheck ok, and the Linux differential identical. Parent spot check: `fish -n` ok and focused tests 10/10.
+  - On the Mac, the Ollama already started with `brew services` counts as external, so `stop` leaves it running.
