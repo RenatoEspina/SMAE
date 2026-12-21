@@ -2,7 +2,7 @@
 
 Este documento describe la arquitectura técnica del Sistema Multi-Agente de apoyo Estudiantil (SMAE): componentes, despliegue en contenedores y procesos, contratos de integración HTTP (C1, C2 y C3), la secuencia completa de atención de consultas entre agentes JADE, el control de concurrencia y tiempos de espera, el comportamiento ante fallos y los límites de seguridad del sistema.
 
-Para la correspondencia con el modelo AHA!, consúltese [aha.md](aha.md); para la estructura interna de creencias BDIS y ciclo MAPE-K, véase [bdis-mapek.md](bdis-mapek.md). Para la guía operativa de comandos, puertos y pruebas, véase [operacion.md](../operacion.md). El índice general se encuentra en [README.md](../README.md).
+Los diagramas de comunicación entre módulos y agentes, con los datos de cada mensaje, están reunidos en [diagramas.md](diagramas.md). Para la correspondencia con el modelo AHA!, consúltese [aha.md](aha.md); para la estructura interna de creencias BDIS y ciclo MAPE-K, véase [bdis-mapek.md](bdis-mapek.md). Para la guía operativa de comandos, puertos y pruebas, véase [operacion.md](../operacion.md). El índice general se encuentra en [README.md](../README.md).
 
 ## 1. Contexto del sistema y puertos
 
