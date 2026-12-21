@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { chmod, copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { existsSync, statSync } from "node:fs";
 import { createServer } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -299,6 +299,37 @@ echo "VLLM_METAL_MULTIMODAL_MODE=\${VLLM_METAL_MULTIMODAL_MODE:-}" >> "${logFile
 touch "${vllmReadyFile}"
 exec "${process.execPath}" -e "setInterval(() => {}, 1000)" vllm serve
 `,
+    // BSD-faithful chmod: GNU --reference is unsupported and option parsing
+    // stops at the first operand, so a "--" after the mode is a file name.
+    chmod: `#!/bin/sh
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --reference*) exit 1 ;;
+    --) shift; break ;;
+    -*) shift ;;
+    *) break ;;
+  esac
+done
+mode="$1"
+shift
+for f in "$@"; do
+  if [ "$f" = "--" ]; then
+    echo "chmod: --: No such file or directory" >&2
+    exit 1
+  fi
+done
+exec /usr/bin/chmod "$mode" "$@"
+`,
+    // BSD stat -f '%Lp' prints the octal permission bits; GNU -f means filesystem status.
+    stat: `#!/bin/sh
+if [ "$1" = "-f" ] && [ "$2" = "%Lp" ]; then
+  shift 2
+  [ "$1" = "--" ] && shift
+  exec /usr/bin/stat -c %a "$1"
+fi
+echo "stat: unsupported arguments: $*" >&2
+exit 1
+`,
     brew: `#!/bin/sh
 echo "brew $*" >> "${logFile}"
 if [ "$1" = "--prefix" ] && [ "$2" = "openjdk@25" ]; then
@@ -416,6 +447,10 @@ exit 0
   assert.match(help.stdout, /macOS/);
   assert.match(help.stdout, /vllm-metal/);
 
+  // Fixture: a private .env.local with another key, to prove LLM_MODEL is merged and the mode kept.
+  await writeFile(path.join(dir, ".env.local"), "APP_TOKEN=secret\n");
+  await chmod(path.join(dir, ".env.local"), 0o640);
+
   // 3. vllm starts native Ollama embeddings first, then launches vllm serve with MLX default and utilization 0.6.
   const vllmStart = runDarwin(["vllm"]);
   assert.equal(vllmStart.status, 0, vllmStart.stderr || vllmStart.stdout);
@@ -424,6 +459,9 @@ exit 0
   const envContent = await readFile(path.join(dir, ".env.local"), "utf8");
   assert.match(envContent, /^LLM_MODEL=mlx-community\/Qwen3\.5-9B-MLX-4bit$/m);
   assert.doesNotMatch(envContent, /LLM_PROVIDER=ollama/);
+  assert.match(envContent, /^APP_TOKEN=secret$/m);
+  assert.equal(statSync(path.join(dir, ".env.local")).mode & 0o777, 0o640);
+  assert.equal(existsSync(path.join(dir, ".env.local.tmp")), false);
 
   let agentsPid = null;
   try {

@@ -268,7 +268,7 @@ function persist_llm_model
         if not chmod --reference="$env_file" -- "$temporary" 2>/dev/null
             set -l mode (stat -f '%Lp' -- "$env_file" 2>/dev/null)
             or fail "No fue posible conservar los permisos de .env.local."
-            chmod "$mode" -- "$temporary"; or fail "No fue posible conservar los permisos de .env.local."
+            chmod -- "$mode" "$temporary"; or fail "No fue posible conservar los permisos de .env.local."
         end
     else
         printf 'LLM_MODEL=%s\n' "$model" > "$temporary"; or fail "No fue posible crear .env.local."
