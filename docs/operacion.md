@@ -120,7 +120,7 @@ Los valores por defecto de esta tabla son los del código (`getLlmConfig`, `getE
 | `SMAE_MAX_HISTORIAL` | Agentes | `8` | Límite acotado de interacciones retenidas en las creencias BDIS. |
 | `SMAE_LLM_MAX_TOKENS_RESPUESTA` | Agentes | `512` | Cantidad máxima de tokens en la respuesta generada por el tutor. |
 | `VLLM_IMAGE` | Compose | `vllm/vllm-openai:v0.29.0` | Imagen de contenedor utilizada para vLLM. |
-| `VLLM_MODEL` | Compose, `comandos.fish` | `RedHatAI/Qwen3.5-4B-quantized.w4a16` | Modelo que arranca vLLM (W4A16 `compressed-tensors`; vLLM lo detecta sin `--quantization`). `./comandos.fish vllm [modelo]` lo fija y lo sincroniza en `LLM_MODEL`. |
+| `VLLM_MODEL` | Compose, `comandos.fish` | `RedHatAI/Qwen3.5-4B-quantized.w4a16` (Linux); `mlx-community/Qwen3.5-9B-MLX-4bit` (macOS) | Modelo que arranca vLLM (W4A16 `compressed-tensors`; vLLM lo detecta sin `--quantization`). `./comandos.fish vllm [modelo]` lo fija y lo sincroniza en `LLM_MODEL`. |
 | `VLLM_GPU_MEMORY_UTILIZATION` | Compose, `comandos.fish` | `0.90` (Linux) / `0.6` (macOS) | Fracción de memoria reservada para el proceso vLLM (en macOS deja margen en memoria unificada para Ollama nativo). |
 | `VLLM_MAX_MODEL_LEN` | Compose, `comandos.fish` | `8192` | Límite de contexto en tokens admitido por vLLM. |
 | `VLLM_KV_CACHE_DTYPE` | Compose | `fp8` | Tipo de dato del KV cache. `fp8` ocupa la mitad que `auto` (bf16); usa `auto` para desactivar la cuantización del cache. |
@@ -370,6 +370,8 @@ El formato `compressed-tensors` (`RedHatAI/Qwen3.5-4B-quantized.w4a16`) usado en
 
 Variables específicas de ajuste para `vllm-metal`:
 
+- `LLM_MODEL`: en macOS es la variable de entorno al momento de ejecutar `./comandos.fish vllm`. El valor que ya esté en `.env.local` no se lee en ese comando y se sobrescribe con el modelo que realmente se inició.
+- Servidor: `./comandos.fish vllm` inicia `vllm serve` con `--default-chat-template-kwargs '{"enable_thinking":false}'` (igual que Linux), de modo que Qwen3.5 no emite razonamiento oculto.
 - `VLLM_GPU_MEMORY_UTILIZATION`: valor por defecto `0.6` en macOS. `vllm-metal` dimensiona pesos y KV cache sobre el *working set* de Metal asumiendo uso exclusivo, mientras que Ollama nativo comparte la misma memoria unificada para los embeddings; `0.6` reserva margen operativo para ambos servicios y el sistema.
 - `VLLM_MAX_MODEL_LEN`: valor por defecto `8192`. Las banderas exclusivas de CUDA (`--kv-cache-dtype fp8` y `--compilation-config`) se omiten en macOS.
 - `VLLM_METAL_MULTIMODAL_MODE`: `./comandos.fish vllm` exporta `text-only` por defecto si no viene definida en el entorno, ya que SMAE es solo texto y el soporte multimodal de Qwen3.5 en `vllm-metal` es experimental.

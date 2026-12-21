@@ -81,7 +81,7 @@ vLLM sirve el modelo generativo con una API compatible con OpenAI (`/v1/chat/com
 **Runtime en macOS (`vllm-metal`):**
 
 - En Apple Silicon, Docker no expone la GPU, por lo que la generación corre de forma nativa mediante **`vllm-metal` v0.35.0** (backend MLX, instalado con Homebrew desde `vllm-project/vllm-metal`).
-- Expone el mismo servidor OpenAI-compatible en `http://127.0.0.1:8000` y respeta `chat_template_kwargs: {"enable_thinking": false}`, por lo que ni el gestor (`LLM_PROVIDER=vllm`) ni los agentes Java requieren cambios.
+- Expone el mismo servidor OpenAI-compatible en `http://127.0.0.1:8000` y el lanzador lo inicia con `--default-chat-template-kwargs '{"enable_thinking":false}'` (igual que en Linux con `docker-compose.yml`); por eso el gestor (`LLM_PROVIDER=vllm`), que no envía `chat_template_kwargs` por petición, y los agentes Java no requieren cambios.
 - Como el formato `compressed-tensors` no está documentado para `vllm-metal`, en macOS se sirven modelos en formato MLX (`mlx-community/Qwen3.5-9B-MLX-4bit` por defecto o `mlx-community/Qwen3.5-4B-MLX-4bit`), con `--gpu-memory-utilization 0.6` y `VLLM_METAL_MULTIMODAL_MODE=text-only` por defecto (SMAE es solo texto y el modo multimodal de Qwen3.5 en `vllm-metal` es experimental) para compartir memoria unificada con Ollama nativo (`qwen3-embedding:4b`). Ver [operacion.md](../operacion.md#10-operación-en-macos-apple-silicon-por-ssh).
 
 **Por qué vLLM:**

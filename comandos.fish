@@ -338,7 +338,7 @@ function darwin_vllm_pid
     set -l pid (string trim -- (cat "$vllm_pid_file" 2>/dev/null))
     string match -qr '^[0-9]+$' -- "$pid"; or return 1
     kill -0 $pid 2>/dev/null; or return 1
-    set -l matching_pids (pgrep -f 'vllm' 2>/dev/null)
+    set -l matching_pids (pgrep -f 'vllm serve' 2>/dev/null)
     contains -- "$pid" $matching_pids; or return 1
     echo $pid
 end
@@ -504,7 +504,8 @@ function start_vllm
             --max-model-len "$max_model_len" \
             --gpu-memory-utilization "$gpu_util" \
             --max-num-batched-tokens 2048 \
-            > "$vllm_log_file" 2>&1 &
+            --default-chat-template-kwargs '{"enable_thinking":false}' \
+            < /dev/null > "$vllm_log_file" 2>&1 &
         set -l pid $last_pid
         disown $pid 2>/dev/null
         echo $pid > "$vllm_pid_file"
@@ -693,7 +694,11 @@ function start_agents
     mkdir -p "$state_dir"; or fail "No fue posible crear $state_dir."
     rm -f -- "$agents_pid_file"
     echo "Iniciando los agentes (log: $agents_log_file)..."
-    nohup mvn -q -f agentes/pom.xml exec:java > "$agents_log_file" 2>&1 &
+    if is_darwin
+        nohup mvn -q -f agentes/pom.xml exec:java < /dev/null > "$agents_log_file" 2>&1 &
+    else
+        nohup mvn -q -f agentes/pom.xml exec:java > "$agents_log_file" 2>&1 &
+    end
     set -l pid $last_pid
     disown $pid 2>/dev/null
     echo $pid > "$agents_pid_file"

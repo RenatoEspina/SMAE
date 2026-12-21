@@ -465,14 +465,14 @@ exit 0
   assert.match(log, /ollama pull qwen3-embedding:4b/);
   assert.match(
     log,
-    /nohup vllm serve mlx-community\/Qwen3\.5-9B-MLX-4bit --host 127\.0\.0\.1 --port 8000 --max-model-len 8192 --gpu-memory-utilization 0\.6 --max-num-batched-tokens 2048/,
+    /nohup vllm serve mlx-community\/Qwen3\.5-9B-MLX-4bit --host 127\.0\.0\.1 --port 8000 --max-model-len 8192 --gpu-memory-utilization 0\.6 --max-num-batched-tokens 2048 --default-chat-template-kwargs \{"enable_thinking":false\}/,
   );
   assert.doesNotMatch(log, /--kv-cache-dtype/);
   assert.doesNotMatch(log, /--compilation-config/);
   assert.match(log, /brew --prefix openjdk@25/);
   assert.match(log, /vllm serve mlx-community\/Qwen3\.5-9B-MLX-4bit --host 127\.0\.0\.1 --port 8000 --max-model-len 8192 --gpu-memory-utilization 0\.6 --max-num-batched-tokens 2048/);
   assert.match(log, /^VLLM_METAL_MULTIMODAL_MODE=text-only$/m);
-  assert.match(log, /pgrep -f vllm/);
+  assert.match(log, /pgrep -f vllm serve/);
   assert.match(log, /lsof -iTCP:11434/);
   assert.match(log, /pgrep -f agentes\/pom\.xml/);
   assert.match(log, /brew services stop ollama/);
