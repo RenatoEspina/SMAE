@@ -126,3 +126,13 @@ Test runners:
   - An external Ollama is reused, and `stop`/`down` leave it running with a hint. `status` reports whether Ollama is SMAE-managed or external.
   - Checks reported: RED reproduced the tmux failure; then focused tests 10/10, `npm run test:node` 194/194, lint 0 errors, typecheck ok, and the Linux differential identical. Parent spot check: `fish -n` ok and focused tests 10/10.
   - On the Mac, the Ollama already started with `brew services` counts as external, so `stop` leaves it running.
+- **L21, T5 material loaded (2026-12-21):** after `git pull`, `./comandos.fish material` on the Mac printed `Resumen: 16 cargados, 0 reindexados, 0 omitidos, 0 fallidos.` The admin panel shows 16 PDFs across the 6 units. The dev log has harmless pdf.js font warnings (`Required "glyf" table is not found`, `TT: undefined function: 21`) and the React dev-mode `eval()` notice. The `POST /api/admin/documents` calls took 0.9–12.2 s each. Next: an end-to-end student query, and its latency read from the `POST /api/student/consulta` line of the dev log.
+- **L22, T5 end-to-end student queries on the Mac (9B, 2026-12-21):**
+  - Four queries from a new student, each followed by `POST /api/student/consulta 200` in 21.7 s, 20.2 s, 20.6 s and 23.5 s. `POST /api/rag/search` took 143–700 ms.
+  - Bytecode question and `main` question: correct answers on topic "Plataforma Java, bytecode y main". It was marked Estudiado, and "Tipos, operadores, control de flujo y consola" became Recomendado (AHA! rule OK).
+  - Singleton (blocked): answered, warned to review encapsulation and OO perspectives first, not marked studied. This matches `aha.md:181`.
+  - Findings, not caused by the port; the same logic runs on Linux:
+    - "¿Cuál es la diferencia entre una clase y un objeto?" was classified as "Diagrama UML de clases, objetos, composición y agregación" (unit 3). That is likely a unique lexical winner in `lexica-primero`, because both words appear in the label.
+    - Tutor wording leaks internal state: it narrates in the third person ("Como el estudiante no tiene conocimientos previos…"), cites "tu modelo indica que aún no dominas…", and on the clase/objeto query wrongly claims "Como ya conoces los conceptos de clase y objeto".
+  - The dev log shows a public quick tunnel opened by the dev process ("Tunnel still open, expires in 50m").
+  - Next: latency with `mlx-community/Qwen3.5-4B-MLX-4bit` (S7), then the user decides whether to open a separate feature for the classification and wording findings.
