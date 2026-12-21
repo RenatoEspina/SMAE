@@ -40,9 +40,9 @@ Test runners:
 | ID | Specs | Unit | Route | Status | Commit |
 |---|---|---|---|---|---|
 | T1 | S1–S4 | macOS mode with vLLM for macOS, plus docs and tests | delegated: Antigravity `gemini-4-neon-high` | done (193/193 tests, Linux diff identical) | a582e59 |
-| T2 | S1–S4 | Cross-family audit of T1 | delegated: Opus subagent | pending | |
+| T2 | S1–S4 | Cross-family audit of T1, then one correction batch | delegated: Opus audit; Sonnet fixer | done (blocker fixed, 9/9 focused tests, Linux diff identical) | e16f18b |
 | T3 | S5 | Install commands for the user to run on the Mac | parent gives commands; user runs | in progress | |
-| T4 | S6 | Get the code and material onto the Mac | waiting on the user's choice: push or rsync | in progress: chain pushed; macOS branch after T1+T2 | |
+| T4 | S6 | Get the code and material onto the Mac | GitHub push (user choice); material by scp | done: material copied; macOS branch pushed | e16f18b |
 | T5 | S7 | First run on the Mac, health check, end-to-end query, latency | user runs, parent guides | pending | |
 
 ## Log
@@ -73,3 +73,25 @@ Test runners:
   - `comandos.fish` Darwin mode: native vllm-metal with the default MLX 9B, util 0.6, text-only mode, and Ollama for embeddings.
   - Tests: 193/193 pass; typecheck and lint clean; the Linux differential is identical.
   - Next step: T2, an Opus audit.
+- **L13, next steps before compaction:**
+  - T2 Opus audit running (read-only).
+  - Then fix any blockers.
+  - Then push `feat/smae-macos-ollama`.
+  - Mac setup: `git fetch`, `git switch feat/smae-macos-ollama`, `npm install`, and `.env.local` (APP_TOKEN, SMAE_SESSION_SECRET), written by the user.
+  - Start in `tmux`: `./comandos.fish vllm`, then `agentes`, then `npm run dev`, then `material`.
+  - Laptop: `ssh -L 3000:127.0.0.1:3000`.
+  - Already on the Mac: material copied, repo cloned (main), `vllm --version` 0.35.0+cpu.
+- **L14, T2 audit result (Opus, read-only):**
+  - Verdicts: S2 met; S1, S3 and S4 partly met because of one blocker.
+  - Blocker: the Darwin `vllm serve` call lacked `--default-chat-template-kwargs '{"enable_thinking":false}'`. The manager's chat client sends no `chat_template_kwargs`, so on the Mac Qwen3.5 would reason and eat `max_tokens`. `docs/arquitectura/stack.md:84` claimed no changes were needed.
+  - Linux differential feae63a vs a582e59 over 16 subcommands: identical stdout, stderr, exit codes and `.env.local` content/mode.
+  - Advisories applied with the fix: `pgrep -f 'vllm serve'`, `< /dev/null` on Darwin `nohup` launches, macOS default in the `VLLM_MODEL` docs row, `LLM_MODEL` env-var note.
+  - Advisories left open: engine-core child may survive the 15 s SIGKILL fallback; `JAVA_HOME` uses the brew prefix, not the JDK home; `--max-num-batched-tokens 2048` below `--max-model-len 8192` (raise to 8192 if startup rejects it); Darwin test gaps (model precedence, util override, `down`, `embeddings`, vLLM dying before health, PID reuse).
+  - Correction batch delegated to a Sonnet writer.
+- **L15, T2 correction batch done (e16f18b):**
+  - RED: the Darwin test failed on the `vllm serve` argv without the flag; GREEN after the fix.
+  - Checks: `fish -n` ok; `npm run test:node` 193/193; focused test 9/9; Linux differential of `help` and `agentes-status` against 08a16da identical.
+  - Bounded recheck of the blocker by the parent: the flag is at `comandos.fish:507` and asserted in the Darwin test; `stack.md:84` reworded.
+  - Native assess over feae63a..e16f18b: risk medium, `review_due` false (`under_budget`).
+  - `< /dev/null` is not covered by a test (the `nohup` stub logs argv only).
+  - Next: push `feat/smae-macos-ollama`, then T5 on the Mac. During T5, check that `./comandos.fish status` finds vLLM, which confirms the `pgrep -f 'vllm serve'` pattern matches the real process.
