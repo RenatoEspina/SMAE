@@ -32,7 +32,7 @@ npm run dev                # gestor en http://127.0.0.1:3000
 
 > [!NOTE]
 > **Conflicto de puerto en Ollama (puerto 11434):**
-> Si el sistema host ya ejecuta un servicio Ollama (por ejemplo, el servicio systemd `ollama.service`), este mantiene ocupado `127.0.0.1:11434`, impidiendo que el contenedor Ollama de Docker compose pueda enlazar el puerto. `./comandos.fish` (`vllm`, `ollama` y `embeddings`) detecta esta colisión y se detiene con error. La solución consiste en detener el servicio host con `sudo systemctl stop ollama` o liberar el puerto 11434 de otra manera antes de ejecutar `./comandos.fish`.
+> En Linux, si el sistema host ya ejecuta un servicio Ollama (por ejemplo, el servicio systemd `ollama.service`), este mantiene ocupado `127.0.0.1:11434`, impidiendo que el contenedor Ollama de Docker Compose pueda enlazar el puerto. `./comandos.fish` (`vllm`, `ollama` y `embeddings`) detecta esta colisión y se detiene con error; detén el servicio host con `sudo systemctl stop ollama` o libera el puerto 11434 antes de ejecutar `./comandos.fish`. En macOS, en cambio, el script lanza `ollama serve` directamente en segundo plano (por lo que funciona dentro de `tmux` por SSH sin depender de `brew services`), y si ya responde una instancia externa en `127.0.0.1:11434` (por ejemplo, iniciada fuera de `tmux` con `brew services start ollama`), la reutiliza y la deja en ejecución al ejecutar `./comandos.fish stop`.
 
 Abre `http://127.0.0.1:3000` para ingresar al chat estudiantil iniciando sesión con un RUT de prueba (por ejemplo `11.111.111-1`), o abre `http://127.0.0.1:3000/admin` y `http://127.0.0.1:3000/admin/estudiantes` para administrar el modelo, los agentes, los estudiantes y los PDF de cada parte del curso.
 
@@ -175,7 +175,7 @@ EMBEDDING_MODEL=qwen3-embedding:4b
 | `agentes-status` | Muestra el PID y el cuerpo de `GET /health`; sale con código 1 si el gateway no responde. |
 | `material [--gpu]` | Sube a `POST /api/admin/documents` los PDF de `material-curso/<unidad>/` con su `partId`, omite los ya cargados con el mismo nombre y unidad, y reindexa los que quedaron sin embeddings. Usa `APP_TOKEN` del entorno o de `.env.local` sin imprimirlo. Con `--gpu`, calcula los embeddings con Ollama en la GPU mientras vLLM está detenido. |
 | `status` | Muestra los contenedores, sus endpoints y el estado de los agentes. |
-| `stop` / `down` | Detienen o eliminan los contenedores de vLLM y Ollama; `down` conserva los modelos descargados. |
+| `stop` / `down` | En Linux detienen o eliminan los contenedores de vLLM y Ollama; en macOS detienen los agentes, `vllm-metal` y el `ollama serve` iniciado por SMAE (dejando en ejecución cualquier Ollama externo). `down` conserva los modelos descargados. |
 
 La referencia completa de acciones, efectos y códigos de salida (incluidos `ollama` y `embeddings`) está en [`docs/operacion.md`](docs/operacion.md) (sección 3).
 

@@ -381,17 +381,19 @@ Variables específicas de ajuste para `vllm-metal`:
 Dentro de `tmux`, desde la raíz del repositorio (con `.env.local` creado desde `.env.example` y `npm ci` ejecutado):
 
 ```bash
-./comandos.fish vllm       # inicia Ollama nativo (brew services) + vllm-metal en segundo plano y sincroniza LLM_MODEL
+./comandos.fish vllm       # inicia o reutiliza Ollama nativo (ollama serve) + vllm-metal en segundo plano y sincroniza LLM_MODEL
 ./comandos.fish agentes    # compila e inicia los agentes JADE en segundo plano
 npm run dev                # inicia el gestor web en http://127.0.0.1:3000
 ./comandos.fish material   # sube los PDF de material-curso/<unidad>/ (copiados aparte por scp/rsync, nunca por git)
 ```
 
+- `comandos.fish` (`vllm` y `embeddings`) inicia `ollama serve` directamente en segundo plano (PID en `.smae/ollama.pid` y registro en `.smae/ollama.log`) sin invocar `brew services`, por lo que todo el flujo funciona dentro de `tmux` por SSH (donde `brew services` rechaza ejecutarse).
+- Si Ollama ya responde en `http://127.0.0.1:11434/api/tags` (por ejemplo, porque se inició fuera de `tmux` con `brew services start ollama`), el script reutiliza esa instancia sin escribir `.smae/ollama.pid`, y `./comandos.fish stop` (o `down`) la deja en ejecución indicando cómo detenerla fuera de `tmux`.
 - El proceso nativo de `vllm-metal` registra su PID en `.smae/vllm.pid` y su salida en `.smae/vllm.log`. Si `npm run dev` ya estaba en ejecución antes de cambiar `LLM_MODEL`, reinícialo para que relea `.env.local`.
 - `./comandos.fish material --gpu` informa que el modo `--gpu` no aplica en macOS (Ollama nativo ya acelera con Metal) y ejecuta la carga normal.
 - `./comandos.fish ollama` finaliza con error indicando que en macOS la generación usa `./comandos.fish vllm`.
-- `./comandos.fish status` comprueba la salud de `vllm-metal`, de Ollama nativo y de los agentes.
-- `./comandos.fish stop` y `./comandos.fish down` detienen los agentes, terminan `vllm-metal` usando `.smae/vllm.pid` y ejecutan `brew services stop ollama` (conservando los modelos descargados).
+- `./comandos.fish status` comprueba la salud de `vllm-metal`, de Ollama nativo (distinguiendo si es administrado por SMAE con su PID o externo) y de los agentes.
+- `./comandos.fish stop` y `./comandos.fish down` detienen los agentes, terminan `vllm-metal` usando `.smae/vllm.pid` y detienen únicamente el `ollama serve` iniciado por SMAE mediante `.smae/ollama.pid` (conservando los modelos descargados y dejando activo cualquier Ollama externo).
 
 ### Ver la interfaz web desde el portátil
 

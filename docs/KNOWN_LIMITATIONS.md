@@ -40,10 +40,11 @@ Los agentes dependen además de rasgos propios de vLLM. `LlmClient` (`agentes/sr
 
 `docker-compose.yml` contiene parámetros deliberadamente ajustados al entorno de investigación en Linux (NVIDIA CUDA), incluyendo límites de VRAM, CPU (`cpuset`) y runtime NVIDIA.
 
-En macOS (Apple Silicon), la generación utiliza `vllm-metal` (backend MLX) en lugar de Docker con CUDA, con dos limitaciones conocidas del ecosistema `vllm-metal`:
+En macOS (Apple Silicon), la generación utiliza `vllm-metal` (backend MLX) en lugar de Docker con CUDA, con las siguientes consideraciones operativas y limitaciones conocidas del ecosistema `vllm-metal`:
 
 - El checkpoint `compressed-tensors` usado en Linux (`RedHatAI/Qwen3.5-4B-quantized.w4a16`) no está documentado para `vllm-metal`, por lo que el despliegue en macOS utiliza conversiones en formato MLX (`mlx-community/Qwen3.5-9B-MLX-4bit` por defecto o `mlx-community/Qwen3.5-4B-MLX-4bit`).
 - Partes de `vllm-metal` siguen marcadas como experimentales (entre ellas *prefix caching*, soporte multimodal y *pooling* para embeddings). Por ello, `./comandos.fish vllm` exporta `VLLM_METAL_MULTIMODAL_MODE=text-only` por defecto en macOS (salvo que el usuario ya la haya definido), los embeddings continúan servidos por Ollama nativo (`qwen3-embedding:4b`) y el rendimiento de CAG con caché de prefijos en macOS depende del estado de esa funcionalidad en `vllm-metal`.
+- `brew services` rechaza ejecutarse dentro de `tmux` en macOS, por lo que `comandos.fish` inicia y detiene `ollama serve` por su cuenta mediante `.smae/ollama.pid` para operar dentro de `tmux` por SSH; si Ollama ya estaba activo fuera de SMAE (por ejemplo, iniciado fuera de `tmux` con `brew services start ollama`), el script lo reutiliza y `stop` / `down` lo dejan en ejecución.
 
 La generalización y optimización para otro hardware se pospone hasta que la arquitectura funcional esté estabilizada.
 
