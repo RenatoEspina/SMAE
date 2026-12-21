@@ -61,23 +61,26 @@ Este documento resume cada estrategia que aplica SMAE: qué es, por qué se usa 
 ## 4. Identificación del concepto: léxica primero, luego LLM
 
 - **Qué es:** el tutor decide cuál de los 22 conceptos del curso trata la pregunta. `SMAE_TUTOR_IDENTIFICACION` elige el modo: `lexica-primero` (por defecto) o `llm`.
-  - **Léxica:** `identificarLexico` compara las palabras de la pregunta (sin tildes, con plural simple, de 4 caracteres o más) con el id de cada concepto (peso 2) y su nombre (peso 1). Si hay un ganador único, el tutor no llama al LLM en analyze ni en plan.
-  - **Con LLM:** si hay empate o ninguna coincidencia, o en modo `llm`, el LLM propone `IDENTIFICAR_CONCEPTO|<id>`. `decidirConcepto` solo acepta ids del dominio. Si no es válido, usa la coincidencia léxica; si tampoco hay, la consulta queda sin concepto.
+  - **Léxica:** `identificarLexico` compara las palabras de la pregunta (sin tildes, con plural simple, de 4 caracteres o más) con el id de cada concepto (peso 2) y su nombre (peso 1). Si hay un ganador único y ese concepto es `bueno` o `neutral` para el estudiante, el tutor no llama al LLM en analyze ni en plan.
+  - **Confirmación de coincidencia léxica `malo`:** si el ganador léxico es `malo`, el tutor no bloquea de inmediato; ejecuta analyze y plan con el LLM (`IDENTIFICAR_CONCEPTO`) para confirmar el tema y evitar falsos bloqueos. Prevalece el id válido del LLM; si el LLM no está disponible o no devuelve un id válido del dominio, se conserva la coincidencia léxica.
+  - **Con LLM:** si hay empate o ninguna coincidencia, si la coincidencia léxica es `malo`, o en modo `llm`, el LLM propone `IDENTIFICAR_CONCEPTO|<id>`. `decidirConcepto` solo acepta ids del dominio. Si no es válido, usa la coincidencia léxica; si tampoco hay, la consulta queda sin concepto.
+  - **Bloqueo estricto:** si el concepto confirmado resulta `malo`, el tutor no ejecuta RAG ni invoca al LLM de respuesta; entrega una redirección determinista con los prerrequisitos faltantes (`sources` vacío y `ragUsed: false`).
 - **Llamadas al LLM por consulta:**
 
   | Caso | Llamadas | Cuáles |
   |---|---|---|
-  | `lexica-primero` con coincidencia léxica | 3 | Respuesta del tutor, más analyze y plan del orientador |
-  | `lexica-primero` sin coincidencia | 5 | Analyze, plan y respuesta del tutor, más analyze y plan del orientador |
-  | Modo `llm` | 5 | Las mismas cinco |
+  | `lexica-primero` con coincidencia léxica `bueno` o `neutral` | 3 | Respuesta del tutor, más analyze y plan del orientador |
+  | Consulta bloqueada (`malo`, en `lexica-primero` o en modo `llm`) | 4 | Analyze y plan del tutor (confirmación/identificación, sin respuesta LLM ni RAG), más analyze y plan del orientador |
+  | `lexica-primero` con coincidencia léxica `malo` corregida por el LLM a `bueno` o `neutral` | 5 | Analyze, plan y respuesta del tutor, más analyze y plan del orientador |
+  | `lexica-primero` sin coincidencia (no bloqueada) o modo `llm` (no bloqueada) | 5 | Analyze, plan y respuesta del tutor, más analyze y plan del orientador |
 
   El registro del modelo-estudiante no llama al LLM (ver la [sección 6](#6-regla-determinista-de-registro-aha)).
-- **Por qué:** reducir las llamadas al LLM por consulta ([odd/tasks/smae-persistence-login-chat.md](../../odd/tasks/smae-persistence-login-chat.md)).
+- **Por qué:** reducir las llamadas al LLM por consulta ([odd/tasks/smae-persistence-login-chat.md](../../odd/tasks/smae-persistence-login-chat.md)) y confirmar los posibles bloqueos antes de rechazar una pregunta.
 - **Dónde:**
-  - `monitor`, `analyze` y `plan` de [TutoriaServer.java](../../agentes/src/main/java/Comportamientos/TutoriaServer.java).
+  - `monitor`, `analyze`, `plan` y `execute` de [TutoriaServer.java](../../agentes/src/main/java/Comportamientos/TutoriaServer.java).
   - `identificarLexico` y `decidirConcepto` en [AlineacionBdis.java](../../agentes/src/main/java/Aha/AlineacionBdis.java).
   - El modo por defecto está en [ContextoAgentes.java](../../agentes/src/main/java/Agentes/ContextoAgentes.java).
-  - [TutorIdentificacionTest.java](../../agentes/src/test/java/TutorIdentificacionTest.java) comprueba los conteos.
+  - [TutorIdentificacionTest.java](../../agentes/src/test/java/TutorIdentificacionTest.java) y [TutorBloqueoEstrictoTest.java](../../agentes/src/test/java/TutorBloqueoEstrictoTest.java) comprueban los conteos y el bloqueo.
 - **Detalle:** [bdis-mapek.md](bdis-mapek.md).
 
 ## 5. Adaptación AHA!: clases de enlace, `requiere` y `genera`
@@ -131,7 +134,7 @@ Este documento resume cada estrategia que aplica SMAE: qué es, por qué se usa 
   | `tutor` | `IDENTIFICAR_CONCEPTO\|id` | El id pertenece al dominio | Identificación léxica; si no hay coincidencia, la consulta queda sin concepto |
   | `modelo-estudiante` | — (no usa LLM) | — | Ver la [sección 6](#6-regla-determinista-de-registro-aha) |
 
-  Si el LLM no responde, el tutor entrega una respuesta determinista con la guía resuelta del concepto (`respuestaDeterminista`).
+  Si el concepto identificado es `malo`, el tutor no llama a RAG ni al LLM de respuesta y devuelve una redirección determinista hacia los prerrequisitos faltantes. Si el concepto no es `malo` y el LLM no responde, entrega una respuesta determinista con la guía resuelta del concepto (`respuestaDeterminista`).
 - **Por qué:** mantiene la estructura BDIS + MAPE-K de "Parte 5" y garantiza que ninguna decisión del LLM rompa las reglas de AHA!: el LLM propone y la validación decide.
 - **Dónde:**
   - [MapekCyclicBehaviour.java](../../agentes/src/main/java/Comportamientos/MapekCyclicBehaviour.java).

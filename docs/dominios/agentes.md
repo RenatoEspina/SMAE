@@ -145,12 +145,12 @@ flowchart TD
 ### 3. `AgenteTutor`
 - **Nombre local y servicio DF**: Nombre local `"tutor"`. Se registra en el DF con tipo `"dominio"` y nombre `"SMAE-apoyo-estudiantil"`.
 - **Comportamientos**:
-  - `TutoriaServer` (cíclico MAPE-K).
+  - `TutoriaServer` (cíclico MAPE-K). En modo `lexica-primero`, una coincidencia léxica `bueno` o `neutral` omite Analyze y Plan en el LLM; si la coincidencia léxica es `malo`, el tutor la confirma primero con el LLM (`IDENTIFICAR_CONCEPTO`, conservando la coincidencia léxica si el LLM falla o no devuelve un id válido). Si el concepto confirmado es `malo`, aplica bloqueo estricto: omite RAG y `answerLlm` y entrega una redirección determinista con los prerrequisitos faltantes (`sources: []`, `ragUsed: false`), regla que también rige cuando el LLM no está disponible (`respuestaDeterminista`).
 - **Skills**: `IDENTIFICAR_CONCEPTO|<id>`.
 - **Performativas ACL**:
   - Recibe: `REQUEST` (datos de la consulta, modelo de usuario, workspace y documentos).
-  - Envía: `INFORM` (respuesta generada o determinista, fuentes RAG y traza), `FAILURE`.
-- **LLM**: 1 llamada (la respuesta) si la identificación léxica encuentra un único concepto en modo `lexica-primero`; 3 en otro caso (Analyze, Plan y respuesta).
+  - Envía: `INFORM` (respuesta generada, determinista o redirección por bloqueo, fuentes RAG y traza), `FAILURE`.
+- **LLM**: 1 llamada (la respuesta) si la identificación léxica encuentra un único concepto `bueno` o `neutral` en modo `lexica-primero`; 2 llamadas (Analyze y Plan, sin respuesta) si el concepto confirmado es `malo`; 3 en el resto de los casos (Analyze, Plan y respuesta, incluida una coincidencia léxica `malo` corregida por el LLM a `bueno` o `neutral`).
 - **Estado estructurado junto a beliefs**:
   - En memoria: `ContextoAgentes contexto` (acceso a `ModeloDominio`, `MotorAdaptacion`, `RagClient`, `LlmClient` y el modo de identificación).
   - Reflejado en cadena `beliefs`: `Curso -> ...`, `Concepto identificado -> ...`, `Contexto RAG -> ...`, `Historial de interacciones -> ...`.
@@ -165,7 +165,7 @@ flowchart TD
 | `AtenderConsultaPerformer` | Por pasos (0..7) | Invocación desde `orientador.iniciarConsulta()` | Ejecuta el protocolo ACL de 8 pasos, comprueba la cancelación antes de cada paso, clasifica enlaces y completa la respuesta HTTP. Un reinicio de modelo solo usa los pasos 0 y 1. |
 | `InformarModeloServer` | Cíclico determinista | Mensaje `QUERY_REF` o `REQUEST` de reinicio | Recupera el `ModeloUsuario` correspondiente y responde `INFORM` sin invocar LLM, o reinicia el modelo y confirma `reset: true`. |
 | `RegistrarEstudioServer` | Cíclico MAPE-K | Mensaje `INFORM` con `conceptId` y `linkClass` | Aplica la regla clásica de AHA! sin LLM mediante `AlineacionBdis.decidirRegistro`: concepto `bueno` o `neutral` -> `REGISTRAR_ESTUDIO`; `malo` -> `REGISTRAR_DUDA`. Si falta la clase, la calcula con `MotorAdaptacion.clasificar`. |
-| `TutoriaServer` | Cíclico MAPE-K | Mensaje `REQUEST` con la pregunta del estudiante | Identifica el concepto del dominio, consulta RAG en el gestor, resuelve fragmentos en la guía y redacta la respuesta adaptativa. |
+| `TutoriaServer` | Cíclico MAPE-K | Mensaje `REQUEST` con la pregunta del estudiante | Identifica el concepto del dominio (confirmando con el LLM si una coincidencia léxica resulta `malo`). Si es `malo`, responde con una redirección determinista sin RAG ni LLM de respuesta; si no, consulta RAG en el gestor, resuelve fragmentos en la guía y redacta la respuesta adaptativa. |
 
 ```mermaid
 stateDiagram-v2
