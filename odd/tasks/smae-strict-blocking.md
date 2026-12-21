@@ -46,4 +46,4 @@ Branch: `feat/smae-strict-blocking` (from `feat/smae-macos-ollama`). Delivery: a
   - Parent spot check: `mvn -Dtest=TutorBloqueoEstrictoTest` ran 4 tests with 0 failures.
   - Redirect text: "El tema «<nombre>» todavía está bloqueado. Antes necesitas estudiar: <faltantes>. Sigue la recomendación que aparece abajo para avanzar paso a paso."
   - `EntornoE2ETest`: one follow-up `malo` assertion changed from `RESPUESTA_TUTOR` to the redirect.
-  - Call counts: a blocked question takes 4 LLM calls (lexical-`malo` confirmation, then orientador analyze and plan), with no answer LLM and no RAG.
+  - Call counts: per the worker report, a blocked question takes 4 LLM calls, including the lexical-`malo` confirmation, with no answer LLM and no RAG; the audit checks this.
