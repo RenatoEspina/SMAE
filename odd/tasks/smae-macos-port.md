@@ -18,6 +18,7 @@ Test runners:
 - **S3. macOS mode in `comandos.fish`.** The plan says: "un modo macOS que se activa solo en Darwin, sin `docker compose`, `nvidia-smi`, `systemctl`, `ss` ni `/proc`".
   - It starts vLLM for macOS natively instead of the Docker container.
   - Embeddings stay on native Ollama (`qwen3-embedding:4b`), as on Linux. The user confirmed this in L10.
+  - Every Darwin command must work inside `tmux` over SSH, where S4 runs them. `brew services` refuses to run there (L18), so the script manages `ollama serve` itself and reuses an Ollama it did not start.
   - Linux behavior must stay byte-for-byte identical.
 - **S4. Documentation.** The plan says: "Documentar el despliegue en Mac en `docs/operacion.md`." The steps are the Homebrew install, `kitten ssh`, the `ssh -L 3000:127.0.0.1:3000` tunnel and `tmux`.
 - **S5. Install on the Mac.** The plan says: "`brew install node openjdk@25 maven ollama fish tmux`".
@@ -44,6 +45,7 @@ Test runners:
 | T3 | S5 | Install commands for the user to run on the Mac | parent gives commands; user runs | in progress | |
 | T4 | S6 | Get the code and material onto the Mac | GitHub push (user choice); material by scp | done: material copied; macOS branch pushed | e16f18b |
 | T5 | S7 | First run on the Mac, health check, end-to-end query, latency | user runs, parent guides | in progress: vLLM up; BSD chmod bug being fixed | |
+| T6 | S3, S4 | Ollama lifecycle without `brew services` (works in tmux) | delegated: Antigravity `gemini-4-carbon-high` (medium, user routing rule) | in progress | |
 
 ## Log
 
@@ -109,3 +111,12 @@ Test runners:
   - Checks: `fish -n` ok; focused test 9/9; `npm run test:node` 193/193; the Linux differential of `vllm <model>` against 10b4e21 is identical (output, exit code, `.env.local` content and mode 640).
   - Scan of the Darwin-reachable code: no other external command has `--` after an operand.
   - Next: on the Mac, `./comandos.fish stop`, `git pull`, `./comandos.fish vllm`, then continue T5.
+- **L18, T5 second run (2026-12-21):**
+  - After the chmod fix, `./comandos.fish vllm` worked end to end: `LLM_MODEL sincronizado en .env.local: mlx-community/Qwen3.5-9B-MLX-4bit` and `Embeddings disponibles en http://127.0.0.1:11434 usando qwen3-embedding:4b`.
+  - `./comandos.fish stop` inside `tmux` stopped vLLM, then failed, verbatim:
+    ```
+    Error: Invalid usage: `brew services` cannot run under tmux!
+    Error: No fue posible detener Ollama con 'brew services stop ollama'.
+    ```
+  - Ollama only started before because the user had already run `brew services start ollama` outside tmux.
+  - Decision (parent): on Darwin, `comandos.fish` runs `ollama serve` itself, with a pid file like vLLM, and never calls `brew services`. An Ollama it did not start is reused and left running. T6 opened.
