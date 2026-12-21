@@ -39,7 +39,7 @@ Test runners:
 
 | ID | Specs | Unit | Route | Status | Commit |
 |---|---|---|---|---|---|
-| T1 | S1–S4 | macOS mode with vLLM for macOS, plus docs and tests | delegated: Antigravity `gemini-4-neon-high` | in progress: follow-up dispatch ctx_37c5effbf0d9 | |
+| T1 | S1–S4 | macOS mode with vLLM for macOS, plus docs and tests | delegated: Antigravity `gemini-4-neon-high` | done (193/193 tests, Linux diff identical) | a582e59 |
 | T2 | S1–S4 | Cross-family audit of T1 | delegated: Opus subagent | pending | |
 | T3 | S5 | Install commands for the user to run on the Mac | parent gives commands; user runs | in progress | |
 | T4 | S6 | Get the code and material onto the Mac | waiting on the user's choice: push or rsync | in progress: chain pushed; macOS branch after T1+T2 | |
@@ -69,3 +69,7 @@ Test runners:
   - Embeddings stay on Ollama.
   - T1 was re-specified for vllm-metal and sent to the same worker as a follow-up.
 - **L11:** the user's Mac reports `vllm --version` = `0.35.0+cpu` (the Triton warning is expected on macOS). Added `VLLM_METAL_MULTIMODAL_MODE=text-only` to the worker's task.
+- **L12, T1 done (a582e59):**
+  - `comandos.fish` Darwin mode: native vllm-metal with the default MLX 9B, util 0.6, text-only mode, and Ollama for embeddings.
+  - Tests: 193/193 pass; typecheck and lint clean; the Linux differential is identical.
+  - Next step: T2, an Opus audit.
