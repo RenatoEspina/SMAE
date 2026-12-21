@@ -43,7 +43,7 @@ Test runners:
 | T2 | S1–S4 | Cross-family audit of T1, then one correction batch | delegated: Opus audit; Sonnet fixer | done (blocker fixed, 9/9 focused tests, Linux diff identical) | e16f18b |
 | T3 | S5 | Install commands for the user to run on the Mac | parent gives commands; user runs | in progress | |
 | T4 | S6 | Get the code and material onto the Mac | GitHub push (user choice); material by scp | done: material copied; macOS branch pushed | e16f18b |
-| T5 | S7 | First run on the Mac, health check, end-to-end query, latency | user runs, parent guides | pending | |
+| T5 | S7 | First run on the Mac, health check, end-to-end query, latency | user runs, parent guides | in progress: vLLM up; BSD chmod bug being fixed | |
 
 ## Log
 
@@ -95,3 +95,17 @@ Test runners:
   - Native assess over feae63a..e16f18b: risk medium, `review_due` false (`under_budget`).
   - `< /dev/null` is not covered by a test (the `nohup` stub logs argv only).
   - Next: push `feat/smae-macos-ollama`, then T5 on the Mac. During T5, check that `./comandos.fish status` finds vLLM, which confirms the `pgrep -f 'vllm serve'` pattern matches the real process.
+- **L16, T5 first run on the Mac (2026-12-21):**
+  - vLLM started: `vLLM está disponible en http://127.0.0.1:8000 (PID 14524)`, and `./comandos.fish status` found it, so the `pgrep -f 'vllm serve'` pattern matches the real process. Ollama and `qwen3-embedding:4b` are OK.
+  - Then it failed, verbatim:
+    ```
+    chmod: --: No such file or directory
+    Error: No fue posible conservar los permisos de .env.local.
+    ```
+  - Cause: the BSD `chmod` fallback in `persist_llm_model` put `--` after the mode operand. BSD getopt does not permute, so `--` was taken as a file. `LLM_MODEL` was not written and `.env.local.tmp` was left behind.
+  - T5 reopened as a bugfix; the fix is delegated to a Sonnet writer with a BSD-faithful `chmod`/`stat` stub test.
+- **L17, BSD chmod fix (258e87e):**
+  - `chmod -- "$mode" "$temporary"`. RED reproduced the user's exact error with BSD-faithful `chmod`/`stat` stubs; GREEN after the fix.
+  - Checks: `fish -n` ok; focused test 9/9; `npm run test:node` 193/193; the Linux differential of `vllm <model>` against 10b4e21 is identical (output, exit code, `.env.local` content and mode 640).
+  - Scan of the Darwin-reachable code: no other external command has `--` after an operand.
+  - Next: on the Mac, `./comandos.fish stop`, `git pull`, `./comandos.fish vllm`, then continue T5.
