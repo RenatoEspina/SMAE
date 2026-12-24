@@ -74,11 +74,13 @@ public class Entorno implements RegistroAgentes {
     public record Configuracion(String host, int puertoHttp, int puertoJade, String llmBaseUrl, String llmModelo,
                                 int maxTokensRespuesta, String managerUrl, String appToken, int maxHistorial,
                                 long timeoutConsultaMs, String rutaDominio, String dataDir,
-                                String tutorIdentificacion) {
+                                String tutorIdentificacion, String decisionAha) {
 
         public static final String DATA_DIR_POR_DEFECTO = "agentes/data";
         public static final String TUTOR_IDENTIFICACION_POR_DEFECTO = "lexica-primero";
         public static final String TUTOR_IDENTIFICACION_LLM = "llm";
+        public static final String DECISION_AHA_POR_DEFECTO = ContextoAgentes.DECISION_AHA_POR_DEFECTO;
+        public static final String DECISION_AHA_LLM = ContextoAgentes.DECISION_AHA_LLM;
 
         public Configuracion(String host, int puertoHttp, int puertoJade, String llmBaseUrl, String llmModelo,
                              int maxTokensRespuesta, String managerUrl, String appToken, int maxHistorial,
@@ -97,11 +99,27 @@ public class Entorno implements RegistroAgentes {
                     maxHistorial, timeoutConsultaMs, rutaDominio, dataDir, TUTOR_IDENTIFICACION_POR_DEFECTO);
         }
 
+        /**
+         * Sin modo de decisión explícito (constructores que usan las pruebas) se conserva el ciclo
+         * MAPE-K completo con el LLM en orientador y modelo-estudiante; main lee SMAE_DECISION_AHA.
+         */
+        public Configuracion(String host, int puertoHttp, int puertoJade, String llmBaseUrl, String llmModelo,
+                             int maxTokensRespuesta, String managerUrl, String appToken, int maxHistorial,
+                             long timeoutConsultaMs, String rutaDominio, String dataDir, String tutorIdentificacion) {
+            this(host, puertoHttp, puertoJade, llmBaseUrl, llmModelo, maxTokensRespuesta, managerUrl, appToken,
+                    maxHistorial, timeoutConsultaMs, rutaDominio, dataDir, tutorIdentificacion, DECISION_AHA_LLM);
+        }
+
         public static Configuracion desdeEntorno(Map<String, String> env) {
             String modoTutor = texto(env, "SMAE_TUTOR_IDENTIFICACION", TUTOR_IDENTIFICACION_POR_DEFECTO);
             if (!TUTOR_IDENTIFICACION_POR_DEFECTO.equals(modoTutor) && !TUTOR_IDENTIFICACION_LLM.equals(modoTutor)) {
                 throw new IllegalArgumentException(
                         "SMAE_TUTOR_IDENTIFICACION debe ser 'lexica-primero' o 'llm' (valor recibido: '" + modoTutor + "')");
+            }
+            String decisionAha = texto(env, "SMAE_DECISION_AHA", DECISION_AHA_POR_DEFECTO);
+            if (!DECISION_AHA_POR_DEFECTO.equals(decisionAha) && !DECISION_AHA_LLM.equals(decisionAha)) {
+                throw new IllegalArgumentException(
+                        "SMAE_DECISION_AHA debe ser 'reglas-primero' o 'llm' (valor recibido: '" + decisionAha + "')");
             }
             return new Configuracion(
                     texto(env, "SMAE_AGENTS_HOST", "127.0.0.1"),
@@ -116,7 +134,8 @@ public class Entorno implements RegistroAgentes {
                     entero(env, "SMAE_CONSULTA_TIMEOUT_MS", 120000),
                     texto(env, ModeloDominio.VARIABLE_ENTORNO, null),
                     texto(env, "SMAE_DATA_DIR", DATA_DIR_POR_DEFECTO),
-                    modoTutor);
+                    modoTutor,
+                    decisionAha);
         }
 
         private static String texto(Map<String, String> env, String nombre, String porDefecto) {
@@ -248,7 +267,10 @@ public class Entorno implements RegistroAgentes {
                         : cfg.dataDir()),
                 cfg.tutorIdentificacion() == null || cfg.tutorIdentificacion().isBlank()
                         ? Configuracion.TUTOR_IDENTIFICACION_POR_DEFECTO
-                        : cfg.tutorIdentificacion());
+                        : cfg.tutorIdentificacion(),
+                cfg.decisionAha() == null || cfg.decisionAha().isBlank()
+                        ? Configuracion.DECISION_AHA_POR_DEFECTO
+                        : cfg.decisionAha());
         try {
             for (String[] agente : AGENTES) {
                 AgentController controlador = contenedor.createNewAgent(agente[0], agente[2], new Object[]{contexto});

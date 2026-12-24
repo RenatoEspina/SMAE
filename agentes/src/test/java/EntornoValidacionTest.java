@@ -132,12 +132,13 @@ class EntornoValidacionTest {
         assertNull(c.rutaDominio());
         assertEquals("agentes/data", c.dataDir());
         assertEquals("lexica-primero", c.tutorIdentificacion());
+        assertEquals("reglas-primero", c.decisionAha());
 
         Entorno.Configuracion o = Entorno.Configuracion.desdeEntorno(Map.of(
                 "SMAE_AGENTS_HOST", "0.0.0.0", "SMAE_AGENTS_PORT", "9999", "SMAE_JADE_PORT", "2099",
                 "SMAE_APP_TOKEN", "t", "SMAE_MAX_HISTORIAL", "3", "SMAE_CONSULTA_TIMEOUT_MS", "1500",
                 "SMAE_DOMINIO", "/x.json", "SMAE_DATA_DIR", "/var/lib/smae-data",
-                "SMAE_TUTOR_IDENTIFICACION", "llm"));
+                "SMAE_TUTOR_IDENTIFICACION", "llm", "SMAE_DECISION_AHA", "llm"));
         assertEquals("0.0.0.0", o.host());
         assertEquals(9999, o.puertoHttp());
         assertEquals(2099, o.puertoJade());
@@ -147,7 +148,9 @@ class EntornoValidacionTest {
         assertEquals("/x.json", o.rutaDominio());
         assertEquals("/var/lib/smae-data", o.dataDir());
         assertEquals("llm", o.tutorIdentificacion());
+        assertEquals("llm", o.decisionAha());
         assertThrows(IllegalArgumentException.class, () -> Entorno.Configuracion.desdeEntorno(Map.of("SMAE_AGENTS_PORT", "puerto")));
         assertThrows(IllegalArgumentException.class, () -> Entorno.Configuracion.desdeEntorno(Map.of("SMAE_TUTOR_IDENTIFICACION", "otro")));
+        assertThrows(IllegalArgumentException.class, () -> Entorno.Configuracion.desdeEntorno(Map.of("SMAE_DECISION_AHA", "otro")));
     }
 }
