@@ -21,3 +21,18 @@ export function resolveDevServerAddress(mode: string, envDir: string): DevServer
     port: Number(env.PORT?.trim() || 3000),
   };
 }
+
+/**
+ * Extra hostnames the dev server accepts (for example a Cloudflare Tunnel
+ * domain), read from `ALLOWED_HOSTS` as a comma-separated list with the same
+ * precedence as `resolveDevServerAddress`. Keeping them in `.env.local`
+ * avoids committing deployment-specific domains.
+ */
+export function resolveAllowedHosts(mode: string, envDir: string): string[] {
+  const env = loadEnv(mode, envDir, "");
+  const hosts = (env.ALLOWED_HOSTS ?? "")
+    .split(",")
+    .map((host) => host.trim())
+    .filter(Boolean);
+  return [...new Set(hosts)];
+}

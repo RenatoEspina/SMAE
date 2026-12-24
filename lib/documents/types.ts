@@ -14,6 +14,7 @@ export interface DocumentChunk {
 export interface IndexedDocument {
   id: string;
   name: string;
+  partId?: string;
   sizeBytes: number;
   pages: number;
   characters: number;
@@ -27,6 +28,7 @@ export interface IndexedDocument {
 export interface DocumentSummary {
   id: string;
   name: string;
+  partId?: string;
   sizeBytes: number;
   pages: number;
   characters: number;

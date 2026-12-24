@@ -3,8 +3,6 @@ import type { LlmConfig } from "./types";
 
 type VllmModelEntry = {
   id: string;
-  parent?: string;
-  root?: string;
 };
 
 type VllmModelsResponse = {
@@ -24,40 +22,15 @@ function parseModelEntries(value: unknown): VllmModelEntry[] {
     if (!item || typeof item !== "object") return [];
     const record = item as Record<string, unknown>;
     if (typeof record.id !== "string" || !record.id.trim()) return [];
-    return [{
-      id: record.id,
-      ...(typeof record.parent === "string" && record.parent ? { parent: record.parent } : {}),
-      ...(typeof record.root === "string" && record.root ? { root: record.root } : {}),
-    }];
+    return [{ id: record.id }];
   });
 }
 
-function verifyAdapterRuntimeIdentity(
-  model: string,
-  selected: VllmModelEntry,
-  baseEntries: VllmModelEntry[],
-  configuredBase: VllmModelEntry,
-): void {
-  // La procedencia de entrenamiento se valida en la GUI local antes de cargar
-  // el LoRA y antes de incorporarlo a LLM_ADAPTER_MODELS. Este gateway puede
-  // ejecutarse como Cloudflare Worker/Vinext y no tiene acceso al filesystem
-  // del host, por lo que aquí solo se valida el estado que vLLM sirve ahora.
-  if (!configuredBase.root || !selected.parent || !selected.root) {
-    throw new RuntimeModelError(
-      `No se pudo identificar la base servida para '${model}'. No se realizará inferencia con un LoRA en un estado runtime incompleto.`,
-      409,
-    );
-  }
-
-  const parent = baseEntries.find((entry) => entry.id === selected.parent);
-  if (!parent?.root || parent.root !== configuredBase.root) {
-    throw new RuntimeModelError(
-      `El adaptador '${model}' está asociado a una base distinta de la configurada. No se realizará inferencia con un LoRA incompatible.`,
-      409,
-    );
-  }
-}
-
+/**
+ * Confirma contra /v1/models que vLLM sirve el modelo base configurado y el
+ * modelo seleccionado antes de inferir. Solo consulta el estado HTTP de vLLM:
+ * el gateway puede ejecutarse como Cloudflare Worker y no lee el filesystem.
+ */
 export async function validateRuntimeModelSelection(
   config: LlmConfig,
   selectedModel: string,
@@ -93,10 +66,8 @@ export async function validateRuntimeModelSelection(
   }
 
   const entries = parseModelEntries(payload.data);
-  const baseEntries = entries.filter((entry) => !entry.parent);
-  const configuredBase = baseEntries.find((entry) => entry.id === config.model);
-  if (!configuredBase) {
-    const served = baseEntries.map((entry) => entry.id).join(", ") || "ninguno";
+  if (!entries.some((entry) => entry.id === config.model)) {
+    const served = entries.map((entry) => entry.id).join(", ") || "ninguno";
     throw new RuntimeModelError(
       `El gateway espera el modelo base '${config.model}', pero vLLM sirve: ${served}. Reinicia o sincroniza el modelo antes de continuar.`,
       409,
@@ -106,13 +77,9 @@ export async function validateRuntimeModelSelection(
   const selected = entries.find((entry) => entry.id === selectedModel);
   if (!selected) {
     throw new RuntimeModelError(
-      `El modelo o adaptador '${selectedModel}' está permitido por el gateway pero no está cargado actualmente en vLLM.`,
+      `El modelo '${selectedModel}' está permitido por el gateway pero no está cargado actualmente en vLLM.`,
       409,
     );
-  }
-
-  if (selectedModel !== config.model) {
-    verifyAdapterRuntimeIdentity(selectedModel, selected, baseEntries, configuredBase);
   }
 
   return selected;

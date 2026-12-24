@@ -1,5 +1,5 @@
 {
-  "name": "llm-bridge-chat",
+  "name": "smae-gestor",
   "version": "0.1.0",
   "private": true,
   "engines": {
@@ -14,12 +14,10 @@
     "tunnel:named": "cloudflared tunnel run llm-bridge",
     "typecheck": "tsc --noEmit",
     "test:node": "node --test tests/*.test.mjs",
-    "test:python": "python -m unittest discover -s tests -p 'test_*.py'",
-    "test": "npm run build && npm run test:node && npm run test:python",
+    "test": "npm run build && npm run test:node",
     "verify": "npm run lint && npm run typecheck && npm test",
     "lint": "bash scripts/sites-env.sh -- eslint .",
-    "db:generate": "bash scripts/sites-env.sh -- drizzle-kit generate",
-    "dataset:validate": "python trainer/validate_dataset.py"
+    "db:generate": "bash scripts/sites-env.sh -- drizzle-kit generate"
   },
   "dependencies": {
     "@base-ui/react": "^1.8.0",
@@ -72,5 +70,5 @@
     "fast-uri": "3.1.7"
   },
   "type": "module",
-  "displayName": "LLM Bridge Chat"
+  "displayName": "SMAE — Gestor de vLLM y agentes de apoyo estudiantil"
 }

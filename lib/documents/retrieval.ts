@@ -215,8 +215,9 @@ function contextBlock(chunk: DocumentChunk): string {
   return `[Documento: ${documentName} | ${pageLabel(chunk)}]\n${neutralizeDocumentDelimiters(chunk.text)}`;
 }
 
-function selectedDocuments(workspaceId: string, ids?: string[]): IndexedDocument[] {
-  return getDocuments(workspaceId, ids).sort((left, right) => left.createdAt - right.createdAt);
+async function selectedDocuments(workspaceId: string, ids?: string[]): Promise<IndexedDocument[]> {
+  const documents = await getDocuments(workspaceId, ids);
+  return documents.sort((left, right) => left.createdAt - right.createdAt);
 }
 
 function estimatedContextCharacters(chunks: DocumentChunk[]): number {
@@ -329,7 +330,7 @@ export async function buildKnowledgeContext(
   query: string,
   ids?: string[],
 ): Promise<KnowledgeContext | null> {
-  const documents = selectedDocuments(workspaceId, ids);
+  const documents = await selectedDocuments(workspaceId, ids);
   if (documents.length === 0) return null;
   return mode === "rag" ? buildRag(documents, query) : buildCag(workspaceId, documents);
 }

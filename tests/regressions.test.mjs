@@ -22,7 +22,7 @@ test("una selección documental explícitamente vacía no usa todos los document
   const workspaceId = crypto.randomUUID();
   const documentId = crypto.randomUUID();
 
-  addDocument(workspaceId, {
+  await addDocument(workspaceId, {
     id: documentId,
     name: "privado.pdf",
     sizeBytes: 100,
@@ -39,8 +39,8 @@ test("una selección documental explícitamente vacía no usa todos los document
     }],
   });
 
-  assert.equal(getDocuments(workspaceId).length, 1);
-  assert.deepEqual(getDocuments(workspaceId, []), []);
+  assert.equal((await getDocuments(workspaceId)).length, 1);
+  assert.deepEqual(await getDocuments(workspaceId, []), []);
   assert.equal(await buildKnowledgeContext(workspaceId, "rag", "contenido", []), null);
 });
 
@@ -56,7 +56,7 @@ test("RAG solo publica fuentes cuyos fragmentos entraron al contexto", async () 
   process.env.EMBEDDING_ENABLED = "false";
 
   try {
-    addDocument(workspaceId, {
+    await addDocument(workspaceId, {
       id: documentId,
       name: "limite.pdf",
       sizeBytes: 3000,
@@ -114,7 +114,7 @@ test("RRF excluye candidatos con similitud semántica no positiva y sin señal l
   globalThis.fetch = async () => new Response(JSON.stringify({ embeddings: [[1, 0]] }), { status: 200 });
 
   try {
-    addDocument(workspaceId, {
+    await addDocument(workspaceId, {
       id: documentId,
       name: "semantica.pdf",
       sizeBytes: 500,

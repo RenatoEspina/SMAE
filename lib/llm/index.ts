@@ -7,7 +7,7 @@ export function getProvider(model?: string): LlmProvider {
   const config = getLlmConfig();
   const selectedModel = model?.trim() || config.model;
   if (!getAllowedModels(config.model).includes(selectedModel)) {
-    throw new Error("El modelo o adaptador solicitado no está habilitado.");
+    throw new Error("El modelo solicitado no está habilitado.");
   }
   const selectedConfig = { ...config, model: selectedModel };
   return config.provider === "ollama"

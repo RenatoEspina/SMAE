@@ -6,12 +6,8 @@ services:
     environment:
       HF_TOKEN: ${HF_TOKEN:-}
       HUGGING_FACE_HUB_TOKEN: ${HF_TOKEN:-}
-      # La GUI administrativa solo vive en loopback. vLLM requiere esta
-      # variable para cargar/descargar adaptadores mediante su API local.
-      VLLM_ALLOW_RUNTIME_LORA_UPDATING: "True"
     volumes:
       - hf-cache:/root/.cache/huggingface
-      - ./adapters:/adapters:ro
     devices:
       - /dev/nvidia-uvm:/dev/nvidia-uvm
     runtime: nvidia
@@ -49,11 +45,6 @@ services:
       - --enforce-eager
       # Reutiliza el prefijo documental estable del modo CAG.
       - --enable-prefix-caching
-      - --enable-lora
-      - --max-loras
-      - "${VLLM_MAX_LORAS:-2}"
-      - --max-lora-rank
-      - "${VLLM_MAX_LORA_RANK:-32}"
     deploy:
       resources:
         reservations:
@@ -88,6 +79,10 @@ services:
       retries: 30
       start_period: 5s
 
+# Los volúmenes conservan el nombre que tenían en el proyecto anterior
+# (llm-bridge) para reutilizar los modelos ya descargados.
 volumes:
   ollama-data:
+    name: llm-bridge_ollama-data
   hf-cache:
+    name: llm-bridge_hf-cache

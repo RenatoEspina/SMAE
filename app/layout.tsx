@@ -2,8 +2,10 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "LLM Bridge Chat",
-  description: "Interfaz mínima para conversar con un modelo local mediante un gateway seguro.",
+  // The root metadata is what the student chat at / shows: no agents or
+  // infrastructure (S1). The /admin pages set their own in app/admin/layout.tsx.
+  title: "SMAE — Apoyo al aprendizaje del curso",
+  description: "Consultas de estudio y progreso por parte del curso.",
   other: {
     "codex-preview": "development",
   },

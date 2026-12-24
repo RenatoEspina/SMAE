@@ -13,9 +13,9 @@ El router recibe descripciones estructuradas de capacidades (`id`, tareas, costo
 
 ## Escalamiento por etapas
 
-1. **Una máquina:** procesos separados, cola en memoria, máximo de concurrencia por modelo, timeouts y trazas con `requestId`. Usar el modelo base más varios LoRA sobre el mismo vLLM reduce duplicación de pesos.
+1. **Una máquina:** procesos separados, cola en memoria, máximo de concurrencia por modelo, timeouts y trazas con `requestId`. Compartir un único modelo base en el mismo vLLM evita duplicar pesos.
 2. **Varias máquinas:** registro de capacidades y estado de salud, cola durable, almacenamiento de artefactos, workers idempotentes y un gateway OpenAI-compatible por nodo. Separar el plano de control del plano de inferencia.
-3. **Producción:** réplicas, balanceo, autoscaling, observabilidad, límites por usuario y aislamiento de herramientas. Ray Serve LLM ya ofrece despliegues multi-modelo/multi-nodo, autoscaling, balanceo, routing y Multi-LoRA sobre vLLM: [documentación oficial](https://docs.ray.io/en/latest/serve/llm/index.html).
+3. **Producción:** réplicas, balanceo, autoscaling, observabilidad, límites por usuario y aislamiento de herramientas. Ray Serve LLM ya ofrece despliegues multi-modelo/multi-nodo, autoscaling, balanceo y routing sobre vLLM: [documentación oficial](https://docs.ray.io/en/latest/serve/llm/index.html).
 4. **Modelos grandes:** tensor/pipeline parallelism solo cuando un modelo no cabe en una GPU o nodo. Ray documenta ambos mecanismos entre nodos: [paralelismo multi-nodo](https://docs.ray.io/en/latest/serve/llm/user-guides/cross-node-parallelism.html).
 
 ## Qué necesita el proyecto antes de agregar agentes
@@ -30,6 +30,6 @@ El router recibe descripciones estructuradas de capacidades (`id`, tareas, costo
 
 ## Cuello de botella más probable
 
-Al principio no será la red sino la GPU. Con una RTX 3060 de 6 GB, varias puntas generativas simultáneas competirán por VRAM. El MVP debería ejecutar especialistas en secuencia o representar especialidades mediante LoRA precargados sobre un solo modelo base. Al disponer de más GPU, se separan puntas por worker y se permite paralelismo solo entre subtareas independientes.
+Al principio no será la red sino la GPU. Con una RTX 3060 de 6 GB, varias puntas generativas simultáneas competirán por VRAM. El MVP debería ejecutar especialistas en secuencia sobre un solo modelo base y diferenciarlos por prompt y contexto. Al disponer de más GPU, se separan puntas por worker y se permite paralelismo solo entre subtareas independientes.
 
 Para decidir cuándo escalar hay que medir tasa de errores, cola, tokens/s, tiempo al primer token y tiempo por token. Ray expone estas métricas de servicio y de vLLM mediante Prometheus/Grafana: [observabilidad oficial](https://docs.ray.io/en/latest/serve/llm/user-guides/observability.html).

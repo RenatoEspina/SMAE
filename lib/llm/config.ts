@@ -46,12 +46,9 @@ export function getAppToken(): string {
   return readEnv("APP_TOKEN") ?? "";
 }
 
+/** El gateway solo habilita el modelo base configurado en LLM_MODEL. */
 export function getAllowedModels(baseModel = getLlmConfig().model): string[] {
-  const adapters = (readEnv("LLM_ADAPTER_MODELS") ?? "")
-    .split(",")
-    .map((model) => model.trim())
-    .filter((model) => /^[A-Za-z0-9][A-Za-z0-9._/-]{0,127}$/.test(model));
-  return [...new Set([baseModel, ...adapters])];
+  return [baseModel];
 }
 
 export function publicLlmConfig() {
