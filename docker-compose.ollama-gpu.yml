@@ -1,0 +1,18 @@
+# Temporary GPU override for Ollama, passed only by `./comandos.fish material --gpu`
+# while vLLM is stopped so course PDF embeddings run on CUDA instead of CPU.
+services:
+  ollama:
+    devices:
+      - /dev/nvidia-uvm:/dev/nvidia-uvm
+    runtime: nvidia
+    environment:
+      # Remove cpu_avx2 from docker-compose.yml so Ollama autodetects CUDA.
+      OLLAMA_LLM_LIBRARY: !reset ""
+      CUDA_VISIBLE_DEVICES: "0"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

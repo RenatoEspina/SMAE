@@ -10,6 +10,7 @@
     "dev": "WRANGLER_LOG_PATH=.wrangler/wrangler.log vite",
     "build": "bash scripts/build-verified.sh",
     "start": "WRANGLER_LOG_PATH=.wrangler/wrangler.log vinext start",
+    "material:load": "node scripts/load-course-material.mjs",
     "tunnel": "cloudflared tunnel --url http://127.0.0.1:3000",
     "tunnel:named": "cloudflared tunnel run llm-bridge",
     "typecheck": "tsc --noEmit",

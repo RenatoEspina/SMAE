@@ -48,3 +48,6 @@ next-env.d.ts
 /agentes/target/
 /agentes/data/
 /.smae/
+
+# SMAE: course PDFs (copyrighted material, never committed to this public repo).
+/material-curso/

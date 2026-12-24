@@ -201,6 +201,8 @@ export interface CourseDocument {
 
 export interface CourseDocumentListResponse {
   documents: CourseDocument[];
+  /** Whether the server generates embeddings; lets clients avoid re-indexing in vain. */
+  embeddingsEnabled?: boolean;
 }
 
 /** GET /api/admin/course response: the domain plus document counts per part. */

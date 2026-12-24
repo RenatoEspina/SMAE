@@ -13,7 +13,7 @@ Los actores y componentes principales son:
 - **Administrador (Navegador en `/admin` y `/admin/estudiantes`)**: autenticado mediante `APP_TOKEN`, supervisa el estado técnico, prueba el LLM y los agentes con traza MAPE-K completa, administra el padrón de estudiantes y gestiona los documentos PDF por parte del curso.
 - **Gestor web (`manager`)**: aplicación Next.js App Router ejecutada mediante vite/vinext. Proporciona las tres interfaces, administra las sesiones estudiantiles por RUT, gestiona documentos del curso (`smae-curso-principal`) y actúa de proxy hacia los agentes y vLLM.
 - **vLLM**: motor de inferencia local para generación de lenguaje, compatible con la API de OpenAI.
-- **Ollama**: servicio de inferencia ejecutado en CPU dedicado al cálculo de embeddings vectoriales para RAG.
+- **Ollama**: servicio de inferencia ejecutado en CPU dedicado al cálculo de embeddings vectoriales para RAG. Solo durante `./comandos.fish material --gpu` se ejecuta temporalmente en la GPU, con vLLM detenido.
 - **Pasarela HTTP de agentes (JADE Gateway)**: servidor HTTP incrustado en Java ([Entorno.java](../../agentes/src/main/java/Entorno.java)) que expone el contrato C1 (`/health`, `/dominio`, `/estudiantes/{id}/modelo`, `/consultas`) y despacha consultas a los agentes.
 - **Agentes JADE**:
   - `orientador`: motor de adaptación AHA!, coordina la consulta, clasifica los enlaces del curso y decide las recomendaciones.
@@ -45,7 +45,6 @@ flowchart TD
     Tutor -->|"C2: POST /api/rag/search (partId)"| Gestor
     Tutor -->|"v1/chat/completions"| vLLM
     Orientador -->|"v1/chat/completions"| vLLM
-    ModeloEst -->|"v1/chat/completions"| vLLM
 ```
 
 ### Puertos y variables de entorno
@@ -65,8 +64,8 @@ El despliegue de SMAE combina contenedores Docker para los modelos pesados y pro
 ### Servicios Docker Compose
 
 Definidos en [`docker-compose.yml`](../../docker-compose.yml) bajo el nombre de proyecto `smae` (`docker compose -p smae`):
-- `vllm`: contenedor de inferencia GPU basado en `${VLLM_IMAGE:-vllm/vllm-openai:v0.29.0}`. Ejecuta el modelo base (por defecto `Qwen/Qwen3.5-0.8B`), configurado con `--gpu-memory-utilization 0.70`, `--max-model-len 4096`, `--max-num-seqs 1`, `--language-model-only`, `--enforce-eager` y `--enable-prefix-caching`. Enlaza el puerto `127.0.0.1:8000:8000`.
-- `ollama`: contenedor de embeddings basado en `ollama/ollama:latest` forzado estrictamente a CPU (`CUDA_VISIBLE_DEVICES: "-1"`, `OLLAMA_LLM_LIBRARY: "cpu_avx2"`, `OLLAMA_VULKAN: "false"`). Sirve el modelo `qwen3-embedding:4b` en `127.0.0.1:11434:11434`.
+- `vllm`: contenedor de inferencia GPU basado en `${VLLM_IMAGE:-vllm/vllm-openai:v0.29.0}` (`runtime: nvidia`, `ipc: host`). Ejecuta el modelo base (por defecto `RedHatAI/Qwen3.5-4B-quantized.w4a16`), configurado con `--dtype bfloat16`, `--language-model-only`, `--default-chat-template-kwargs '{"enable_thinking":false}'` (sin razonamiento oculto), `--gpu-memory-utilization 0.90`, `--max-model-len 8192`, `--kv-cache-dtype fp8`, `--max-num-seqs 1`, `--max-num-batched-tokens 2048`, `--compilation-config` (CUDA graphs solo en decodificación, tamaños 1, 2 y 4) y `--enable-prefix-caching`. El modelo, la memoria de GPU, el contexto, el KV cache, las secuencias, el lote y la compilación se sobrescriben con sus variables `VLLM_*` (ver [operacion.md](../operacion.md), sección 4). Enlaza el puerto `127.0.0.1:8000:8000`.
+- `ollama`: contenedor de embeddings basado en `ollama/ollama:latest` forzado a CPU (`CUDA_VISIBLE_DEVICES: "-1"`, `OLLAMA_LLM_LIBRARY: "cpu_avx2"`, `OLLAMA_VULKAN: "false"`). Sirve el modelo `qwen3-embedding:4b` en `127.0.0.1:11434:11434`. El archivo [`docker-compose.ollama-gpu.yml`](../../docker-compose.ollama-gpu.yml) es un override temporal que solo usa `./comandos.fish material --gpu`: da a Ollama acceso a la GPU (`runtime: nvidia`, `CUDA_VISIBLE_DEVICES: "0"`) y anula `OLLAMA_LLM_LIBRARY`.
 - **Volúmenes persistentes fijados**:
   - `llm-bridge_hf-cache`: volumen persistente para la caché de modelos de Hugging Face.
   - `llm-bridge_ollama-data`: volumen persistente para los modelos descargados por Ollama.
@@ -81,6 +80,7 @@ El script [`comandos.fish`](../../comandos.fish) gestiona el ciclo de vida de lo
   nohup mvn -q -f agentes/pom.xml exec:java > .smae/agentes.log 2>&1 &
   ```
 - `./comandos.fish agentes-stop`: localiza el proceso mediante `.smae/agentes.pid`, comprueba que la línea de comandos contenga `agentes/pom.xml`, envía señal `SIGTERM` y, tras un período de gracia de 15 segundos, escala a `SIGKILL` si no ha terminado.
+- `./comandos.fish material [--gpu]`: sube los PDF de `material-curso/<unidad>/` al gestor con [`scripts/load-course-material.mjs`](../../scripts/load-course-material.mjs). Con `--gpu`, detiene vLLM, recrea Ollama con el override de GPU y al terminar restaura ambos (detalle en [operacion.md](../operacion.md), sección 8).
 - **Archivos en `.smae/`**:
   - `.smae/agentes.pid`: almacena el identificador numérico de proceso activo de la JVM de agentes.
   - `.smae/agentes.log`: captura la salida estándar y errores del proceso Java.
@@ -99,7 +99,7 @@ Implementada mediante `com.sun.net.httpserver.HttpServer`. Escucha en `SMAE_AGEN
 | `/dominio` | `GET` | Ninguno | `CourseDomain`: `{course, parts: [{id, name, concepts: [{id, name}]}]}` | `200`, `405` |
 | `/estudiantes/{studentId}/modelo` | `GET` | `studentId` en ruta (`^[A-Za-z0-9_-]{3,80}$`) | `StudentModel`: `{studentId, concepts: [{id, name, partId, linkClass, known, missing}], known, visited, log}` | `200`, `400`, `405`, `503` |
 | `/estudiantes/{studentId}/modelo` | `DELETE` | `studentId` en ruta (`^[A-Za-z0-9_-]{3,80}$`) | `{studentId, reset: true}` ejecutado de forma serializada en el agente | `200`, `400`, `405`, `503`, `504` |
-| `/consultas` | `POST` | `{studentId, question (1..4000), workspaceId, documentIds}` | `{answer, concept: {id, name, partId} \| null, action, recommendation, concepts (con partId), sources, ragUsed, trace, consultation}` | `200`, `400`, `404`, `405`, `503`, `504`, `500` |
+| `/consultas` | `POST` | `{studentId, question (1..4000), workspaceId, documentIds, history?}` (`history`: hasta 50 mensajes previos o `null`) | `{answer, concept: {id, name, partId} \| null, action, recommendation, concepts (con partId), sources, ragUsed, trace, consultation}` | `200`, `400`, `404`, `405`, `503`, `504`, `500` |
 
 ### C2: Búsqueda RAG/CAG por parte del curso en el Gestor (`app/api/rag/search/route.ts`)
 
@@ -110,7 +110,7 @@ Invocado por el agente `tutor` mediante [`RagClient.java`](../../agentes/src/mai
 | **Método y ruta** | `POST /api/rag/search` |
 | **Autenticación y cabeceras** | `Authorization: Bearer <APP_TOKEN>` (obligatoria si `APP_TOKEN` está configurado en el gestor; enviada por Java mediante `SMAE_APP_TOKEN`). Cabecera obligatoria `x-workspace-id`. |
 | **Campos de petición** | `query` (string no vacío, 1..4000 caracteres), `partId` (string opcional que cumple `^[a-z0-9-]{1,40}$`), `documentIds` (string[] opcional). Un `documentIds` explícito restringe la búsqueda: dentro de la parte solo se usan los documentos seleccionados que pertenecen a ella, y si ninguno pertenece se aplica el fallback al curso sobre esa misma selección. |
-| **Orden de recuperación** | 1. Si llega `partId` y esa parte tiene documentos en el espacio, ejecuta `buildKnowledgeContext(workspace, strategy, query, partIds)` usando la estrategia configurada en `/api/admin/knowledge` (`rag` o `cag`), con `scope: "part"`.<br/>2. Si la parte no tiene documentos o no se envía `partId`, ejecuta `buildKnowledgeContext(workspace, "rag", query, undefined)` sobre todos los documentos del curso con `scope: "course"`.<br/>3. Si no hay documentos indexados en el curso, devuelve el cuerpo vacío con `scope: "none"`. |
+| **Orden de recuperación** | 1. Si llega `partId` y esa parte tiene documentos en el espacio, ejecuta `buildKnowledgeContext(workspace, strategy, query, partIds)` usando la estrategia configurada en `/api/admin/knowledge` (`rag` o `cag`), con `scope: "part"`.<br/>2. Si la parte no tiene documentos o no se envía `partId`, ejecuta `buildKnowledgeContext(workspace, "rag", query, explicitIds)` sobre los documentos del curso con `scope: "course"`; `explicitIds` es `undefined` (todo el curso) solo si `documentIds` es `null` o falta, y un `documentIds` explícito sigue acotando el fallback.<br/>3. Si no hay documentos indexados en el curso, devuelve el cuerpo vacío con `scope: "none"`. |
 | **Campos de respuesta (200)** | `context` (string), `sources` (array de `KnowledgeSource`), `embeddingUsed` (bool), `truncated` (bool), `strategy` (`"rag"` \| `"cag"`), `scope` (`"part"` \| `"course"` \| `"none"`), `partId` (string \| null). |
 | **Códigos de estado** | `200` (éxito), `400` (espacio no válido, consulta inválida o `partId` mal formado), `401` (clave ausente o incorrecta), `500` (fallo interno en la recuperación). |
 
@@ -122,13 +122,15 @@ El gestor separa el acceso estudiantil del acceso administrativo:
 
 ## 4. Secuencia de una consulta de extremo a extremo
 
+El diagrama muestra la ruta del estudiante (`app/page.tsx` llama a `POST /api/student/consulta`). La ruta C3 (`POST /api/agents/consulta`) es solo de administración (`APP_TOKEN`) y la usa `/admin` para probar los agentes; devuelve la respuesta de C1 completa, con la traza MAPE-K.
+
 La coordinación de una consulta sigue el patrón `RequestPerformer` en [`AtenderConsultaPerformer.java`](../../agentes/src/main/java/Comportamientos/AtenderConsultaPerformer.java) del agente orientador.
 
 ```mermaid
 sequenceDiagram
     autonumber
     actor Estudiante as Estudiante (Navegador)
-    participant Gestor as Gestor (/api/agents/consulta)
+    participant Gestor as Gestor (/api/student/consulta)
     participant Pasarela as Pasarela (/consultas)
     participant Despachador as Despachador FIFO (Entorno)
     participant Orientador as Agente orientador
@@ -137,7 +139,7 @@ sequenceDiagram
     participant RAG as Gestor RAG (/api/rag/search)
     participant vLLM as Motor vLLM
 
-    Estudiante->>Gestor: POST /api/agents/consulta (C3)
+    Estudiante->>Gestor: POST /api/student/consulta (cookie smae_session)
     Gestor->>Pasarela: POST /consultas (C1)
     Pasarela->>Despachador: Encolar consulta (límite timeout)
     Despachador->>Orientador: O2A putO2AObject (ASYNC)
@@ -150,8 +152,12 @@ sequenceDiagram
     Note over Orientador: Paso 2: Solicitar tutoría
     Orientador->>Tutor: ACL REQUEST (pregunta, modelo, espacio, docs)
     Note over Tutor: Paso 3: TutoriaServer (MAPE-K)
-    Tutor->>vLLM: Inferencia IDENTIFICAR_CONCEPTO
-    vLLM-->>Tutor: Concepto propuesto
+    alt Sin coincidencia léxica o modo llm
+        Tutor->>vLLM: Inferencias analyze y plan (IDENTIFICAR_CONCEPTO)
+        vLLM-->>Tutor: Concepto propuesto
+    else Coincidencia léxica (lexica-primero, por defecto)
+        Note over Tutor: Concepto identificado sin LLM
+    end
     Tutor->>RAG: C2: POST /api/rag/search (si hay espacio documental)
     RAG-->>Tutor: Fragmentos documentales y fuentes
     Note over Tutor: Resuelve guía condicional contra modelo
@@ -162,20 +168,20 @@ sequenceDiagram
     Note over Orientador: Paso 4: Informar estudio de concepto
     Orientador->>Modelo: ACL INFORM (conceptoId, clase de enlace previa)
     Note over Modelo: Paso 5: RegistrarEstudioServer (MAPE-K)
-    Modelo->>vLLM: Inferencia REGISTRAR_ESTUDIO / REGISTRAR_DUDA
-    vLLM-->>Modelo: Propuesta de registro
-    Note over Modelo: Validación AHA (Alineación BDIS) y mutación de estado
+    Note over Modelo: Regla AHA! determinista (sin LLM), bueno o neutral = REGISTRAR_ESTUDIO, malo = REGISTRAR_DUDA
+    Note over Modelo: Mutación del modelo de usuario
     Modelo-->>Orientador: ACL INFORM (modeloActual + traza)
 
     Note over Orientador: Paso 6: Decidir recomendación (MAPE-K)
     Note over Orientador: Clasifica conceptos con motor AHA
-    Orientador->>vLLM: Inferencia RECOMENDAR_CONCEPTO / SUGERIR_PRERREQUISITO
+    Orientador->>vLLM: Inferencias analyze y plan (RECOMENDAR_CONCEPTO / SUGERIR_PRERREQUISITO)
     vLLM-->>Orientador: Propuesta de recomendación
     Note over Orientador: Validación Alineación BDIS y mutación creencias
     Orientador->>Despachador: Completa el Future de la consulta
     Despachador-->>Pasarela: Entrega resultado JSON C1
     Pasarela-->>Gestor: HTTP 200 OK (cuerpo JSON C1)
-    Gestor-->>Estudiante: HTTP 200 OK (retransmisión íntegra)
+    Note over Gestor: Elimina trace, action y nombres de agente (StudentConsultaResponse)
+    Gestor-->>Estudiante: HTTP 200 OK (respuesta para el estudiante)
 ```
 
 ### Detalle de los pasos internos
@@ -184,14 +190,16 @@ sequenceDiagram
 2. **Paso 1 (`recibirModelo`)**: `modelo-estudiante` procesa la petición de forma determinista (sin LLM) y responde `INFORM` con el estado cognoscitivo actual (`modeloPrevio`).
 3. **Paso 2 (`solicitarTutoria`)**: `orientador` envía `REQUEST` a `tutor` con la pregunta, el identificador de estudiante, los identificadores documentales y los conceptos conocidos y visitados.
 4. **Paso 3 (`recibirTutoria`)**: el agente `tutor` ejecuta su ciclo MAPE-K:
-   - *Analyze/Plan*: identifica el concepto curricular mediante inferencia LLM (`IDENTIFICAR_CONCEPTO|<id>`).
+   - *Analyze/Plan*: identifica el concepto curricular. En el modo por defecto (`SMAE_TUTOR_IDENTIFICACION=lexica-primero`), si la pregunta coincide léxicamente con un concepto del dominio, lo resuelve sin LLM; si no hay coincidencia, o en modo `llm`, usa dos inferencias (`analyzeWithLlm` y `planWithLlm`) que proponen `IDENTIFICAR_CONCEPTO|<id>`.
    - *Execute*: valida el concepto contra el catálogo del curso vía `AlineacionBdis` (con recuperación léxica si el LLM falla). Consulta RAG a C2, resuelve los fragmentos condicionales de la guía curricular contra el modelo del estudiante y genera la respuesta final con `LlmClient.answerLlm`.
    - Envía `INFORM` de vuelta al `orientador` con la respuesta, el concepto identificado, las fuentes y si se usó RAG.
 5. **Paso 4 (`informarEstudio`)**: `orientador` determina la clase de enlace AHA previa del concepto (`bueno`, `neutral` o `malo`) y envía `INFORM` a `modelo-estudiante`.
 6. **Paso 5 (`recibirRegistro`)**: `modelo-estudiante` ejecuta su ciclo MAPE-K:
-   - *Analyze/Plan*: propone registrar estudio o duda.
-   - *Execute*: `AlineacionBdis` aplica la regla AHA estricta: si el concepto era `malo` (prerrequisitos incumplidos), fuerza `REGISTRAR_DUDA` (se visita pero no genera conocimiento); si era `bueno` o `neutral`, aplica `REGISTRAR_ESTUDIO` (incorpora los conceptos de `genera`). Actualiza el modelo de usuario y devuelve `INFORM` con el nuevo estado (`modeloActual`).
-7. **Paso 6 (`decidirRecomendacion`)**: `orientador` clasifica todos los conceptos del curso con el modelo actualizado. Verifica que la consulta no haya sido cancelada, ejecuta MAPE-K para elegir la recomendación (`RECOMENDAR_CONCEPTO`, `SUGERIR_PRERREQUISITO` o `RESPONDER`) y `AlineacionBdis` ajusta la acción si el plan propuesto contradice las reglas AHA. Confecciona el JSON de salida y completa el `CompletableFuture`.
+   - *Analyze/Plan*: texto determinista que nombra la regla AHA (`Regla AHA: concepto bueno -> REGISTRAR_ESTUDIO|<id>`), sin llamada al LLM.
+   - *Execute*: `AlineacionBdis.decidirRegistro` aplica la regla clásica de AHA!: si el concepto era `malo` (prerrequisitos incumplidos), `REGISTRAR_DUDA` (se visita pero no genera conocimiento); si era `bueno` o `neutral`, `REGISTRAR_ESTUDIO` (incorpora los conceptos de `genera`). Si el mensaje no trae la clase de enlace, se calcula localmente. Actualiza el modelo de usuario y devuelve `INFORM` con el nuevo estado (`modeloActual`).
+7. **Paso 6 (`decidirRecomendacion`)**: `orientador` clasifica todos los conceptos del curso con el modelo actualizado. Verifica que la consulta no haya sido cancelada, ejecuta MAPE-K para elegir la recomendación (`RECOMENDAR_CONCEPTO`, `SUGERIR_PRERREQUISITO` o `RESPONDER`) con dos inferencias (`analyzeWithLlm` y `planWithLlm`) y `AlineacionBdis` ajusta la acción si el plan propuesto contradice las reglas AHA. Confecciona el JSON de salida y completa el `CompletableFuture`.
+
+En total, una consulta hace 3 llamadas al LLM cuando el tutor identifica léxicamente un concepto que no es `malo` (2 del orientador y la respuesta del tutor) y 5 cuando lo identifica con el LLM. Si el ganador léxico es `malo`, son 4 llamadas: analyze y plan del tutor para confirmarlo y analyze y plan del orientador, sin respuesta LLM. Estos totales suponen que el orientador decide con el LLM (`SMAE_DECISION_AHA=llm`, o `reglas-primero` con varios conceptos buenos para elegir); cuando la regla AHA decide, el orientador no llama al LLM y la consulta hace 2 llamadas menos. El detalle de las reglas está en [aha.md](aha.md) y [bdis-mapek.md](bdis-mapek.md).
 
 ## 5. Concurrencia y tiempos de espera
 
@@ -199,10 +207,7 @@ SMAE gestiona la concurrencia desacoplando la recepción HTTP del procesamiento 
 
 ### Despachador FIFO mono-hilo
 
-En [`Entorno.java`](../../agentes/src/main/java/Entorno.java), las peticiones entrantes son atendidas por un ejecutor HTTP de hilos virtuales (`Executors.newVirtualThreadPerTaskExecutor()`). Sin embargo, el procesamiento en JADE se centraliza en:
-```java
-ExecutorService despachador = Executors.newSingleThreadExecutor(r -> new Thread(r, "smae-despachador"));
-```
+En [`Entorno.java`](../../agentes/src/main/java/Entorno.java), las peticiones entrantes son atendidas por un ejecutor HTTP de hilos virtuales (campo `hilosHttp`, `Executors.newVirtualThreadPerTaskExecutor()`). Sin embargo, el procesamiento en JADE se centraliza en el campo `despachador`: un `Executors.newSingleThreadExecutor` con un único hilo daemon llamado `smae-despachador`.
 - Cada consulta encola una tarea en el despachador FIFO.
 - El despachador entrega la consulta al agente `orientador` mediante O2A (`orientador.putO2AObject(consulta, AgentController.ASYNC)`) y bloquea su hilo esperando la resolución del `CompletableFuture` hasta que la consulta termine o se agote su plazo.
 - Este diseño garantiza ejecución estrictamente secuencial, previniendo condiciones de carrera sobre el modelo de usuario y las creencias de los agentes.
@@ -239,8 +244,8 @@ El diseño de seguridad de SMAE se fundamenta en el aislamiento de interfaces y 
 ### Separación de autenticación: `APP_TOKEN` frente a sesión estudiantil por RUT
 
 - **Rutas de administración (`/api/admin/**`, `/api/chat`, `/api/agents/consulta`, `/api/health`) y C2 (`/api/rag/search`)**: protegidas mediante `APP_TOKEN` (`Authorization: Bearer <APP_TOKEN>` o `x-app-token`). Una cookie de sesión estudiantil nunca autoriza rutas administrativas.
-- **Rutas de estudiante (`/api/session`, `/api/student/consulta`, `/api/student/progress`)**: protegidas exclusivamente por la cookie `HttpOnly` `smae_session` (`SameSite=Lax`, `Path=/`, `Max-Age` configurable con `SMAE_SESSION_TTL_SECONDS`, por defecto 28800 s, y atributo `Secure` bajo HTTPS o `x-forwarded-proto: https`). El token tiene el formato `base64url(rut).expiresAtSeconds.sessionId.base64url(sig)` y se firma con HMAC-SHA-256 mediante Web Crypto (`crypto.subtle`) usando `SMAE_SESSION_SECRET` (o un secreto aleatorio por proceso con advertencia en consola si no se define). La verificación comprueba la firma en tiempo constante, la vigencia temporal, que el `sessionId` siga registrado en el servidor y que el estudiante exista y permanezca activo en el almacén. El registro de sesiones vive en memoria: cerrar sesión revoca esa sesión, y desactivar o eliminar a un estudiante revoca todas las suyas, por lo que una cookie antigua nunca revive al reactivar o volver a crear el mismo RUT. Eliminar a un estudiante también reinicia su progreso en los agentes (`progressReset` en la respuesta). Reiniciar el gestor cierra todas las sesiones. `APP_TOKEN` nunca autoriza rutas estudiantiles.
-- **Rutas de administración sin `APP_TOKEN`**: solo responden a peticiones locales (host de loopback y sin `cf-connecting-ip` ni `x-forwarded-for`); una petición por el túnel de Cloudflare recibe `401`. `GET /api/config` sin autorización solo informa `{"authRequired":true}`.
+- **Rutas de estudiante (`/api/session`, `/api/student/consulta`, `/api/student/progress`, `/api/student/history`)**: protegidas exclusivamente por la cookie `HttpOnly` `smae_session` (`SameSite=Lax`, `Path=/`, `Max-Age` configurable con `SMAE_SESSION_TTL_SECONDS`, por defecto 28800 s, y atributo `Secure` bajo HTTPS o `x-forwarded-proto: https`). El token tiene el formato `base64url(rut).expiresAtSeconds.sessionId.base64url(sig)` y se firma con HMAC-SHA-256 mediante Web Crypto (`crypto.subtle`) usando `SMAE_SESSION_SECRET` (o un secreto aleatorio por proceso con advertencia en consola si no se define). La verificación comprueba la firma en tiempo constante, la vigencia temporal, que el `sessionId` siga registrado en el servidor y que el estudiante exista y permanezca activo en el almacén. El registro de sesiones usa el puerto `sessions` de `lib/storage` (tabla `sessions` en D1, o memoria si no hay binding `DB`): cerrar sesión revoca esa sesión, y desactivar o eliminar a un estudiante revoca todas las suyas, por lo que una cookie antigua nunca revive al reactivar o volver a crear el mismo RUT. Eliminar a un estudiante también reinicia su progreso en los agentes (`progressReset` en la respuesta). Con D1 y un `SMAE_SESSION_SECRET` fijo, las sesiones sobreviven a un reinicio del gestor; sin `SMAE_SESSION_SECRET`, cada proceso genera un secreto nuevo y un reinicio invalida todas las cookies. `APP_TOKEN` nunca autoriza rutas estudiantiles.
+- **Rutas de administración sin `APP_TOKEN`**: solo responden a peticiones locales (`isLocalRequest` en `lib/http/request.ts`: host de loopback, y `cf-connecting-ip` o `x-forwarded-for`, si vienen, con una dirección de loopback; el servidor de desarrollo añade `cf-connecting-ip` de loopback a las peticiones locales). Una petición por el túnel de Cloudflare recibe `401`. `GET /api/config` sin autorización solo informa `{"authRequired":true}`.
 - **Debilidad del RUT como única credencial**: dado que el RUT es un identificador público y no un secreto, este mecanismo solo es apropiado para pruebas controladas y demostraciones académicas; en producción debe añadirse un factor secreto (contraseña u OTP).
 - `SMAE_APP_TOKEN`: variable consumida por el cliente Java `RagClient`. El script `comandos.fish` exporta automáticamente el valor de `APP_TOKEN` hacia `SMAE_APP_TOKEN` al arrancar los agentes, permitiendo que el tutor se autentique contra `/api/rag/search`.
 
@@ -282,4 +287,5 @@ Por tanto, `SMAE_AGENTS_HOST` solo debe ser diferente de `127.0.0.1` si se inter
 - Cliente TypeScript para C1: [`lib/agents/client.ts`](../../lib/agents/client.ts) y [`lib/agents/config.ts`](../../lib/agents/config.ts)
 - Configuración de contenedores: [`docker-compose.yml`](../../docker-compose.yml)
 - Script de operaciones: [`comandos.fish`](../../comandos.fish)
-- Documentación complementaria: [aha.md](aha.md), [bdis-mapek.md](bdis-mapek.md), [operacion.md](../operacion.md), [README.md](../README.md), [KNOWN_LIMITATIONS.md](../KNOWN_LIMITATIONS.md) y [SCALING_MULTI_AGENT.md](../SCALING_MULTI_AGENT.md)
+- Override de GPU para la carga de material: [`docker-compose.ollama-gpu.yml`](../../docker-compose.ollama-gpu.yml)
+- Documentación complementaria: [aha.md](aha.md), [bdis-mapek.md](bdis-mapek.md), [stack.md](stack.md), [estrategias.md](estrategias.md), [operacion.md](../operacion.md), [README.md](../README.md), [KNOWN_LIMITATIONS.md](../KNOWN_LIMITATIONS.md) y [SCALING_MULTI_AGENT.md](../SCALING_MULTI_AGENT.md)

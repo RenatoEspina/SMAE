@@ -3,7 +3,7 @@ import type { LlmConfig, ProviderName } from "./types";
 const DEFAULTS: Record<ProviderName, { baseUrl: string; model: string }> = {
   vllm: {
     baseUrl: "http://127.0.0.1:8000",
-    model: "Qwen/Qwen3.5-0.8B",
+    model: "RedHatAI/Qwen3.5-4B-quantized.w4a16",
   },
   ollama: {
     baseUrl: "http://127.0.0.1:11434",

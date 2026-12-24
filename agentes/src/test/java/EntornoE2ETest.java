@@ -168,6 +168,24 @@ class EntornoE2ETest {
     }
 
     @Test
+    void elRegistroSigueLaReglaAhaSinLlamarAlLlm() throws Exception {
+        int antes = llm.solicitudes().size();
+        HttpResponse<String> r = post("/consultas", "{\"studentId\":\"est-aha\",\"question\":\"Explícame Plataforma Java, bytecode y main\"}");
+        assertEquals(200, r.statusCode(), r.body());
+        JsonNode c = MAPPER.readTree(r.body());
+        // Concepto bueno: se registra el estudio aunque un LLM propusiera duda, y el concepto queda conocido
+        verificarConcepto(c, "plataforma-java-compilacion", "neutral", true, List.of());
+        assertTrue(hayTraza(c, "modelo-estudiante", "execute", "REGISTRAR_ESTUDIO|plataforma-java-compilacion"), c.path("trace").toString());
+        assertTrue(hayTraza(c, "modelo-estudiante", "analyze", "Regla AHA: concepto bueno -> REGISTRAR_ESTUDIO|plataforma-java-compilacion"), c.path("trace").toString());
+        assertTrue(hayTraza(c, "modelo-estudiante", "plan", "REGISTRAR_ESTUDIO|plataforma-java-compilacion (regla AHA sin LLM)"), c.path("trace").toString());
+        // Ninguna petición al LLM corresponde al ciclo de registro
+        for (var solicitud : llm.solicitudes().subList(antes, llm.solicitudes().size())) {
+            assertFalse(solicitud.cuerpo().contains("Decide si el estudio de"), solicitud.cuerpo());
+            assertFalse(solicitud.cuerpo().contains("Usa únicamente tus skills REGISTRAR_ESTUDIO"), solicitud.cuerpo());
+        }
+    }
+
+    @Test
     void unaConsultaLentaDevuelve504YLaSiguienteRespondeSinMezclarse() throws Exception {
         COMPUERTA.set(new CountDownLatch(1));
         long inicio = System.nanoTime();
@@ -186,7 +204,10 @@ class EntornoE2ETest {
         JsonNode c = MAPPER.readTree(siguiente.body());
         verificarFormaC1(c);
         assertEquals("tipos-control-consola", c.path("concept").path("id").asText(), "la respuesta tardía de la consulta anterior no se filtra");
-        assertEquals(RESPUESTA_TUTOR, c.path("answer").asText());
+        assertTrue(c.path("answer").asText().contains("todavía está bloqueado"), c.path("answer").asText());
+        assertTrue(c.path("answer").asText().contains("Plataforma Java, bytecode y main"), c.path("answer").asText());
+        assertFalse(c.path("ragUsed").asBoolean());
+        assertEquals(0, c.path("sources").size());
 
         // La consulta abandonada no registró estudio: plataforma-java-compilacion sigue bueno y desconocido
         verificarConcepto(c, "plataforma-java-compilacion", "bueno", false, List.of());
@@ -545,7 +566,7 @@ class EntornoE2ETest {
                 compuerta.await(30, TimeUnit.SECONDS);
             }
             CountDownLatch compuertaRegistro = COMPUERTA_REGISTRO.get();
-            if (compuertaRegistro != null && usuario.contains("REGISTRAR_ESTUDIO")) {
+            if (compuertaRegistro != null && usuario.contains("RECOMENDAR_CONCEPTO")) {
                 CountDownLatch entro = COMP_REGISTRO_ENTRO.get();
                 if (entro != null) {
                     entro.countDown();
@@ -579,7 +600,8 @@ class EntornoE2ETest {
             }
             if (formato.contains("REGISTRAR_ESTUDIO")) {
                 Matcher m = Pattern.compile("el id '([A-Za-z0-9_-]+)'").matcher(formato);
-                return m.find() ? "REGISTRAR_ESTUDIO|" + m.group(1) : "ERROR";
+                // LLM hostil: siempre propone duda. El registro ya no consulta al LLM: aplica la regla AHA.
+                return m.find() ? "REGISTRAR_DUDA|" + m.group(1) : "ERROR";
             }
             if (formato.contains("RECOMENDAR_CONCEPTO")) {
                 return "RECOMENDAR_CONCEPTO|tipos-control-consola";

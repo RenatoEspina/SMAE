@@ -575,7 +575,7 @@ test("S1: existing routes updated for async storage preserve validation rules, e
     new Request("http://localhost/api/admin/documents", { headers: adminHeaders() }),
   );
   assert.equal(docsList.status, 200);
-  assert.deepEqual(await docsList.json(), { documents: [] });
+  assert.deepEqual(await docsList.json(), { documents: [], embeddingsEnabled: true });
 
   const missingDocDel = await deleteDocumentRoute(
     new Request("http://localhost/api/admin/documents/doc-inexistente-123456", {

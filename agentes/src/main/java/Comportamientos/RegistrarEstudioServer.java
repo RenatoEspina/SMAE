@@ -12,7 +12,9 @@ import jade.lang.acl.MessageTemplate;
 
 /**
  * MAPE-K del modelo de usuario: el orientador informa qué concepto estudió el estudiante y su clase
- * de enlace; el LLM propone REGISTRAR_ESTUDIO o REGISTRAR_DUDA y EXECUTE lo valida contra AHA.
+ * de enlace; la regla clásica de AHA! decide sin LLM: concepto bueno o neutral -> REGISTRAR_ESTUDIO; malo -> REGISTRAR_DUDA.
+ * Vale para cualquier valor de SMAE_DECISION_AHA, que solo cambia el orientador; la traza de analyze y plan
+ * lo marca con {@link AlineacionBdis#SIN_LLM}.
  */
 public class RegistrarEstudioServer extends MapekCyclicBehaviour {
     private final AgenteModeloEstudiante modeloAgent;
@@ -20,7 +22,9 @@ public class RegistrarEstudioServer extends MapekCyclicBehaviour {
     private int consulta;
     private String studentId;
     private Concepto concepto;
+    private String linkClassRecibida;
     private ClaseEnlace clase;
+    private AlineacionBdis.Decision decision;
 
     public RegistrarEstudioServer(AgenteModeloEstudiante modeloAgent) {
         super(modeloAgent);
@@ -37,16 +41,18 @@ public class RegistrarEstudioServer extends MapekCyclicBehaviour {
                 studentId = contenido.path("studentId").asText("");
                 concepto = modeloAgent.getContexto().dominio().buscar(contenido.path("conceptId").asText(null))
                         .orElseThrow(() -> new IllegalArgumentException("concepto desconocido " + contenido.path("conceptId")));
-                clase = ClaseEnlace.desdeValor(contenido.path("linkClass").asText(""));
                 if (studentId.isBlank()) {
                     throw new IllegalArgumentException("falta studentId");
                 }
+                linkClassRecibida = contenido.path("linkClass").asText(null);
             } catch (RuntimeException e) {
                 responderFallo(e);
                 continue;
             }
             modeloAgent.setSessionContext(consulta);
             ModeloUsuario modelo = modeloAgent.modeloDe(studentId);
+            clase = AlineacionBdis.claseDeRegistro(linkClassRecibida, concepto, modelo, modeloAgent.getContexto().motor());
+            decision = AlineacionBdis.decidirRegistro(clase, concepto.id());
             modeloAgent.mutateBeliefs("Consulta " + consulta + ": '" + studentId + "' estudió '" + concepto.id() + "' (" + clase.valor() + ")");
             return "Consulta " + consulta + ": el orientador informa (INFORM) que el estudiante '" + studentId + "' estudió '"
                     + concepto.id() + "' (" + concepto.nombre() + "), cuya clase de enlace AHA era " + clase.valor()
@@ -57,29 +63,16 @@ public class RegistrarEstudioServer extends MapekCyclicBehaviour {
 
     @Override
     protected String analyze(String perceptionPrompt) {
-        return modeloAgent.analyzeWithLlm(
-                perceptionPrompt,
-                "Decide si el estudio de '" + concepto.id() + "' debe generar conocimiento con REGISTRAR_ESTUDIO (aplica 'genera': "
-                + concepto.genera() + ") o registrarse solo como duda con REGISTRAR_DUDA. "
-                + "Según AHA, un concepto malo (prerrequisitos sin cumplir) no genera conocimiento."
-        );
+        return "Regla AHA: concepto " + clase.valor() + " -> " + decision.comando() + " (" + AlineacionBdis.SIN_LLM + ")";
     }
 
     @Override
     protected String plan(String analysisPrompt) {
-        return modeloAgent.planWithLlm(
-                analysisPrompt,
-                "Usa únicamente tus skills REGISTRAR_ESTUDIO o REGISTRAR_DUDA con el id '" + concepto.id() + "'. "
-                + "Responde EXACTAMENTE: REGISTRAR_ESTUDIO|" + concepto.id() + " o REGISTRAR_DUDA|" + concepto.id()
-        );
+        return decision.comando() + " (" + AlineacionBdis.SIN_LLM + ")";
     }
 
     @Override
     protected void execute(String planPrompt) {
-        AlineacionBdis.Decision decision = AlineacionBdis.decidirRegistro(planPrompt, concepto.id(), clase);
-        if (decision.ajustada()) {
-            System.out.println("[" + modeloAgent.getLocalName() + " | Alineación BDIS]: Ajustando plan a la regla AHA -> " + decision.comando());
-        }
         ModeloUsuario modelo = modeloAgent.modeloDe(studentId);
         if (AlineacionBdis.REGISTRAR_ESTUDIO.equals(decision.skill())) {
             modeloAgent.getContexto().motor().registrarEstudio(concepto, modelo);
@@ -93,7 +86,7 @@ public class RegistrarEstudioServer extends MapekCyclicBehaviour {
         System.out.println(">>> [" + modeloAgent.getLocalName() + "] " + decision.comando() + " para '" + studentId
                 + "': conoce " + modelo.conocidosOrdenados() + ", estudió " + modelo.visitadosOrdenados());
 
-        recordTrace("execute", (decision.ajustada() ? "Alineación BDIS: " : "") + decision.comando() + ". " + decision.motivo()
+        recordTrace("execute", decision.comando() + ". " + decision.motivo()
                 + " Modelo actualizado: conoce " + modelo.conocidosOrdenados() + ", estudió " + modelo.visitadosOrdenados() + ".");
 
         ObjectNode respuesta = modeloAgent.modeloComoJson(modelo);
