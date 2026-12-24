@@ -42,6 +42,7 @@ const server = createServer((request, response) => {
       SMAE_DATA_DIR: process.env.SMAE_DATA_DIR ?? null,
       SMAE_TUTOR_IDENTIFICACION: process.env.SMAE_TUTOR_IDENTIFICACION ?? null,
       SMAE_DECISION_AHA: process.env.SMAE_DECISION_AHA ?? null,
+      JAVA_HOME: process.env.JAVA_HOME ?? null,
     },
   }));
 });
@@ -118,14 +119,12 @@ test("agentes inicia en segundo plano, rechaza un segundo inicio y agentes-stop 
 
   // The agents receive the manager's vLLM settings and its APP_TOKEN.
   const health = await (await fetch(`http://127.0.0.1:${box.port}/health`)).json();
-  assert.deepEqual(health.env, {
-    LLM_BASE_URL: "http://127.0.0.1:8000",
-    LLM_MODEL: "Qwen/Qwen3.5-0.8B",
-    SMAE_APP_TOKEN: "clave-del-gestor",
-    SMAE_DATA_DIR: null,
-    SMAE_TUTOR_IDENTIFICACION: null,
-    SMAE_DECISION_AHA: null,
-  });
+  assert.equal(health.env.LLM_BASE_URL, "http://127.0.0.1:8000");
+  assert.equal(health.env.LLM_MODEL, "Qwen/Qwen3.5-0.8B");
+  assert.equal(health.env.SMAE_APP_TOKEN, "clave-del-gestor");
+  assert.equal(health.env.SMAE_DATA_DIR, null);
+  assert.equal(health.env.SMAE_TUTOR_IDENTIFICACION, null);
+  assert.equal(health.env.SMAE_DECISION_AHA, null);
 
   const again = box.run("agentes");
   assert.equal(again.status, 1);

@@ -48,7 +48,7 @@ En macOS (Apple Silicon), la generación utiliza `vllm-metal` (backend MLX) en l
 
 La generalización y optimización para otro hardware se pospone hasta que la arquitectura funcional esté estabilizada.
 
-Como primer paso, el modo eager y los límites de lote se pueden sobrescribir por variables de entorno, y el README documenta un perfil sugerido para GPUs de 8 GB sin cambiar los valores por defecto.
+Como primer paso, la compilación de vLLM (`VLLM_COMPILATION_CONFIG`) y los límites de lote se pueden sobrescribir por variables de entorno (ver [operacion.md](operacion.md), sección 4).
 
 #### La VRAM limita las generaciones simultáneas
 

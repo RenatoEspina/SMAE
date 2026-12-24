@@ -5,6 +5,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
+import java.io.IOException;
 import java.net.http.HttpResponse;
 import java.nio.file.Path;
 import java.time.Duration;
@@ -12,8 +13,9 @@ import java.time.Duration;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * SMAE_DECISION_AHA=reglas-primero: orientador y modelo-estudiante omiten analyze y plan con el LLM
- * cuando la regla AHA ya decide, y la traza conserva las cuatro fases MAPE-K.
+ * SMAE_DECISION_AHA=reglas-primero: el orientador omite analyze y plan con el LLM cuando la regla AHA
+ * ya decide, y la traza conserva las cuatro fases MAPE-K. El modelo-estudiante registra siempre con la
+ * regla AHA, sin LLM, en cualquier modo.
  */
 class DecisionReglasAhaTest {
 
@@ -35,7 +37,7 @@ class DecisionReglasAhaTest {
                 HttpResponse<String> r1 = Http.post(url + "/consultas",
                         "{\"studentId\":\"est-reglas\",\"question\":\"¿Qué es el bytecode de Java?\"}");
                 assertEquals(200, r1.statusCode(), r1.body());
-                assertEquals(3, llm.solicitudes().size() - antes, "Con reglas-primero deben hacerse 3 llamadas al LLM en lugar de 5");
+                assertEquals(3, llm.solicitudes().size() - antes, "Con reglas-primero deben hacerse 3 llamadas al LLM: 1 del tutor y 2 del orientador");
 
                 JsonNode c1 = JSON.readTree(r1.body());
                 assertEquals("plataforma-java-compilacion", c1.path("concept").path("id").asText());
@@ -48,13 +50,14 @@ class DecisionReglasAhaTest {
                 assertEquals("RECOMENDAR_CONCEPTO", c1.path("action").asText());
                 assertEquals("tipos-control-consola", c1.path("recommendation").path("conceptId").asText());
 
-                // 2. Concepto malo con un prerrequisito bueno: modelo-estudiante registra la duda y el orientador
-                // sugiere el prerrequisito, ambos por regla. Solo queda la respuesta del tutor (1 llamada).
+                // 2. Concepto malo con un prerrequisito bueno: el tutor confirma con el LLM el concepto bloqueado que
+                // eligió la coincidencia léxica (analyze y plan, 2 llamadas) y responde con la redirección sin LLM;
+                // modelo-estudiante registra la duda y el orientador sugiere el prerrequisito, ambos por regla.
                 int antesMalo = llm.solicitudes().size();
                 HttpResponse<String> r2 = Http.post(url + "/consultas",
                         "{\"studentId\":\"est-reglas-2\",\"question\":\"¿Qué tipos primitivos existen?\"}");
                 assertEquals(200, r2.statusCode(), r2.body());
-                assertEquals(1, llm.solicitudes().size() - antesMalo, "Con el concepto malo solo debe llamarse al LLM para la respuesta");
+                assertEquals(2, llm.solicitudes().size() - antesMalo, "Con el concepto malo solo debe llamarse al LLM para confirmar el concepto bloqueado");
 
                 JsonNode c2 = JSON.readTree(r2.body());
                 assertEquals("tipos-control-consola", c2.path("concept").path("id").asText());
@@ -72,7 +75,7 @@ class DecisionReglasAhaTest {
     }
 
     @Test
-    void modoLlmConservaElCicloMapekCompletoEnOrientadorYModeloEstudiante(@TempDir Path dataDir) throws Exception {
+    void modoLlmConservaElCicloMapekCompletoEnElOrientador(@TempDir Path dataDir) throws Exception {
         try (ServidorHttpStub llm = ServidorHttpStub.iniciar(DecisionReglasAhaTest::responderLlm);
              ServidorHttpStub gestor = ServidorHttpStub.iniciar(s -> ServidorHttpStub.Respuesta.json("{\"chunks\":[],\"totalChunks\":0}"))) {
 
@@ -85,16 +88,19 @@ class DecisionReglasAhaTest {
                 HttpResponse<String> r = Http.post(url + "/consultas",
                         "{\"studentId\":\"est-modo-llm\",\"question\":\"¿Qué es el bytecode de Java?\"}");
                 assertEquals(200, r.statusCode(), r.body());
-                assertEquals(5, llm.solicitudes().size() - antes, "Con SMAE_DECISION_AHA=llm se mantienen las 5 llamadas");
+                assertEquals(3, llm.solicitudes().size() - antes,
+                        "Con SMAE_DECISION_AHA=llm llaman al LLM el tutor (1) y el orientador (2); el registro sigue la regla AHA");
                 JsonNode c = JSON.readTree(r.body());
-                assertEquals("Análisis simulado por LLM.", traza(c, "modelo-estudiante", "analyze"));
+                assertEquals("Análisis simulado por LLM.", traza(c, "orientador", "analyze"));
+                assertTrue(traza(c, "modelo-estudiante", "analyze").contains("regla AHA sin LLM"), c.path("trace").toString());
             } finally {
                 entorno.detener();
             }
         }
     }
 
-    private static Entorno.Configuracion configuracion(ServidorHttpStub llm, ServidorHttpStub gestor, Path dataDir, String decisionAha) {
+    private static Entorno.Configuracion configuracion(ServidorHttpStub llm, ServidorHttpStub gestor, Path dataDir, String decisionAha)
+            throws IOException {
         return new Entorno.Configuracion(
                 "127.0.0.1",
                 0,

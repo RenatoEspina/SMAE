@@ -177,7 +177,7 @@ class EntornoE2ETest {
         verificarConcepto(c, "plataforma-java-compilacion", "neutral", true, List.of());
         assertTrue(hayTraza(c, "modelo-estudiante", "execute", "REGISTRAR_ESTUDIO|plataforma-java-compilacion"), c.path("trace").toString());
         assertTrue(hayTraza(c, "modelo-estudiante", "analyze", "Regla AHA: concepto bueno -> REGISTRAR_ESTUDIO|plataforma-java-compilacion"), c.path("trace").toString());
-        assertTrue(hayTraza(c, "modelo-estudiante", "plan", "Regla AHA: concepto bueno -> REGISTRAR_ESTUDIO|plataforma-java-compilacion"), c.path("trace").toString());
+        assertTrue(hayTraza(c, "modelo-estudiante", "plan", "REGISTRAR_ESTUDIO|plataforma-java-compilacion (regla AHA sin LLM)"), c.path("trace").toString());
         // Ninguna petición al LLM corresponde al ciclo de registro
         for (var solicitud : llm.solicitudes().subList(antes, llm.solicitudes().size())) {
             assertFalse(solicitud.cuerpo().contains("Decide si el estudio de"), solicitud.cuerpo());

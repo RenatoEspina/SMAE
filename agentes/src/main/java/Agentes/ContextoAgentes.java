@@ -17,9 +17,9 @@ public record ContextoAgentes(ModeloDominio dominio, MotorAdaptacion motor, LlmC
 
     public static final String DATA_DIR_POR_DEFECTO = "agentes/data";
     public static final String TUTOR_IDENTIFICACION_POR_DEFECTO = "lexica-primero";
-    /** Orientador y modelo-estudiante omiten analyze y plan con el LLM cuando la regla AHA ya decide. */
+    /** El orientador omite analyze y plan con el LLM cuando la regla AHA ya decide. */
     public static final String DECISION_AHA_POR_DEFECTO = "reglas-primero";
-    /** Orientador y modelo-estudiante ejecutan analyze y plan con el LLM en todas las consultas. */
+    /** El orientador ejecuta analyze y plan con el LLM en todas las consultas; el registro siempre sigue la regla AHA. */
     public static final String DECISION_AHA_LLM = "llm";
 
     public ContextoAgentes(ModeloDominio dominio, MotorAdaptacion motor, LlmClient llm, RagClient rag,

@@ -40,8 +40,10 @@ Requisitos: Java 25 y Maven. JADE 4.5.3 se descarga desde JitPack (ver `pom.xml`
 | `SMAE_CONSULTA_TIMEOUT_MS` | `120000` | Tiempo máximo por consulta antes de responder 504 |
 | `SMAE_DOMINIO` | sin valor: curso del classpath `dominio/programacion-avanzada-ici2241.json` | Ruta a otro archivo JSON de curso |
 | `SMAE_DATA_DIR` | `agentes/data` | Directorio donde `modelo-estudiante` persiste `modelos-estudiantes.json` |
-| `SMAE_TUTOR_IDENTIFICACION` | `lexica-primero` | Modo de identificación de concepto del tutor (`lexica-primero` omite `analyze` y `plan` con el LLM si `AlineacionBdis.identificarLexico` encuentra un único concepto ganador; ante empate en el puntaje máximo devuelve `null` y delega al LLM; `llm` siempre invoca al LLM) |
-| `SMAE_DECISION_AHA` | `reglas-primero` | Modo de decisión de orientador y modelo-estudiante (`reglas-primero` omite `analyze` y `plan` con el LLM cuando la regla AHA ya decide: registro por clase de enlace, prerrequisito bueno de un concepto malo o ningún concepto bueno; `llm` siempre invoca al LLM) |
+| `SMAE_TUTOR_IDENTIFICACION` | `lexica-primero` | Modo de identificación de concepto del tutor (`lexica-primero` omite `analyze` y `plan` con el LLM si `AlineacionBdis.identificarLexico` encuentra un único concepto ganador; ante empate en el puntaje máximo o sin coincidencia devuelve `null` y delega al LLM; `llm` siempre invoca al LLM). Otro valor impide arrancar. |
+| `SMAE_DECISION_AHA` | `reglas-primero` | Modo de decisión del orientador (`reglas-primero` omite `analyze` y `plan` con el LLM cuando la regla AHA ya decide: prerrequisito bueno de un concepto malo o ningún concepto bueno; `llm` siempre invoca al LLM). El modelo-estudiante registra siempre con la regla AHA, sin LLM. Otro valor impide arrancar. |
+
+Las variables enteras deben ser enteros no negativos (`SMAE_AGENTS_PORT=0` asigna un puerto libre). `./comandos.fish agentes` toma de `.env.local` las variables de esta tabla que no estén definidas en el entorno.
 
 - JADE escribe su `APDescription.txt` en `${java.io.tmpdir}/smae-jade/`, fuera del repositorio.
 - Los modelos de los estudiantes sobreviven a reinicios: se guardan tras cada registro y cada reinicio de modelo, y se cargan al arrancar. `agentes/data/` está en `.gitignore`.

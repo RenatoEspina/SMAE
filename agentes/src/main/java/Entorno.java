@@ -101,7 +101,7 @@ public class Entorno implements RegistroAgentes {
 
         /**
          * Sin modo de decisión explícito (constructores que usan las pruebas) se conserva el ciclo
-         * MAPE-K completo con el LLM en orientador y modelo-estudiante; main lee SMAE_DECISION_AHA.
+         * MAPE-K completo con el LLM en el orientador; main lee SMAE_DECISION_AHA.
          */
         public Configuracion(String host, int puertoHttp, int puertoJade, String llmBaseUrl, String llmModelo,
                              int maxTokensRespuesta, String managerUrl, String appToken, int maxHistorial,
