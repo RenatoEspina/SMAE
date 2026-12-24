@@ -41,7 +41,7 @@ const server = createServer((request, response) => {
       SMAE_APP_TOKEN: process.env.SMAE_APP_TOKEN ?? null,
       SMAE_DATA_DIR: process.env.SMAE_DATA_DIR ?? null,
       SMAE_TUTOR_IDENTIFICACION: process.env.SMAE_TUTOR_IDENTIFICACION ?? null,
-      JAVA_HOME: process.env.JAVA_HOME ?? null,
+      SMAE_DECISION_AHA: process.env.SMAE_DECISION_AHA ?? null,
     },
   }));
 });
@@ -118,11 +118,14 @@ test("agentes inicia en segundo plano, rechaza un segundo inicio y agentes-stop 
 
   // The agents receive the manager's vLLM settings and its APP_TOKEN.
   const health = await (await fetch(`http://127.0.0.1:${box.port}/health`)).json();
-  assert.equal(health.env.LLM_BASE_URL, "http://127.0.0.1:8000");
-  assert.equal(health.env.LLM_MODEL, "Qwen/Qwen3.5-0.8B");
-  assert.equal(health.env.SMAE_APP_TOKEN, "clave-del-gestor");
-  assert.equal(health.env.SMAE_DATA_DIR, null);
-  assert.equal(health.env.SMAE_TUTOR_IDENTIFICACION, null);
+  assert.deepEqual(health.env, {
+    LLM_BASE_URL: "http://127.0.0.1:8000",
+    LLM_MODEL: "Qwen/Qwen3.5-0.8B",
+    SMAE_APP_TOKEN: "clave-del-gestor",
+    SMAE_DATA_DIR: null,
+    SMAE_TUTOR_IDENTIFICACION: null,
+    SMAE_DECISION_AHA: null,
+  });
 
   const again = box.run("agentes");
   assert.equal(again.status, 1);
@@ -181,7 +184,7 @@ test("agentes exporta SMAE_AGENTS_PORT desde .env.local cuando no viene en el en
   const box = await sandbox();
   await writeFile(
     path.join(box.dir, ".env.local"),
-    "LLM_MODEL=Qwen/Qwen3.5-0.8B\nAPP_TOKEN=\"clave-del-gestor\"\nLLM_BASE_URL=http://127.0.0.1:8000\nSMAE_AGENTS_PORT=9091\nSMAE_DATA_DIR=/tmp/smae-modelos\nSMAE_TUTOR_IDENTIFICACION=llm\n",
+    "LLM_MODEL=Qwen/Qwen3.5-0.8B\nAPP_TOKEN=\"clave-del-gestor\"\nLLM_BASE_URL=http://127.0.0.1:8000\nSMAE_AGENTS_PORT=9091\nSMAE_DATA_DIR=/tmp/smae-modelos\nSMAE_TUTOR_IDENTIFICACION=llm\nSMAE_DECISION_AHA=llm\n",
   );
   const bin = path.join(box.dir, "bin");
   const start = spawnSync("fish", ["comandos.fish", "agentes"], {
@@ -200,6 +203,7 @@ test("agentes exporta SMAE_AGENTS_PORT desde .env.local cuando no viene en el en
     assert.equal(health.port, "9091");
     assert.equal(health.env.SMAE_DATA_DIR, "/tmp/smae-modelos");
     assert.equal(health.env.SMAE_TUTOR_IDENTIFICACION, "llm");
+    assert.equal(health.env.SMAE_DECISION_AHA, "llm");
   } finally {
     if (existsSync(box.pidFile)) {
       const pid = Number(await readFile(box.pidFile, "utf8"));

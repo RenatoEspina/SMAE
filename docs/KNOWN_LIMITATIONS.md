@@ -48,6 +48,8 @@ En macOS (Apple Silicon), la generación utiliza `vllm-metal` (backend MLX) en l
 
 La generalización y optimización para otro hardware se pospone hasta que la arquitectura funcional esté estabilizada.
 
+Como primer paso, el modo eager y los límites de lote se pueden sobrescribir por variables de entorno, y el README documenta un perfil sugerido para GPUs de 8 GB sin cambiar los valores por defecto.
+
 #### La VRAM limita las generaciones simultáneas
 
 vLLM atiende una sola secuencia a la vez (`--max-num-seqs 1`) porque varias generaciones simultáneas compiten por la VRAM de una GPU de portátil. Un diseño multiagente debe ejecutar a sus especialistas en serie sobre un único modelo base. Por la misma razón, `./comandos.fish material --gpu` detiene vLLM mientras calcula embeddings en la GPU: durante esa carga el chat no está disponible.

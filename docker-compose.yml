@@ -8,20 +8,18 @@ services:
       HUGGING_FACE_HUB_TOKEN: ${HF_TOKEN:-}
     volumes:
       - hf-cache:/root/.cache/huggingface
+      # Caché de torch.compile: sin modo eager evita recompilar en cada arranque.
+      - vllm-cache:/root/.cache/vllm
     devices:
       - /dev/nvidia-uvm:/dev/nvidia-uvm
     runtime: nvidia
     cpuset: "0-11"
     ipc: host
     command:
-      # Perfil para una RTX 5060 Laptop (Blackwell, sm_120) con 8 GB de VRAM.
-      # El escritorio corre en la iGPU, así que casi toda la VRAM (~7.7 GB) queda
-      # libre para vLLM. Cada valor se puede sobrescribir al ejecutar, por ejemplo:
-      # VLLM_MODEL=... docker compose up -d vllm
-      # Qwen3.5-4B cuantizado a W4A16 (pesos en 4 bits, activaciones en 16): ocupa
-      # ~3 GB y vLLM detecta el formato compressed-tensors desde config.json, por
-      # eso no se pasa --quantization.
-      - ${VLLM_MODEL:-RedHatAI/Qwen3.5-4B-quantized.w4a16}
+      # Perfil conservador para una RTX 3060 Laptop con 6 GB de VRAM. Para GPUs
+      # de 8 GB hay un perfil sugerido en el README (sección Docker).
+      # Se puede sobrescribir al ejecutar: VLLM_MODEL=... docker compose up -d vllm
+      - ${VLLM_MODEL:-Qwen/Qwen3.5-0.8B}
       - --host
       - 0.0.0.0
       - --port
@@ -51,12 +49,11 @@ services:
       - "${VLLM_MAX_NUM_SEQS:-1}"
       - --max-num-batched-tokens
       - "${VLLM_MAX_NUM_BATCHED_TOKENS:-2048}"
-      # CUDA graphs solo en decodificación y para 1, 2 y 4 secuencias: acelera la
-      # generación token a token con poca VRAM extra. Si falta memoria, usa
-      # VLLM_COMPILATION_CONFIG='{"cudagraph_mode":"NONE"}' para el comportamiento
-      # eager anterior (el antiguo --enforce-eager).
-      - --compilation-config
-      - '${VLLM_COMPILATION_CONFIG:-{"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_capture_sizes":[1,2,4]}}'
+      # Modo eager por defecto (sin torch.compile ni CUDA graphs): arranca más
+      # rápido y usa menos VRAM en la GPU de 6 GB. En GPUs con más margen,
+      # VLLM_ENFORCE_EAGER_FLAG=--no-enforce-eager activa CUDA graphs, que
+      # bajan la latencia por token de un modelo pequeño (ver README, Docker).
+      - ${VLLM_ENFORCE_EAGER_FLAG:---enforce-eager}
       # Reutiliza el prefijo documental estable del modo CAG.
       - --enable-prefix-caching
     deploy:
@@ -100,3 +97,4 @@ volumes:
     name: llm-bridge_ollama-data
   hf-cache:
     name: llm-bridge_hf-cache
+  vllm-cache:
