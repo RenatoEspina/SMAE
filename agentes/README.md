@@ -39,6 +39,7 @@ Pruebas: `mvn -q -f agentes/pom.xml test` (unitarias del núcleo AHA y una de ex
 | `SMAE_DOMINIO` | `dominio/programacion-avanzada-ici2241.json` | Ruta a otro archivo JSON de curso |
 | `SMAE_DATA_DIR` | `agentes/data` | Directorio donde `modelo-estudiante` persiste `modelos-estudiantes.json` |
 | `SMAE_TUTOR_IDENTIFICACION` | `lexica-primero` | Modo de identificación de concepto del tutor (`lexica-primero` omite `analyze` y `plan` con el LLM si `AlineacionBdis.identificarLexico` encuentra un único concepto ganador; ante empate en el puntaje máximo devuelve `null` y delega al LLM; `llm` siempre invoca al LLM) |
+| `SMAE_DECISION_AHA` | `reglas-primero` | Modo de decisión de orientador y modelo-estudiante (`reglas-primero` omite `analyze` y `plan` con el LLM cuando la regla AHA ya decide: registro por clase de enlace, prerrequisito bueno de un concepto malo o ningún concepto bueno; `llm` siempre invoca al LLM) |
 
 JADE escribe su `APDescription.txt` en `${java.io.tmpdir}/smae-jade/`, fuera del repositorio. Las llamadas al LLM tienen un tiempo máximo de 60 s y las del RAG de 30 s. Si el LLM o el gestor fallan, ningún agente se detiene: se aplica la regla determinista y la traza lo explica.
 

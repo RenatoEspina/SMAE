@@ -65,7 +65,7 @@ El despliegue de SMAE combina contenedores Docker para los modelos pesados y pro
 ### Servicios Docker Compose
 
 Definidos en [`docker-compose.yml`](../../docker-compose.yml) bajo el nombre de proyecto `smae` (`docker compose -p smae`):
-- `vllm`: contenedor de inferencia GPU basado en `${VLLM_IMAGE:-vllm/vllm-openai:v0.29.0}`. Ejecuta el modelo base (por defecto `Qwen/Qwen3.5-0.8B`), configurado con `--gpu-memory-utilization 0.70`, `--max-model-len 4096`, `--max-num-seqs 1`, `--language-model-only`, `--enforce-eager` y `--enable-prefix-caching`. Enlaza el puerto `127.0.0.1:8000:8000`.
+- `vllm`: contenedor de inferencia GPU basado en `${VLLM_IMAGE:-vllm/vllm-openai:v0.29.0}`. Ejecuta el modelo base (por defecto `Qwen/Qwen3.5-0.8B`), configurado con `--gpu-memory-utilization 0.70`, `--max-model-len 4096`, `--max-num-seqs 1`, `--language-model-only`, `--enforce-eager` (configurable con `VLLM_ENFORCE_EAGER_FLAG`) y `--enable-prefix-caching`. Enlaza el puerto `127.0.0.1:8000:8000`.
 - `ollama`: contenedor de embeddings basado en `ollama/ollama:latest` forzado estrictamente a CPU (`CUDA_VISIBLE_DEVICES: "-1"`, `OLLAMA_LLM_LIBRARY: "cpu_avx2"`, `OLLAMA_VULKAN: "false"`). Sirve el modelo `qwen3-embedding:4b` en `127.0.0.1:11434:11434`.
 - **Volúmenes persistentes fijados**:
   - `llm-bridge_hf-cache`: volumen persistente para la caché de modelos de Hugging Face.

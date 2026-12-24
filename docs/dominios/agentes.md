@@ -206,6 +206,7 @@ La clase interna `Entorno.Configuracion` inspecciona el entorno del sistema apli
 | `SMAE_DOMINIO` | String | `null` | Ruta externa a un archivo JSON de curso; si es nulo, recurre al classpath. |
 | `SMAE_DATA_DIR` | String | `"agentes/data"` | Directorio donde `AgenteModeloEstudiante` guarda y carga atómicamente `modelos-estudiantes.json` (los conceptos ausentes en el dominio se descartan al cargar y los archivos corruptos se renombran a `*.corrupt-<timestamp>`). |
 | `SMAE_TUTOR_IDENTIFICACION` | String | `"lexica-primero"` | Estrategia de identificación de concepto del tutor: `"lexica-primero"` (cuando `AlineacionBdis.identificarLexico` encuentra un único concepto ganador, omite las llamadas LLM de `analyze` y `plan` registrándolo en la traza; si hay empate en el puntaje máximo o ninguna coincidencia, devuelve `null` y delega al LLM) o `"llm"` (ejecuta `analyze` y `plan` con el LLM en todas las consultas). |
+| `SMAE_DECISION_AHA` | String | `"reglas-primero"` | Modo de decisión del orientador y del modelo-estudiante: `"reglas-primero"` (cuando `AlineacionBdis.reglaRegistro` o `AlineacionBdis.reglaRecomendacion` ya deciden, omite las llamadas LLM de `analyze` y `plan` y lo registra en la traza con `regla AHA sin LLM`; si hay varios conceptos buenos para recomendar, decide el LLM) o `"llm"` (ejecuta `analyze` y `plan` con el LLM en todas las consultas). Los constructores de `Configuracion` sin este parámetro, que usan las pruebas, quedan en `"llm"`. |
 
 ### Secuencia de arranque
 
