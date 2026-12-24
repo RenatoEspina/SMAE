@@ -145,12 +145,12 @@ flowchart TD
 ### 3. `AgenteTutor`
 - **Nombre local y servicio DF**: Nombre local `"tutor"`. Se registra en el DF con tipo `"dominio"` y nombre `"SMAE-apoyo-estudiantil"`.
 - **Comportamientos**:
-  - `TutoriaServer` (cíclico MAPE-K).
+  - `TutoriaServer` (cíclico MAPE-K). En modo `lexica-primero`, una coincidencia léxica `bueno` o `neutral` omite Analyze y Plan en el LLM; si la coincidencia léxica es `malo`, el tutor la confirma primero con el LLM (`IDENTIFICAR_CONCEPTO`, conservando la coincidencia léxica si el LLM falla o no devuelve un id válido). Si el concepto confirmado es `malo`, aplica bloqueo estricto: omite RAG y `answerLlm` y entrega una redirección determinista con los prerrequisitos faltantes (`sources: []`, `ragUsed: false`), regla que también rige cuando el LLM no está disponible (`respuestaDeterminista`).
 - **Skills**: `IDENTIFICAR_CONCEPTO|<id>`.
 - **Performativas ACL**:
   - Recibe: `REQUEST` (datos de la consulta, modelo de usuario, workspace y documentos).
-  - Envía: `INFORM` (respuesta generada o determinista, fuentes RAG y traza), `FAILURE`.
-- **LLM**: 1 llamada (la respuesta) si la identificación léxica encuentra un único concepto en modo `lexica-primero`; 3 en otro caso (Analyze, Plan y respuesta).
+  - Envía: `INFORM` (respuesta generada, determinista o redirección por bloqueo, fuentes RAG y traza), `FAILURE`.
+- **LLM**: 1 llamada (la respuesta) si la identificación léxica encuentra un único concepto `bueno` o `neutral` en modo `lexica-primero`; 2 llamadas (Analyze y Plan, sin respuesta) si el concepto confirmado es `malo`; 3 en el resto de los casos (Analyze, Plan y respuesta, incluida una coincidencia léxica `malo` corregida por el LLM a `bueno` o `neutral`).
 - **Estado estructurado junto a beliefs**:
   - En memoria: `ContextoAgentes contexto` (acceso a `ModeloDominio`, `MotorAdaptacion`, `RagClient`, `LlmClient` y el modo de identificación).
   - Reflejado en cadena `beliefs`: `Curso -> ...`, `Concepto identificado -> ...`, `Contexto RAG -> ...`, `Historial de interacciones -> ...`.
@@ -165,7 +165,7 @@ flowchart TD
 | `AtenderConsultaPerformer` | Por pasos (0..7) | Invocación desde `orientador.iniciarConsulta()` | Ejecuta el protocolo ACL de 8 pasos, comprueba la cancelación antes de cada paso, clasifica enlaces y completa la respuesta HTTP. Un reinicio de modelo solo usa los pasos 0 y 1. |
 | `InformarModeloServer` | Cíclico determinista | Mensaje `QUERY_REF` o `REQUEST` de reinicio | Recupera el `ModeloUsuario` correspondiente y responde `INFORM` sin invocar LLM, o reinicia el modelo y confirma `reset: true`. |
 | `RegistrarEstudioServer` | Cíclico MAPE-K | Mensaje `INFORM` con `conceptId` y `linkClass` | Aplica la regla clásica de AHA! sin LLM mediante `AlineacionBdis.decidirRegistro`: concepto `bueno` o `neutral` -> `REGISTRAR_ESTUDIO`; `malo` -> `REGISTRAR_DUDA`. Si falta la clase, la calcula con `MotorAdaptacion.clasificar`. |
-| `TutoriaServer` | Cíclico MAPE-K | Mensaje `REQUEST` con la pregunta del estudiante | Identifica el concepto del dominio, consulta RAG en el gestor, resuelve fragmentos en la guía y redacta la respuesta adaptativa. |
+| `TutoriaServer` | Cíclico MAPE-K | Mensaje `REQUEST` con la pregunta del estudiante | Identifica el concepto del dominio (confirmando con el LLM si una coincidencia léxica resulta `malo`). Si es `malo`, responde con una redirección determinista sin RAG ni LLM de respuesta; si no, consulta RAG en el gestor, resuelve fragmentos en la guía y redacta la respuesta adaptativa. |
 
 ```mermaid
 stateDiagram-v2
@@ -375,7 +375,7 @@ El proyecto cuenta con 14 clases de prueba bajo JUnit 5 en `src/test/java/`, má
 | [`HistorialConversacionTutorTest`](../../agentes/src/test/java/HistorialConversacionTutorTest.java) | Inclusión del historial de conversación neutralizado en el prompt de respuesta del tutor sin afectar el modelo del estudiante. |
 | [`EntornoCicloDeVidaTest`](../../agentes/src/test/java/EntornoCicloDeVidaTest.java) | Manejo de puertos ocupados (HTTP y JADE), respuestas 503 ante agentes ausentes, dominio inválido y reinicio limpio sin puertos bloqueados. |
 | [`EntornoE2ETest`](../../agentes/src/test/java/EntornoE2ETest.java) | Integración extremo a extremo con servidores simulados: forma C1, evolución del modelo entre consultas, regla AHA! sin LLM, `GET /dominio`, lectura y reinicio del modelo, timeout 504, cancelación en el paso 6 y concurrencia FIFO. |
-| [`TutorIdentificacionTest`](../../agentes/src/test/java/TutorIdentificacionTest.java) | Modos de identificación del tutor: 3 llamadas al LLM con coincidencia léxica en `lexica-primero` y 5 sin ella o en modo `llm`. |
+| [`TutorIdentificacionTest`](../../agentes/src/test/java/TutorIdentificacionTest.java) | Modos de identificación del tutor: 3 llamadas al LLM con coincidencia léxica no `malo` en `lexica-primero` (4 si el ganador es `malo`) y 5 sin ella o en modo `llm`. |
 | [`PersistenciaModeloEstudianteTest`](../../agentes/src/test/java/PersistenciaModeloEstudianteTest.java) | Persistencia de `modelos-estudiantes.json` tras estudio, duda y reinicio; recarga al reiniciar `Entorno`; descarte de conceptos inexistentes y archivo corrupto. |
 
 ### Infraestructura de simulación y puertos libres

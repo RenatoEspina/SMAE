@@ -42,6 +42,7 @@ SMAE (Sistema Multi-Agente de apoyo Estudiantil) es un gestor de vLLM con RAG y 
 Propuestas registradas que **no están implementadas**:
 
 - [ideas/chat-por-modulo.md](ideas/chat-por-modulo.md): un chat por unidad del curso, con el tutor y el RAG acotados a esa unidad, y alternativas a la forma actual de desbloquear temas.
+- [ideas/agente-evaluador.md](ideas/agente-evaluador.md): propuesta, no implementada, de un cuarto agente `evaluador` que mide el avance por unidad y por umbral de conceptos críticos.
 
 ## Otros documentos
 

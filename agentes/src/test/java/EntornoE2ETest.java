@@ -204,7 +204,10 @@ class EntornoE2ETest {
         JsonNode c = MAPPER.readTree(siguiente.body());
         verificarFormaC1(c);
         assertEquals("tipos-control-consola", c.path("concept").path("id").asText(), "la respuesta tardía de la consulta anterior no se filtra");
-        assertEquals(RESPUESTA_TUTOR, c.path("answer").asText());
+        assertTrue(c.path("answer").asText().contains("todavía está bloqueado"), c.path("answer").asText());
+        assertTrue(c.path("answer").asText().contains("Plataforma Java, bytecode y main"), c.path("answer").asText());
+        assertFalse(c.path("ragUsed").asBoolean());
+        assertEquals(0, c.path("sources").size());
 
         // La consulta abandonada no registró estudio: plataforma-java-compilacion sigue bueno y desconocido
         verificarConcepto(c, "plataforma-java-compilacion", "bueno", false, List.of());
