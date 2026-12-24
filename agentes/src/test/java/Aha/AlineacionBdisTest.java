@@ -171,49 +171,72 @@ class AlineacionBdisTest {
         assertEquals("RECOMENDAR_CONCEPTO|operadores", d.comando());
     }
 
-    // --- Modelo estudiante: REGISTRAR_ESTUDIO | REGISTRAR_DUDA ---
+    // --- Modelo estudiante: regla AHA determinista REGISTRAR_ESTUDIO | REGISTRAR_DUDA ---
 
     @Test
-    void modeloEstudianteAceptaPlanesValidos() {
-        assertEquals("REGISTRAR_ESTUDIO|operadores",
-                AlineacionBdis.decidirRegistro("REGISTRAR_ESTUDIO|operadores", "operadores", ClaseEnlace.BUENO).comando());
-        assertEquals("REGISTRAR_DUDA|operadores",
-                AlineacionBdis.decidirRegistro("REGISTRAR_DUDA|operadores", "operadores", ClaseEnlace.BUENO).comando());
-        assertEquals("REGISTRAR_DUDA|recursion",
-                AlineacionBdis.decidirRegistro("REGISTRAR_DUDA|recursion", "recursion", ClaseEnlace.MALO).comando());
-        assertFalse(AlineacionBdis.decidirRegistro("REGISTRAR_ESTUDIO|operadores", "operadores", ClaseEnlace.NEUTRAL).ajustada());
-    }
-
-    @Test
-    void modeloEstudianteNoGeneraConocimientoDeUnConceptoMalo() {
-        AlineacionBdis.Decision d = AlineacionBdis.decidirRegistro("REGISTRAR_ESTUDIO|recursion", "recursion", ClaseEnlace.MALO);
-        assertEquals("REGISTRAR_DUDA|recursion", d.comando());
-        assertTrue(d.ajustada());
-    }
-
-    @Test
-    void modeloEstudianteConPlanInvalidoAplicaLaReglaDeterminista() {
-        for (String plan : new String[]{"ERROR", "basura", "REGISTRAR_ESTUDIO|otro", "REGISTRAR_ESTUDIO", null}) {
-            assertEquals("REGISTRAR_ESTUDIO|operadores", AlineacionBdis.decidirRegistro(plan, "operadores", ClaseEnlace.BUENO).comando(), plan);
-            assertEquals("REGISTRAR_ESTUDIO|algoritmos", AlineacionBdis.decidirRegistro(plan, "algoritmos", ClaseEnlace.NEUTRAL).comando(), plan);
-            assertEquals("REGISTRAR_DUDA|recursion", AlineacionBdis.decidirRegistro(plan, "recursion", ClaseEnlace.MALO).comando(), plan);
-            assertTrue(AlineacionBdis.decidirRegistro(plan, "operadores", ClaseEnlace.BUENO).ajustada(), plan);
+    void registroDeConceptoBuenoONeutralEsEstudio() {
+        for (ClaseEnlace clase : new ClaseEnlace[]{ClaseEnlace.BUENO, ClaseEnlace.NEUTRAL}) {
+            AlineacionBdis.Decision d = AlineacionBdis.decidirRegistro(clase, "operadores");
+            assertEquals("REGISTRAR_ESTUDIO|operadores", d.comando(), clase.valor());
+            assertFalse(d.ajustada(), clase.valor());
+            assertTrue(d.motivo().contains("Regla AHA"), d.motivo());
         }
     }
 
     @Test
-    void modeloEstudianteConConceptoIdNuloAplicaLaReglaDeterministaSinLanzarExcepcion() {
-        AlineacionBdis.Decision d = AlineacionBdis.decidirRegistro("REGISTRAR_ESTUDIO|variables", null, ClaseEnlace.BUENO);
-        assertNull(d.conceptoId());
-        assertEquals("REGISTRAR_ESTUDIO", d.skill());
-        assertTrue(d.ajustada());
-        assertEquals("REGISTRAR_ESTUDIO", d.comando());
+    void registroDeConceptoMaloEsDudaSinGenerarConocimiento() {
+        AlineacionBdis.Decision d = AlineacionBdis.decidirRegistro(ClaseEnlace.MALO, "recursion");
+        assertEquals("REGISTRAR_DUDA|recursion", d.comando());
+        assertFalse(d.ajustada());
+        assertTrue(d.motivo().contains("Regla AHA"), d.motivo());
+    }
 
-        AlineacionBdis.Decision dMalo = AlineacionBdis.decidirRegistro("REGISTRAR_ESTUDIO|variables", null, ClaseEnlace.MALO);
-        assertNull(dMalo.conceptoId());
-        assertEquals("REGISTRAR_DUDA", dMalo.skill());
-        assertTrue(dMalo.ajustada());
-        assertEquals("REGISTRAR_DUDA", dMalo.comando());
+    @Test
+    void registroConClaseBuenaONeutralVuelveConocidoElConcepto() {
+        // bueno: operadores no visitado con 'variables' conocido
+        ModeloUsuario bueno = ModeloUsuario.desde("est-b", List.of("algoritmos", "variables"), List.of("algoritmos", "variables"));
+        Concepto operadores = DOMINIO.buscar("operadores").orElseThrow();
+        ClaseEnlace claseBuena = AlineacionBdis.claseDeRegistro(ClaseEnlace.BUENO.valor(), operadores, bueno, MOTOR);
+        assertEquals(ClaseEnlace.BUENO, claseBuena);
+        aplicar(AlineacionBdis.decidirRegistro(claseBuena, "operadores"), operadores, bueno);
+        assertTrue(bueno.conoce("operadores"));
+        assertTrue(bueno.visito("operadores"));
+
+        // neutral: variables ya visitado pero aún no conocido
+        ModeloUsuario neutral = ModeloUsuario.desde("est-n", List.of("algoritmos"), List.of("algoritmos", "variables"));
+        Concepto variables = DOMINIO.buscar("variables").orElseThrow();
+        aplicar(AlineacionBdis.decidirRegistro(ClaseEnlace.NEUTRAL, "variables"), variables, neutral);
+        assertTrue(neutral.conoce("variables"));
+    }
+
+    @Test
+    void registroConClaseMalaSoloMarcaVisitado() {
+        ModeloUsuario modelo = new ModeloUsuario("est-m");
+        Concepto recursion = DOMINIO.buscar("recursion").orElseThrow();
+        aplicar(AlineacionBdis.decidirRegistro(ClaseEnlace.MALO, "recursion"), recursion, modelo);
+        assertTrue(modelo.visito("recursion"));
+        assertFalse(modelo.conoce("recursion"));
+    }
+
+    @Test
+    void sinClaseOConClaseDesconocidaSeClasificaLocalmente() {
+        ModeloUsuario modelo = new ModeloUsuario("est-c");
+        Concepto algoritmos = DOMINIO.buscar("algoritmos").orElseThrow();
+        Concepto recursion = DOMINIO.buscar("recursion").orElseThrow();
+        for (String recibida : new String[]{null, "", "  ", "azul", "BUENO?"}) {
+            assertEquals(ClaseEnlace.BUENO, AlineacionBdis.claseDeRegistro(recibida, algoritmos, modelo, MOTOR), String.valueOf(recibida));
+            assertEquals(ClaseEnlace.MALO, AlineacionBdis.claseDeRegistro(recibida, recursion, modelo, MOTOR), String.valueOf(recibida));
+        }
+        // Una clase válida recibida del orientador se respeta
+        assertEquals(ClaseEnlace.NEUTRAL, AlineacionBdis.claseDeRegistro("neutral", algoritmos, modelo, MOTOR));
+    }
+
+    private static void aplicar(AlineacionBdis.Decision decision, Concepto concepto, ModeloUsuario modelo) {
+        if (AlineacionBdis.REGISTRAR_ESTUDIO.equals(decision.skill())) {
+            MOTOR.registrarEstudio(concepto, modelo);
+        } else {
+            MOTOR.registrarDuda(concepto, modelo);
+        }
     }
 
     // --- Tutor: IDENTIFICAR_CONCEPTO|id ---

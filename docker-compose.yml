@@ -24,22 +24,26 @@ services:
       - 0.0.0.0
       - --port
       - "8000"
+      # El checkpoint es bf16 nativo y Blackwell lo soporta sin conversión.
       - --dtype
-      - float16
+      - bfloat16
       # La interfaz solo usa texto; no cargamos el encoder visual.
       - --language-model-only
-      # Qwen3.5-0.8B es no-thinking por defecto; lo fijamos para no consumir
+      # Qwen3.5 puede razonar antes de responder; lo desactivamos para no consumir
       # el límite de salida con razonamiento oculto.
       - --default-chat-template-kwargs
       - '{"enable_thinking":false}'
-      # 0.80 fallaba al arrancar en cuanto el escritorio usaba VRAM: vLLM ve
-      # 5.66 GiB utilizables de los 6 GiB y exigía 4.53 GiB con ~4.19 libres.
-      # 0.70 deja sitio al compositor y al navegador sin recortar de verdad el
-      # KV cache, que para un 0.8B con max-model-len 4096 va sobrado.
+      # 0.90 de ~7.7 GB libres deja ~0.8 GB de margen para el contexto CUDA. Si el
+      # escritorio vuelve a usar la dGPU y falla el arranque, baja a 0.85.
       - --gpu-memory-utilization
-      - "${VLLM_GPU_MEMORY_UTILIZATION:-0.70}"
+      - "${VLLM_GPU_MEMORY_UTILIZATION:-0.90}"
+      # 8192 tokens alcanzan para el contexto documental del tutor más la respuesta.
       - --max-model-len
-      - "${VLLM_MAX_MODEL_LEN:-4096}"
+      - "${VLLM_MAX_MODEL_LEN:-8192}"
+      # KV cache en fp8: ocupa la mitad que en bf16, así que cabe más contexto en
+      # la misma VRAM. Usa VLLM_KV_CACHE_DTYPE=auto para volver a bf16.
+      - --kv-cache-dtype
+      - "${VLLM_KV_CACHE_DTYPE:-fp8}"
       # Una sola solicitud evita que varias peticiones agoten la VRAM.
       - --max-num-seqs
       - "${VLLM_MAX_NUM_SEQS:-1}"
@@ -75,7 +79,7 @@ services:
     cpuset: "0-11"
     environment:
       # Fuerza Ollama a CPU y usa el runner AVX2 disponible en el equipo.
-      # CUDA_VISIBLE_DEVICES evita competir por los 6 GB de VRAM usados por vLLM.
+      # CUDA_VISIBLE_DEVICES evita competir por los 8 GB de VRAM usados por vLLM.
       OLLAMA_LLM_LIBRARY: "cpu_avx2"
       OLLAMA_VULKAN: "false"
       CUDA_VISIBLE_DEVICES: "-1"

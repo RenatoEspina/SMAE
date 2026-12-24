@@ -41,13 +41,13 @@ class TutorIdentificacionTest {
                 Http.esperarSalud(url, Duration.ofSeconds(10));
 
                 // 1. Question with lexical match ("bytecode" -> "plataforma-java-compilacion"):
-                // Tutor skips analyze + plan LLM calls, only calls answerLlm (1) + modelo-estudiante (2) + orientador (2) = 5 LLM calls!
+                // Tutor skips analyze + plan LLM calls, only calls answerLlm (1) + orientador (2) = 3 LLM calls (modelo-estudiante registration is deterministic and makes none).
                 int antes = llm.solicitudes().size();
                 HttpResponse<String> r1 = Http.post(url + "/consultas",
                         "{\"studentId\":\"est-lex\",\"question\":\"¿Qué es el bytecode de Java?\"}");
                 assertEquals(200, r1.statusCode(), r1.body());
                 int llamadasConMatch = llm.solicitudes().size() - antes;
-                assertEquals(5, llamadasConMatch, "Con coincidencia léxica bajo lexica-primero deben hacerse 5 llamadas al LLM en lugar de 7");
+                assertEquals(3, llamadasConMatch, "Con coincidencia léxica bajo lexica-primero deben hacerse 3 llamadas al LLM en lugar de 5");
 
                 JsonNode body1 = JSON.readTree(r1.body());
                 assertEquals("plataforma-java-compilacion", body1.path("concept").path("id").asText());
@@ -106,7 +106,7 @@ class TutorIdentificacionTest {
                         "{\"studentId\":\"est-llm-mode\",\"question\":\"¿Qué es el bytecode de Java?\"}");
                 assertEquals(200, r.statusCode(), r.body());
                 int llamadas = llm.solicitudes().size() - antes;
-                assertEquals(7, llamadas, "Bajo SMAE_TUTOR_IDENTIFICACION=llm el tutor debe ejecutar analyze y plan con el LLM (7 llamadas en total)");
+                assertEquals(5, llamadas, "Bajo SMAE_TUTOR_IDENTIFICACION=llm el tutor debe ejecutar analyze y plan con el LLM (5 llamadas en total)");
 
                 JsonNode body = JSON.readTree(r.body());
                 assertEquals("Análisis simulado por LLM.", buscarTraza(body.path("trace"), "tutor", "analyze"));

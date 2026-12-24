@@ -41,11 +41,8 @@ export async function indexPdf(data: Uint8Array, originalName: string, sizeBytes
 
     if (embeddingConfig.enabled) {
       try {
-        const embeddings = await embedTexts(
-          chunks.map((chunk) => chunk.text),
-          "document",
-          AbortSignal.timeout(embeddingConfig.timeoutMs),
-        );
+        // No whole-document signal: embedTexts applies the timeout to each batch.
+        const embeddings = await embedTexts(chunks.map((chunk) => chunk.text), "document");
 
         if (!embeddings || embeddings.length !== chunks.length) {
           throw new Error("No se recibió un vector por cada fragmento.");

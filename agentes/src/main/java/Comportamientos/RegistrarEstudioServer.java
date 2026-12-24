@@ -22,6 +22,7 @@ public class RegistrarEstudioServer extends MapekCyclicBehaviour {
     private int consulta;
     private String studentId;
     private Concepto concepto;
+    private String linkClassRecibida;
     private ClaseEnlace clase;
     private AlineacionBdis.Decision reglaDecision;
 
@@ -40,10 +41,10 @@ public class RegistrarEstudioServer extends MapekCyclicBehaviour {
                 studentId = contenido.path("studentId").asText("");
                 concepto = modeloAgent.getContexto().dominio().buscar(contenido.path("conceptId").asText(null))
                         .orElseThrow(() -> new IllegalArgumentException("concepto desconocido " + contenido.path("conceptId")));
-                clase = ClaseEnlace.desdeValor(contenido.path("linkClass").asText(""));
                 if (studentId.isBlank()) {
                     throw new IllegalArgumentException("falta studentId");
                 }
+                linkClassRecibida = contenido.path("linkClass").asText(null);
             } catch (RuntimeException e) {
                 responderFallo(e);
                 continue;
@@ -53,6 +54,7 @@ public class RegistrarEstudioServer extends MapekCyclicBehaviour {
                     : null;
             modeloAgent.setSessionContext(consulta);
             ModeloUsuario modelo = modeloAgent.modeloDe(studentId);
+            clase = AlineacionBdis.claseDeRegistro(linkClassRecibida, concepto, modelo, modeloAgent.getContexto().motor());
             modeloAgent.mutateBeliefs("Consulta " + consulta + ": '" + studentId + "' estudió '" + concepto.id() + "' (" + clase.valor() + ")");
             return "Consulta " + consulta + ": el orientador informa (INFORM) que el estudiante '" + studentId + "' estudió '"
                     + concepto.id() + "' (" + concepto.nombre() + "), cuya clase de enlace AHA era " + clase.valor()
@@ -107,7 +109,7 @@ public class RegistrarEstudioServer extends MapekCyclicBehaviour {
         System.out.println(">>> [" + modeloAgent.getLocalName() + "] " + decision.comando() + " para '" + studentId
                 + "': conoce " + modelo.conocidosOrdenados() + ", estudió " + modelo.visitadosOrdenados());
 
-        recordTrace("execute", (decision.ajustada() ? "Alineación BDIS: " : "") + decision.comando() + ". " + decision.motivo()
+        recordTrace("execute", decision.comando() + ". " + decision.motivo()
                 + " Modelo actualizado: conoce " + modelo.conocidosOrdenados() + ", estudió " + modelo.visitadosOrdenados() + ".");
 
         ObjectNode respuesta = modeloAgent.modeloComoJson(modelo);
